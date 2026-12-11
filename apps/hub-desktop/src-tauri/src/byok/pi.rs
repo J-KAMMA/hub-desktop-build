@@ -51,6 +51,12 @@ pub fn is_reference(value: &str) -> bool {
     value.trim().starts_with(PREFIX)
 }
 
+/// A model reference that names a connection or a market listing (`market:<listing>/<model>`, `market_model.rs`). Neither may
+/// start a run from the paired Hub panel.
+pub fn is_any_reference(value: &str) -> bool {
+    is_reference(value) || super::market_model::is_reference(value)
+}
+
 fn api(kind: Kind) -> &'static str {
     match kind {
         Kind::Anthropic => "anthropic-messages",

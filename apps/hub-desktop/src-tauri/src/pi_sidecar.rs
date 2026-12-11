@@ -433,6 +433,64 @@ async fn run_operator_tool(
     ))
 }
 
+/// `market_search`, `market_quote` and `market_call` (docs/hub-harness-market/DESIGN.md). They exist only behind the release flag
+/// `agent_market_pay::HARNESS_MARKET_RELEASED` (off): while it is off the names are not registered and answer `unknown_tool`. They
+/// also need a spend cap the desktop window set for this run (`agent_market_pay::attach`); without one nothing can be paid
+/// (`run_budget_unset`). The wallet prompt, not this function, is the per-payment confirmation. Results are untrusted text.
+async fn run_market_tool(name: &str, args: Value, workspace: &std::path::Path) -> Result<ToolAnswer, String> {
+    if !crate::agent_market_pay::released() {
+        return Err("unknown_tool".into());
+    }
+    let Some(run) = crate::agent_market_pay::context_for(workspace) else {
+        return Err("run_budget_unset".into());
+    };
+    let signer = crate::byok::market::WalletSigner { app: &run.app };
+    let result = match name {
+        "market_search" => crate::agent_market_pay::search(args, &run.budget, &signer).await,
+        "market_quote" => crate::agent_market_pay::quote(args, &run.budget, &signer).await,
+        _ => match crate::ai_wallet::split_payer(args) {
+            // `payer: "ai"` pays from the AI wallet (its own caps, no prompt); anything else is the device wallet as before.
+            Ok((args, true)) => crate::ai_wallet::market_call(args, &run.budget).await,
+            Ok((args, false)) => crate::agent_market_pay::call(args, &run.budget, &signer).await,
+            Err(error) => Err(error),
+        },
+    }
+    .map_err(|error| crate::agent_market_pay::stable_error(&error))?;
+    Ok(ToolAnswer::new(json!([{ "type": "text", "text": result.to_string() }]), result))
+}
+
+/// The P2P tools of the AI wallet (docs/hub-ai-economy/DESIGN.md). Same gates as the market tools; every one that moves value passes
+/// `ai_wallet::p2p::verify_p2p_escrow`, and the AI switch and caps are checked again where it signs.
+async fn run_p2p_tool(name: &str, args: Value, workspace: &std::path::Path) -> Result<ToolAnswer, String> {
+    if !crate::ai_wallet::released() {
+        return Err("unknown_tool".into());
+    }
+    let Some(run) = crate::agent_market_pay::context_for(workspace) else {
+        return Err("run_budget_unset".into());
+    };
+    let result = crate::ai_wallet::run_tool(name, args, &run.app, &run.budget).await?;
+    Ok(ToolAnswer::new(json!([{ "type": "text", "text": result.to_string() }]), result))
+}
+
+/// `shop_search`, `shop_quote` and `shop_buy` (AGENTS.md, agent purchases 2026-12-07). Same gates as the market tools: the
+/// release flag, and the spend cap the desktop window set for this run. `shop_buy` pays without a prompt only for a checked
+/// digital purchase inside the device budget with the agent switch on; everything else is the native wallet prompt.
+async fn run_shop_tool(name: &str, args: Value, workspace: &std::path::Path) -> Result<ToolAnswer, String> {
+    if !crate::agent_shop::released() {
+        return Err("unknown_tool".into());
+    }
+    let Some(run) = crate::agent_market_pay::context_for(workspace) else {
+        return Err("run_budget_unset".into());
+    };
+    let result = match name {
+        "shop_search" => crate::agent_shop::search(args, &run.budget).await,
+        "shop_quote" => crate::agent_shop::quote(args, &run.budget, &run.app).await,
+        _ => crate::agent_shop::buy(args, &run.budget, &run.app).await,
+    }
+    .map_err(|error| crate::agent_shop::stable_error(&error))?;
+    Ok(ToolAnswer::new(json!([{ "type": "text", "text": result.to_string() }]), result))
+}
+
 /// `hub_web_search`: exists only with the run's `allowHttp` (the same egress
 /// switch as `hub_http`), and every call parks on an individual decision that
 /// shows the query and the engines. Fixed engines and hosts only; see
@@ -551,6 +609,15 @@ async fn run_agent_tool(
     }
     if name == "hub_pay" {
         return run_pay_tool(args, approver).await;
+    }
+    if crate::agent_market_pay::TOOL_NAMES.contains(&name) {
+        return run_market_tool(name, args, workspace).await;
+    }
+    if crate::agent_shop::TOOL_NAMES.contains(&name) {
+        return run_shop_tool(name, args, workspace).await;
+    }
+    if crate::ai_wallet::TOOL_NAMES.contains(&name) {
+        return run_p2p_tool(name, args, workspace).await;
     }
     if matches!(name, "hub_catalog_search" | "hub_product_read") {
         // Read-only public catalog data; the text is untrusted model input.
@@ -4028,6 +4095,19 @@ rl.on('line', (line) => {
             });
             let executor = hub_executor(root.clone(), true, HubToolCaps::default(), Some(approver));
             assert_eq!(executor.execute("hub_pay".into(), args.clone()).await.unwrap_err(), "purchase_outcome_missing");
+        }
+    }
+
+    #[tokio::test]
+    async fn market_tools_need_a_spend_cap_set_for_the_run_and_never_pay_without_one() {
+        let (_guard, root) = seeded_workspace();
+        let executor = hub_executor(root.clone(), true, HubToolCaps::default(), None);
+        for (tool, args) in [
+            ("market_search", json!({"query": "weather"})),
+            ("market_quote", json!({"listing": "11111111-2222-3333-4444-555555555555"})),
+            ("market_call", json!({"listing": "11111111-2222-3333-4444-555555555555", "method": "GET", "path": "/a", "maxAtomic": "1"})),
+        ] {
+            assert_eq!(executor.execute(tool.into(), args).await.unwrap_err(), "run_budget_unset", "{tool}");
         }
     }
 

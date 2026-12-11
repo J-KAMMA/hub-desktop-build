@@ -89,7 +89,7 @@
   background: none;
   color: var(--text);
   font: inherit;
-  text-align: left;
+  text-align: start;
   cursor: pointer;
 }
 #hub-shell .profile-row:hover { background: var(--content-surface-hover); }
@@ -122,3 +122,10 @@
   box-shadow: none;
 }
 #hub-shell .profile-body > .profile-panel > .result-card.is-link:hover { background: var(--content-surface-hover); }
+
+/* 他人のプロフィールの「…」（ミュート・ブロック・通報）。投稿の「…」と同じ一覧を、ボタンの右端から下へ開く。 */
+#hub-shell .profile-more { position: relative; display: inline-flex; }
+#hub-shell .profile-more .profile-more-button { display: inline-grid; place-items: center; min-width: var(--control-h); padding-inline: 0; }
+#hub-shell .profile-more .profile-more-button svg { width: 18px; height: 18px; }
+#hub-shell .profile-more .post-more-menu { right: 0; left: auto; }
+#hub-shell .profile-more .post-more-menu .is-danger { color: var(--danger-text); }

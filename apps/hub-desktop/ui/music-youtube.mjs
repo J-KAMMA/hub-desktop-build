@@ -69,7 +69,7 @@ export function createArtwork(document, work, { hubAsset, className = 'mw-art' }
  * YouTube の埋め込みを1本だけ持つ。再生は「再生」を押したときだけ始まり、
  * 閉じる・音楽の画面を離れる・別の作品を開くと iframe ごと消える。
  */
-export function createMusicYoutubeSession({ document, bar, hubAsset, onPlayed = () => {}, dock = null, onOpenWork = null }) {
+export function createMusicYoutubeSession({ document, bar, hubAsset, onPlayed = () => {}, dock = null, onOpenWork = null, advance = null }) {
   let current = null; // { work, workId, id, player, panel }
   let autoplayFor = null;
   const listeners = new Set();
@@ -111,9 +111,31 @@ export function createMusicYoutubeSession({ document, bar, hubAsset, onPlayed = 
     return true;
   }
 
-  function play({ work, panel }) {
+  // 再生の列（2026-11-30 所有者「次の曲に行く仕組みがない」）。一覧から押した曲は、その一覧の YouTube の曲を順に流す。
+  let queue = [], index = -1;
+  const playable = (list) => (Array.isArray(list) ? list : []).filter((entry) => entry && youtubeSource(entry));
+  function step(delta) {
+    if (!current || index < 0) return false;
+    for (let i = index + delta; i >= 0 && i < queue.length; i += delta) {
+      if (play({ work: queue[i], panel: current.panel, queue: null, at: i })) return true;
+    }
+    return false;
+  }
+  // advance: 音楽の一覧（Hub の曲と外部の曲が混ざる）が持つ次へ・前へ。一覧の外ならこの列の中だけで進む。
+  const listStep = (delta) => { try { return advance?.step?.(delta) === true; } catch { return false; } };
+  const listHas = (delta) => { try { return advance?.has?.(delta) === true; } catch { return false; } };
+  const ended = () => { if (listStep(1)) return; if (!step(1)) notify(); };
+  const skip = () => { if (!listStep(1)) step(1); };
+  const unplayableAt = (key) => () => { if (current?.key === key) skip(); };
+  function play({ work, panel, queue: list = null, at = null }) {
     const source = youtubeSource(work);
     if (!source || !panel) return false;
+    if (list !== null) {
+      queue = playable(list);
+      index = queue.findIndex((entry) => entry === work || (entry.id ?? null) === (work.id ?? null));
+      if (index < 0) { queue = [work, ...queue]; index = 0; }
+    } else if (at !== null) index = at;
+    else { queue = [work]; index = 0; }
     stop();
     const key = `music:${work.id ?? source.id}`;
     let player;
@@ -121,7 +143,7 @@ export function createMusicYoutubeSession({ document, bar, hubAsset, onPlayed = 
       // 再生枠は共有の dock が持つ。ここには置き場だけを置き、音楽の画面を離れたら小窓になる。
       player = document.createElement('div'); player.className = 'yt-player yt-player-slot';
       panel.replaceChildren(player); panel.hidden = false;
-      if (!dock.play({ key, id: source.id, title: work.title || '音楽作品', subtitle: work.artist || '', slot: player, onOpen: typeof onOpenWork === 'function' ? () => onOpenWork(work) : null })) { panel.replaceChildren(); panel.hidden = true; return false; }
+      if (!dock.play({ key, id: source.id, title: work.title || '音楽作品', subtitle: work.artist || '', slot: player, onOpen: typeof onOpenWork === 'function' ? () => onOpenWork(work) : null, onEnded: ended, onNext: skip, onUnplayable: unplayableAt(key) })) { panel.replaceChildren(); panel.hidden = true; return false; }
     } else {
       player = createYouTubePlayer(document, { id: source.id, title: `${work.title || '音楽作品'}（YouTube）`, autoplay: true });
       if (!player) return false;
@@ -143,13 +165,20 @@ export function createMusicYoutubeSession({ document, bar, hubAsset, onPlayed = 
     const slot = document.createElement('div'); slot.className = 'yt-player yt-player-slot';
     panel.replaceChildren(slot); panel.hidden = false;
     current.player = slot; current.panel = panel;
-    dock.play({ key: current.key, id: current.id, title: work.title || '音楽作品', subtitle: work.artist || '', slot, onOpen: typeof onOpenWork === 'function' ? () => onOpenWork(work) : null });
+    dock.play({ key: current.key, id: current.id, title: work.title || '音楽作品', subtitle: work.artist || '', slot, onOpen: typeof onOpenWork === 'function' ? () => onOpenWork(work) : null, onEnded: ended, onNext: skip, onUnplayable: unplayableAt(current.key) });
     paintBar();
     return true;
   }
 
   return {
     play, stop, reattach,
+    next: () => listStep(1) || step(1),
+    position: () => (current && dock?.position ? dock.position(current.key) : null),
+    seek: (seconds) => Boolean(current && dock?.seek?.(current.key, seconds)),
+    prev: () => listStep(-1) || step(-1),
+    panel: () => current?.panel ?? null,
+    hasNext: () => current !== null && (listHas(1) || queue.slice(index + 1).length > 0),
+    hasPrev: () => current !== null && (listHas(-1) || index > 0),
     isPlaying: workId => current !== null && current.workId === workId,
     active: () => current?.workId ?? null,
     /** 音楽の画面を離れた・埋め込みの置き場が消えたなら止める。 */

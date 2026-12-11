@@ -27,3 +27,7 @@ body.has-mini-player #hub-shell #music-player > :not(#music-queue-panel):not(aud
 body.has-mini-player #hub-shell #music-player { min-height: 0; height: 0; padding: 0; border: 0; background: none; box-shadow: none; overflow: visible; }
 body.has-mini-player #music-queue-panel { position: fixed; right: 16px; bottom: 100px; left: auto; width: min(560px, calc(100vw - 32px)); border-radius: var(--radius-md); z-index: 59; }
 body.has-mini-player .app-shell:has(#music-player:not([hidden])) .view.on { padding-bottom: 96px; }
+/* シャッフル・リピート・ミュートがあるときの段（2026-12-06）：操作の段と送りの段。押している間は強調の色。 */
+.mini-spacer { flex: 1; }
+.mini-seekrow { display: flex; align-items: center; gap: var(--space-1); }
+.mini-btn[aria-pressed="true"] { color: var(--emphasis); }

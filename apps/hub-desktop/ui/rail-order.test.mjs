@@ -3,7 +3,6 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import * as panels from './rail-panels.mjs';
-import {createRailSubTabs} from './rail-subtabs.mjs';
 const {JSDOM}=createRequire(new URL('../../../package.json',import.meta.url))('jsdom');
 const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
 const app=readFileSync(new URL('./app.js',import.meta.url),'utf8');
@@ -32,37 +31,25 @@ test('every rail mark has a panel and app.js knows it',()=>{
  }
 });
 
-test('messages hold DM and mail behind one switch, each on its own data path',t=>{
- assert.ok(doc.querySelector('[data-rail-view="messages"] #rail-messages-tabs'));
+test('messages rail holds the device DM list only: no mail panel, no mail invoke',()=>{
  assert.ok(doc.querySelector('[data-rail-view="messages"] #rail-messages'));
- assert.ok(doc.querySelector('[data-rail-view="messages"] #rail-mail[hidden]'));
- assert.match(app,/invoke\("mail_messages", \{ folder: "inbox"/);
- assert.match(app,/invoke\("hub_client", \{ name: "conversations" \}\)/);
- const document=dom(t),seen=[];
- const tabs=createRailSubTabs(document,{label:'x',tabs:[['dm','DM'],['mail','メール']],selected:'dm',onSelect:k=>seen.push(k)});
- document.body.append(tabs.element);
- const [dm,mail]=tabs.element.querySelectorAll('[role=tab]');
- assert.equal(dm.getAttribute('aria-selected'),'true');assert.equal(mail.tabIndex,-1);
- mail.click();assert.deepEqual(seen,['mail']);assert.equal(mail.getAttribute('aria-selected'),'true');
- mail.click();assert.deepEqual(seen,['mail'],'re-selecting does not notify');
- mail.dispatchEvent(new document.defaultView.KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
- assert.deepEqual(seen,['mail','dm'],'arrow keys wrap and select');
- tabs.set('mail');assert.deepEqual(seen,['mail','dm'],'set() is silent');
+ assert.equal(doc.querySelector('#rail-mail'),null);
+ assert.equal(doc.querySelector('#rail-messages-tabs'),null);
+ assert.match(app,/invoke\("dm_conversations"\)/);
+ assert.doesNotMatch(app,/mail_[a-z]/);
 });
 
-test('mail rows: sender, subject, unread dot only for unopened inbound; empty state',t=>{
+test('dm rows: requests first with a mark, blocked hidden, unread count, empty state',t=>{
  const document=dom(t),opened=[];
- const rows=panels.railMailRows(document,{messages:[
-  {id:'m1',direction:'inbound',sender:'a@example.com',subject:'こんにちは',createdAt:'2026-10-17T11:00:00Z',readAt:null},
-  {id:'m2',direction:'outbound',recipient:'b@example.com',subject:'',createdAt:'2026-10-17T10:00:00Z'},
-  {subject:'no id'}]},{relTime:()=>'1時間前',onOpen:(item,row)=>opened.push([item.id,row])});
+ const rows=panels.railDmRows(document,[
+  {peerKey:'k1',displayName:'あおい',lastText:'やあ',lastAt:'2026-12-07T10:00:00Z',unread:2,state:'ok'},
+  {peerKey:'k2',handle:'stranger',lastText:'はじめまして',lastAt:'2026-12-07T09:00:00Z',unread:1,state:'request'},
+  {peerKey:'k3',displayName:'x',state:'blocked'},{lastText:'no key'}],{relTime:()=>'1時間前',onOpen:(row,el)=>opened.push([row.peerKey,el])});
  assert.equal(rows.length,2);
- assert.equal(rows[0].querySelector('strong').textContent,'a@example.com');
- assert.equal(rows[0].querySelector('.rail-item-text').textContent,'こんにちは');
- assert.ok(rows[0].querySelector('.rail-row-dot'));
- assert.equal(rows[1].querySelector('strong').textContent,'宛先: b@example.com');
- assert.equal(rows[1].querySelector('.rail-item-text').textContent,'（件名なし）');
- assert.equal(rows[1].querySelector('.rail-row-dot'),null);
- rows[0].click();assert.equal(opened[0][0],'m1');assert.equal(opened[0][1],rows[0]);
- assert.equal(panels.railMailRows(document,{messages:[]},{relTime(){return '';},onOpen(){}})[0].classList.contains('rail-empty'),true);
+ assert.equal(rows[0].querySelector('strong').textContent,'stranger');
+ assert.ok('request' in rows[0].dataset);
+ assert.equal(rows[1].querySelector('strong').textContent,'あおい');
+ assert.equal(rows[1].querySelector('.rail-item-text').textContent,'やあ');
+ rows[1].click();assert.equal(opened[0][0],'k1');assert.equal(opened[0][1],rows[1]);
+ assert.equal(panels.railDmRows(document,[],{relTime(){return '';},onOpen(){}})[0].classList.contains('rail-empty'),true);
 });

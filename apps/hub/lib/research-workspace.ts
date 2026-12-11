@@ -1,4 +1,5 @@
 import { getInstanceOrigin, getInstanceHost } from "@/lib/instance-origin";
+import { withoutV2Prefix } from "./hub-legacy-path.mjs";
 export const RESEARCH_LINK_KINDS = ['article', 'video', 'music', 'hubpedia', 'thread', 'community'] as const;
 export type ResearchLinkKind = typeof RESEARCH_LINK_KINDS[number];
 export const researchLinkLabels: Record<ResearchLinkKind, string> = {
@@ -16,9 +17,9 @@ export function researchTargetId(kind: ResearchLinkKind, value: string, origin?:
     if(kind==='music') {
       const key=(id:string)=>/^[A-Za-z0-9_-]{1,128}$/.test(id)||/^music:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
       if(key(input))return input;
-      const url=new URL(input,base),work=url.pathname==='/v2/music'&&/^\?work=[^&=]+$/.test(url.search)?url.search.slice(6):null;
+      const url=new URL(input,base),work=withoutV2Prefix(url.pathname)==='/music'&&/^\?work=[^&=]+$/.test(url.search)?url.search.slice(6):null;
       if(work!==null){const id=decodeURIComponent(work);return url.origin===base.origin&&!url.username&&!url.password&&!url.hash&&key(id)&&encodeURIComponent(id)===work?id:null;}
-      const match=url.pathname.match(/^\/v2\/music\/works\/([^/]+)$/),id=match&&decodeURIComponent(match[1]);
+      const match=url.pathname.match(/^(?:\/v2)?\/music\/works\/([^/]+)$/),id=match&&decodeURIComponent(match[1]);
       return url.origin===base.origin&&!url.username&&!url.password&&!url.search&&!url.hash&&id&&key(id)&&encodeURIComponent(id)===match![1]?id:null;
     }
     if (!/[/?#:]/u.test(input)) return input && input.length <= 240 ? input : null;
@@ -39,9 +40,9 @@ export function researchTargetId(kind: ResearchLinkKind, value: string, origin?:
 }
 export function researchTargetPath(kind: ResearchLinkKind, id: string) {
   const value = encodeURIComponent(id);
-  if(kind==='music')return `/v2/music?work=${value}`;
-  return kind === 'community' ? `/v2/community?community=${value}`
-    : `/v2/${({ article: 'articles', video: 'videos', hubpedia: 'hubpedia', thread: 'threads' } as const)[kind]}/${value}`;
+  if(kind==='music')return `/music?work=${value}`;
+  return kind === 'community' ? `/community?community=${value}`
+    : `/${({ article: 'articles', video: 'videos', hubpedia: 'hubpedia', thread: 'threads' } as const)[kind]}/${value}`;
 }
 export type ResearchLink = { kind: ResearchLinkKind; targetId: string; title: string; href: string };
 export type ResearchDocument = { id: string; projectId: string; title: string; kind: string; visibility: string; head: number; updatedAt: string };
@@ -58,7 +59,8 @@ export type ResearchDiscussionSource = {
   version: number; contentHash: string; href: string;
 };
 export function researchDocumentHref(projectId: string, documentId: string, version: number) {
-  return `/v2/research/${encodeURIComponent(projectId)}?document=${encodeURIComponent(documentId)}&version=${version}`;
+  /* 約束の値（研究の参照の href）。/v2 なし。受ける側は /v2 つきも通す。 */
+  return `/research/${encodeURIComponent(projectId)}?document=${encodeURIComponent(documentId)}&version=${version}`;
 }
 export function formatResearchDiscussionBody(source: ResearchDiscussionSource, body: string) {
   return `${body.trim()}\n\n参照: ${source.projectTitle} / ${source.title} · v${source.version}\n${source.contentHash}\n${source.href}`;

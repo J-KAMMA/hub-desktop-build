@@ -139,7 +139,11 @@ pub(super) fn on_navigation(app: &AppHandle, url: &tauri::Url, dev_origin: Optio
         let _ = app.emit_to(MAIN_LABEL, "rail-browser-open-center", serde_json::json!({ "url": url.as_str() }));
         return false;
     }
-    let allowed = navigation_allowed(url, dev_origin);
+    let internal = is_internal_url(url, dev_origin);
+    let mut allowed = navigation_allowed(url, dev_origin);
+    // Bundled pages only when the app started the navigation; external pages only on a safe WebView2.
+    if allowed && internal && !APP_NAVIGATION.take(ID) { allowed = false; }
+    if allowed && !internal && !external_pages_allowed(app) { allowed = false; }
     if allowed && !is_internal_url(url, dev_origin) {
         with_shared(|s| { s.info.url = url.to_string(); s.info.title.clear(); });
         emit(app);
@@ -205,6 +209,7 @@ pub(super) fn open(app: &AppHandle, url: Option<tauri::Url>, home: bool) {
                 // 新規タブ画面へ戻る。同梱ページの場所は中央の窓（main）と同じオリジン。
                 let page = handle.get_webview(MAIN_LABEL).and_then(|main| main.url().ok()).and_then(|base| base.join(&format!("/{NEW_TAB_PAGE}")).ok());
                 if let Some(page) = page {
+                    APP_NAVIGATION.allow_once(ID);
                     let _ = view.navigate(page);
                     with_shared(|s| { s.info.url.clear(); s.info.title.clear(); });
                     emit(&handle);
@@ -280,16 +285,19 @@ fn with_core(app: &AppHandle, action: impl FnOnce(webview2_com::Microsoft::Web::
 }
 
 pub(super) fn back(app: &AppHandle) -> Result<(), String> {
+    APP_NAVIGATION.allow_once(ID);
     #[cfg(windows)] { with_core(app, |core| unsafe { let _ = core.GoBack(); }) }
     #[cfg(not(windows))] { app.get_webview(LABEL).ok_or("rail_browser_unavailable")?.eval("history.back()").map_err(|_| "navigation_failed".to_owned()) }
 }
 
 pub(super) fn forward(app: &AppHandle) -> Result<(), String> {
+    APP_NAVIGATION.allow_once(ID);
     #[cfg(windows)] { with_core(app, |core| unsafe { let _ = core.GoForward(); }) }
     #[cfg(not(windows))] { app.get_webview(LABEL).ok_or("rail_browser_unavailable")?.eval("history.forward()").map_err(|_| "navigation_failed".to_owned()) }
 }
 
 pub(super) fn reload(app: &AppHandle) -> Result<(), String> {
+    APP_NAVIGATION.allow_once(ID);
     #[cfg(windows)] { with_core(app, |core| unsafe { let _ = core.Reload(); }) }
     #[cfg(not(windows))] { app.get_webview(LABEL).ok_or("rail_browser_unavailable")?.eval("location.reload()").map_err(|_| "navigation_failed".to_owned()) }
 }

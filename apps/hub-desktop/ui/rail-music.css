@@ -30,19 +30,22 @@
 .rail-music-work-body { margin: 0; white-space: pre-wrap; color: var(--muted); }
 .rail-music-work-actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 /* YouTube の枠は右列の中（16:9）。共有の再生枠(yt-dock)がこの置き場に重なる。 */
-.rail-music-yt { margin: var(--space-2) var(--space-3); }
+/* 端まで広げる。YouTube の下限 200×200 は守る（幅 356px 未満では 16:9 より少し縦長になる）。 */
+.rail-music-yt { margin: 0; }
+.rail-music-top:empty { display: none; }
+.rail-music-top { padding-top: var(--space-1); }
 .rail-music-yt[hidden] { display: none; }
-.rail-music-yt .yt-player-slot { min-width: 200px; min-height: 200px; }
+.rail-music-yt .yt-player-slot { width: 100%; min-width: 200px; min-height: 200px; aspect-ratio: 16 / 9; border-radius: 0; }
 
 /* 再生カード：大きな正方形の絵・題・アーティスト・シークバー・操作。金は使わず、塗りは本文色と面だけ。 */
-.rail-player { display: grid; gap: var(--space-3); padding: var(--space-3) var(--space-4) var(--space-2); }
+.rail-player { display: grid; gap: var(--space-2); padding: var(--space-2) var(--space-3); }
 .rp-art { display: grid; place-items: center; }
 .rp-art .rp-cover { width: 100%; max-width: 280px; aspect-ratio: 1 / 1; height: auto; border-radius: var(--radius-lg); font-size: var(--type-display); box-shadow: var(--elevation-2); }
 .rail-player.is-video .rp-art { display: none; }
 .rail-player.is-idle .rp-cover { opacity: .72; }
 .rp-meta { display: grid; gap: 2px; min-width: 0; text-align: center; }
-.rp-title { overflow: hidden; font-size: var(--type-title3); font-weight: var(--weight-bold); line-height: var(--lh-subhead); white-space: nowrap; text-overflow: ellipsis; }
-.rp-artist { justify-self: center; max-width: 100%; overflow: hidden; font-size: var(--type-subhead); white-space: nowrap; text-overflow: ellipsis; }
+.rp-title { overflow: hidden; font-size: var(--type-body); font-weight: var(--weight-bold); line-height: var(--lh-subhead); white-space: nowrap; text-overflow: ellipsis; }
+.rp-artist { justify-self: center; max-width: 100%; overflow: hidden; font-size: var(--type-caption); white-space: nowrap; text-overflow: ellipsis; }
 .rp-seek { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
 .rp-seek[hidden] { display: none; }
 .rp-time { min-width: 3ch; color: var(--muted); font-size: var(--type-caption); font-variant-numeric: tabular-nums; }
@@ -52,18 +55,18 @@
 .rp-bar::-webkit-slider-thumb { -webkit-appearance: none; width: 10px; height: 10px; border-radius: 50%; background: var(--text); opacity: 0; transition: opacity .12s; }
 .rp-bar:hover::-webkit-slider-thumb, .rp-bar:focus-visible::-webkit-slider-thumb { opacity: 1; }
 .rp-bar:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 4px; }
-.rp-controls { display: flex; align-items: center; justify-content: center; gap: var(--space-4); }
-.rp-btn { display: grid; place-items: center; width: 36px; height: 36px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text); cursor: pointer; }
+.rp-controls { display: flex; align-items: center; justify-content: center; gap: var(--space-3); }
+.rp-btn { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--text); cursor: pointer; }
 .rp-btn:hover:not(:disabled) { background: var(--fill-subtle-hover); }
 .rp-btn:disabled { opacity: .35; cursor: default; }
 .rp-btn:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.rp-btn .rp-icon { width: 22px; height: 22px; fill: currentColor; }
+.rp-btn .rp-icon { width: 20px; height: 20px; fill: currentColor; }
 .rp-icon .is-stroke { fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .rp-icon-queue { fill: none; }
 .rp-btn[aria-pressed="true"] .rp-icon-queue { color: var(--emphasis); }
-.rp-btn.rp-play { width: 52px; height: 52px; background: var(--text); color: var(--panel); }
+.rp-btn.rp-play { width: 40px; height: 40px; background: var(--text); color: var(--panel); }
 .rp-btn.rp-play:hover:not(:disabled) { background: var(--text); opacity: .86; }
-.rp-btn.rp-play .rp-icon { width: 26px; height: 26px; }
+.rp-btn.rp-play .rp-icon { width: 22px; height: 22px; }
 /* 行：48px の絵。いま流れている行は左に細い線（金は線だけ）と薄い面。 */
 .rail-view .rail-music-item .rail-item.rail-row { grid-template-columns: 48px minmax(0, 1fr); align-items: center; gap: var(--space-3); padding-block: var(--space-2); text-align: left; }
 .rail-music-art { width: 48px; height: 48px; border-radius: var(--radius-xs); font-size: var(--type-body); }
@@ -76,3 +79,15 @@
 /* 何も選んでいないあいだは、絵の無い大きな枠と 0:00 の送りを出さない（2026-11-12 実物：枠が 265px を取り、
    曲の一覧が画面の下 1/4 まで押し下げられていた）。操作の釦と一覧はそのまま。絵のある曲を止めているときは出す。 */
 .rail-player.is-idle .rp-art:not(:has(img)), .rail-player.is-idle .rp-seek { display: none; }
+
+/* シャッフル・リピート（押している間は強調の色）と、音量・次に再生の段（2026-12-06）。 */
+.rp-btn.rp-mode .rp-icon, .rp-btn.rp-mute .rp-icon { width: 18px; height: 18px; fill: none; color: var(--muted); }
+.rp-btn.rp-mode[aria-pressed="true"] .rp-icon { color: var(--emphasis); }
+.rp-btn.rp-mute:hover .rp-icon { color: var(--text); }
+.rp-extras { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); }
+.rp-extras .rp-volume { max-width: 160px; }
+.rail-music-next .rail-music-item .rail-item.rail-row { padding-right: calc(var(--space-3) + 64px); }
+.rail-music-item .rail-music-dequeue { position: absolute; top: calc(50% - 16px); right: calc(var(--space-2) + 32px); display: grid; place-items: center; width: 32px; height: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); font-size: var(--type-body); line-height: 1; opacity: 0; cursor: pointer; }
+.rail-music-item:hover .rail-music-dequeue, .rail-music-item:focus-within .rail-music-dequeue { opacity: 1; }
+.rail-music-item .rail-music-dequeue:hover { background: var(--interactive); color: var(--text); }
+.rail-music-item .rail-music-dequeue:focus-visible { opacity: 1; outline: 2px solid var(--focus-ring); outline-offset: -2px; }

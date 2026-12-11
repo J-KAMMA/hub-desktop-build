@@ -1,7 +1,6 @@
 /* 補助の絵ボタンを全部同じ寸法にする（所有者 2026-11-09：「揃えないと変じゃね」）。
    寸法は tokens.css の --icon-btn の1か所だけ。対象を足すときは下の2つの一覧へ足し、icon-buttons.test.mjs の一覧にも足す。
    最後に読み込み、:not(#_) の重ねで先の指定（shadcn-base.css など）に勝つ。 */
-body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .window-control,
 body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .app-toolbar .toolbar-button,
 body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .rb-button,
 body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .rail-activity-actions .btn-icon,
@@ -25,7 +24,6 @@ body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #browser-fi
   border-radius: var(--icon-btn-radius);
   line-height: 1;
 }
-body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .window-control svg,
 body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .app-toolbar .toolbar-button svg,
 body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .rb-button svg,
 body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .rail-activity-actions .btn-icon svg,
@@ -50,13 +48,8 @@ body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) #rail-expan
   min-width: var(--rail-w);
 }
 /* 並んだ群の間は同じ間隔。 */
-body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) :is(.window-controls, .toolbar-navigation, .rail-history-nav, .rail-activity-actions) {
+body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) :is(.toolbar-navigation, .rail-history-nav, .rail-activity-actions) {
   gap: var(--icon-btn-gap);
-}
-/* 窓の閉じるは Windows と同じく、触れると危険色（色は token）。 */
-body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .window-control.window-control-close:hover {
-  background: var(--danger);
-  color: var(--action-text);
 }
 /* 当たり判定：見た目は 32、押せる範囲は 44。隣にボタンが無い × だけに付ける。 */
 body:not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_):not(#_) .uc-tool[aria-label="閉じる"]::before,

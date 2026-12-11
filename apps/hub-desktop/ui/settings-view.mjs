@@ -1,6 +1,7 @@
 // 設定画面の節の切り替えと、実在するコマンドだけにつながる各節。
 // 通知と受信（hub_client settings）とメディア共有は app.js 側の既存の部品を使い、ここは onSelect で知らせる。
 import { createWebSearchSetting } from './web-search.mjs';
+import { createRootKeyRotationControls } from './root-key-rotation.mjs';
 const ACTOR_URL = /^https:\/\/[^\s/]+(?:\/[^\s]*)?$/;
 
 export function validActorUrl(value) {
@@ -124,90 +125,165 @@ export function settingHeader(document, { label, desc = '', keywords = '', key =
   return head;
 }
 
-/** 身元の鍵: 公開鍵の表示と、署名だけ。秘密鍵の書き出し・取り込みのコマンドは無い。 */
+const SVG_NS = 'http://www.w3.org/2000/svg';
+const ICON_PATHS = Object.freeze({
+  export: 'M12 4v11m0 0-4-4m4 4 4-4M5 20h14',
+  import: 'M12 15V4m0 0L8 8m4-4 4 4M5 20h14',
+  move: 'M4 12h15m0 0-5-5m5 5-5 5',
+  key: 'M14.5 9.5a4 4 0 1 1-1.2 2.8L5 20.5V17h3v-3h3',
+  broadcast: 'M12 12h.01M8.5 8.5a5 5 0 0 0 0 7M15.5 8.5a5 5 0 0 1 0 7M5.5 5.5a9 9 0 0 0 0 13M18.5 5.5a9 9 0 0 1 0 13',
+});
+
+/** 文字を持たない線の記号（currentColor）。ボタンの textContent を変えない。 */
+function iconNode(document, name) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('width', '16'); svg.setAttribute('height', '16');
+  svg.setAttribute('fill', 'none'); svg.setAttribute('stroke', 'currentColor'); svg.setAttribute('stroke-width', '2');
+  svg.setAttribute('stroke-linecap', 'round'); svg.setAttribute('stroke-linejoin', 'round'); svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS(SVG_NS, 'path');
+  path.setAttribute('d', ICON_PATHS[name]);
+  svg.append(path);
+  return svg;
+}
+
+function iconButton(document, name, label, className = 'btn btn-secondary') {
+  const button = document.createElement('button');
+  button.type = 'button'; button.className = className;
+  button.append(iconNode(document, name), label);
+  return button;
+}
+
+/** Rust が返す短い語から、画面に出す短い文へ。知らない語は伏せて「失敗しました」。 */
+const IDENTITY_MESSAGES = Object.freeze({
+  desktop_not_connected: 'ハブにつながっていません。',
+  hub_unavailable: 'ハブに届きません。',
+  tor_unavailable: 'ハブに届きません。',
+  portable_identity_unavailable: 'この端末の鍵がまだありません。',
+  root_key_not_published: '先に根鍵を公開してください。',
+  federation_not_enabled: '先に設定で連合を有効にしてください。',
+  move_too_soon: '移転は30日あけてください。',
+  target_does_not_acknowledge: '移転先で、このアカウントを別名に設定してください。',
+  bundle_contains_forbidden_data: '束に持ち出せない項目があります。',
+  bundle_proof_invalid: '束の署名が合いません。何も取り込んでいません。',
+  post_proof_invalid: '束の署名が合いません。何も取り込んでいません。',
+  bundle_malformed: '束の形が正しくありません。',
+  bundle_too_large: '束が大きすぎます。',
+  no_import_hints: '取り込んだ束がありません。',
+  invalid_move: 'URLの形が正しくありません。',
+});
+
+export function identityMessage(error) {
+  const code = String(error?.message ?? error ?? '');
+  const known = Object.keys(IDENTITY_MESSAGES).find((key) => code.includes(key));
+  return known ? IDENTITY_MESSAGES[known] : '失敗しました。';
+}
+
+/**
+ * 身元の鍵と持ち運び。書き出し・取り込み・引っ越しの3つを、Rust の固定の命令へつなぐだけ。
+ * 秘密鍵は窓へ来ない（公開鍵と、Rust が作った結果の短い要約だけが戻る）。
+ */
 export function createIdentityPanel({ document, invoke }) {
   const make = builder(document);
   const element = make('div', undefined, 'settings-identity');
   const state = make('p', '読み込み中…', 'meta'); state.setAttribute('role', 'status');
   const did = make('input', undefined, 'settings-readonly'); did.readOnly = true; did.setAttribute('aria-label', '公開している根鍵（did:key）');
-  const output = make('textarea', undefined, 'settings-readonly'); output.readOnly = true; output.rows = 6; output.hidden = true; output.setAttribute('aria-label', '署名した文書');
-  const copy = make('button', '内容をコピー', 'head-action btn btn-secondary'); copy.type = 'button'; copy.hidden = true;
-  const confirmHost = make('div');
   const notice = make('p', '', 'meta'); notice.setAttribute('role', 'status');
+  const confirmHost = make('div');
+  let identity = null;
+  let busy = false;
 
-  const field = (labelText, placeholder) => {
-    const label = make('label', undefined, 'settings-field');
-    label.append(make('span', labelText));
-    const input = make('input'); input.type = 'url'; input.placeholder = placeholder; input.maxLength = 2048; input.autocomplete = 'off';
-    label.append(input);
-    return [label, input];
-  };
-  const [oldLabel, oldInput] = field('今のアカウントのURL', 'https://旧ハブ/users/名前');
-  const [newLabel, newInput] = field('引っ越し先のアカウントのURL', 'https://新ハブ/users/名前');
-  const [regLabel, regInput] = field('鍵を登録するアカウントのURL', 'https://ハブ/users/名前');
+  const publishButton = iconButton(document, 'key', '根鍵を公開');
+  const exportButton = iconButton(document, 'export', '書き出す');
+  const importButton = iconButton(document, 'import', '取り込む');
+  const refollow = document.createElement('input'); refollow.type = 'checkbox'; refollow.checked = true;
+  const refollowLabel = make('label', undefined, 'settings-field'); refollowLabel.append(refollow, make('span', 'フォローし直す'));
+  const target = make('input'); target.type = 'url'; target.placeholder = 'https://新しいハブ/users/名前'; target.maxLength = 2048; target.autocomplete = 'off';
+  target.setAttribute('aria-label', '引っ越し先のURL');
+  const moveButton = iconButton(document, 'move', '引っ越す');
+  const selfMoveButton = iconButton(document, 'broadcast', '旧ハブなしで移転');
 
-  const moveButton = make('button', '引っ越し宣言を作る', 'btn btn-secondary'); moveButton.type = 'button';
-  const regButton = make('button', '登録文を作る', 'btn btn-secondary'); regButton.type = 'button';
-
-  function show(document_) {
-    output.value = JSON.stringify(document_, null, 2);
-    output.hidden = false; copy.hidden = false;
+  function sync() {
+    const hasKey = did.value !== '';
+    publishButton.hidden = !(identity && !identity.published && identity.actorUrl);
+    selfMoveButton.hidden = !(identity?.published && identity?.importHints?.oldActor);
+    exportButton.disabled = busy || !hasKey || (identity !== null && !identity.published);
+    publishButton.disabled = busy || !hasKey;
+    importButton.disabled = busy;
+    moveButton.disabled = busy || !hasKey;
+    selfMoveButton.disabled = busy;
   }
-  function fail(error) {
-    const code = String(error?.message ?? error ?? '');
-    notice.textContent = code.includes('portable_identity_unavailable')
-      ? 'この端末の鍵がまだ用意できていません。「この端末」の節でPersonal Nodeを設定してから、もう一度お試しください。'
-      : code.includes('invalid') ? 'URLの形が正しくありません。' : '署名できませんでした。';
+  async function run(work) {
+    if (busy) return;
+    busy = true; sync(); notice.textContent = '';
+    try { notice.textContent = (await work()) ?? ''; } catch (error) { notice.textContent = identityMessage(error); }
+    busy = false;
+    await refresh();
   }
+
+  publishButton.addEventListener('click', () => {
+    confirmInline(document, confirmHost, {
+      message: `「${identity?.actorUrl ?? ''}」に、この端末の根鍵を公開します。`, yes: '公開する',
+      onYes: () => run(async () => { await invoke('portability_publish_root_key'); return '公開しました。'; }),
+    });
+  });
+  exportButton.addEventListener('click', () => run(async () => {
+    const result = await invoke('portability_export');
+    if (!result) return '';
+    return `${result.posts}件を書き出しました${result.gatedSkipped > 0 ? `（鍵付き${result.gatedSkipped}件は除く）` : ''}。`;
+  }));
+  importButton.addEventListener('click', () => run(async () => {
+    const result = await invoke('portability_import', { refollow: refollow.checked });
+    if (!result) return '';
+    return `${result.imported}件を取り込みました（重複${result.duplicates}件）。`;
+  }));
   moveButton.addEventListener('click', () => {
     notice.textContent = '';
-    if (!validActorUrl(oldInput.value) || !validActorUrl(newInput.value) || oldInput.value.trim() === newInput.value.trim()) {
-      notice.textContent = '2つのURLを、https:// で始まる別々のものとして入力してください。'; return;
-    }
+    if (!validActorUrl(target.value)) { notice.textContent = 'https:// で始まるURLを入れてください。'; return; }
+    const destination = target.value.trim();
     confirmInline(document, confirmHost, {
-      message: `「${oldInput.value.trim()}」から「${newInput.value.trim()}」への引っ越し宣言に、この端末の鍵で署名します。署名した文書は画面に表示するだけで、どこにも送りません。新しいハブへ渡すかどうかはご自身で決めます。`,
-      yes: '署名する',
-      onYes: async () => {
-        try { show(await invoke('portable_identity_sign_move', { oldActor: oldInput.value.trim(), newActor: newInput.value.trim() })); notice.textContent = '署名しました。'; } catch (error) { fail(error); }
-      },
+      message: `「${identity?.actorUrl ?? 'このアカウント'}」から「${destination}」へ引っ越します。移転後30日は新しい投稿ができません。`, yes: '引っ越す',
+      onYes: () => run(async () => {
+        const result = await invoke('portability_move', { target: destination });
+        return `引っ越しました（${result?.notified ?? 0}件へ通知）。`;
+      }),
     });
   });
-  regButton.addEventListener('click', () => {
-    notice.textContent = '';
-    if (!validActorUrl(regInput.value)) { notice.textContent = 'https:// で始まるURLを入力してください。'; return; }
+  selfMoveButton.addEventListener('click', () => {
     confirmInline(document, confirmHost, {
-      message: `この端末の公開鍵を「${regInput.value.trim()}」のアカウントの本人確認用の鍵として登録するための文書に署名します。署名した文書は画面に表示するだけで、どこにも送りません。`,
-      yes: '署名する',
-      onYes: async () => {
-        try { show(await invoke('portable_identity_sign_registration', { actorUrl: regInput.value.trim() })); notice.textContent = '署名しました。'; } catch (error) { fail(error); }
-      },
+      message: `「${identity?.importHints?.oldActor ?? ''}」から「${identity?.actorUrl ?? ''}」への移転を、フォロワーのハブへ知らせます。`, yes: '知らせる',
+      onYes: () => run(async () => { await invoke('portability_self_move'); return '知らせました。'; }),
     });
-  });
-  copy.addEventListener('click', async () => {
-    try { await globalThis.navigator.clipboard.writeText(output.value); notice.textContent = 'コピーしました。'; } catch { notice.textContent = 'コピーできませんでした。文字を選んでコピーしてください。'; }
   });
 
-  const intro = make('p', 'ほかのハブへ引っ越しても同じ人だと示すための、署名だけに使う鍵です。ログインにも、ウォレットにも使いません。秘密鍵はこの端末の外へ出ず、書き出すことも取り込むこともできません。', 'subtle');
+  const actions = (...buttons) => { const row = make('div', undefined, 'actions'); row.append(...buttons); return row; };
+  const moveLabel = make('label', undefined, 'settings-field'); moveLabel.append(make('span', '引っ越し先'), target);
   element.append(
-    intro, make('h4', '公開している鍵（did:key）', 'settings-sub'), did, state,
-    make('h4', '別のハブへ引っ越す', 'settings-sub'), oldLabel, newLabel, make('div', undefined, 'actions'),
-    make('h4', '鍵をアカウントに登録する', 'settings-sub'), regLabel, make('div', undefined, 'actions'),
-    confirmHost, notice, output, copy,
+    make('h4', '根鍵', 'settings-sub'), did, state, actions(publishButton),
+    make('h4', '書き出し・取り込み', 'settings-sub'), actions(exportButton, importButton), refollowLabel,
+    make('h4', '引っ越し', 'settings-sub'), moveLabel, actions(moveButton, selfMoveButton),
+    confirmHost, notice,
   );
-  const moveActions = element.querySelectorAll('.actions');
-  moveActions[0].append(moveButton); moveActions[1].append(regButton);
+  let output = null;
+  const showDocument = (document_) => {
+    if (!output) { output = make('textarea', undefined, 'settings-readonly'); output.readOnly = true; output.rows = 6; output.setAttribute('aria-label', '署名した文書'); element.append(output); }
+    output.value = typeof document_ === 'string' ? document_ : JSON.stringify(document_, null, 2);
+  };
+  const rotation = createRootKeyRotationControls({ document, invoke, confirmInline, confirmHost, show: showDocument, notice: (text) => { notice.textContent = text; } });
+  element.insertBefore(rotation.element, confirmHost);
 
   async function refresh() {
     try {
       const value = await invoke('portable_identity_public');
       did.value = typeof value?.didKey === 'string' ? value.didKey : '';
       state.textContent = did.value ? '' : '公開鍵を取得できませんでした。';
-      moveButton.disabled = regButton.disabled = !did.value;
     } catch (error) {
       did.value = '';
-      moveButton.disabled = regButton.disabled = true;
-      state.textContent = 'この端末の鍵がまだ用意できていません。「この端末」の節でPersonal Nodeを設定すると表示されます。';
+      state.textContent = 'この端末の鍵がまだありません。';
     }
+    rotation.setEnabled(Boolean(did.value));
+    identity = null;
+    if (did.value) { try { identity = await invoke('portability_identity'); } catch { identity = null; } }
+    sync();
   }
   return { element, refresh };
 }
@@ -316,7 +392,7 @@ export function createStoragePanel({ document, invoke, openExternal }) {
   const actions = make('div', undefined, 'actions');
   const open = make('button', '容量を増やす・自動更新の設定（Hubで開く）', 'btn btn-secondary'); open.type = 'button';
   actions.append(open);
-  element.append(settingHeader(document, { label: '保存容量', desc: '画像・音楽・動画・ファイルで共有する容量です。上限を超えても、ファイルは消えません。新しいアップロードだけが止まります。', keywords: '容量 ストレージ プラン 購入 上限 保存容量' }),
+  element.append(settingHeader(document, { label: '保存容量', keywords: '容量 ストレージ プラン 購入 上限 保存容量' }),
     state, meter, banner, renewal, actions);
   const count = (v) => (Number.isSafeInteger(v) && v >= 0 ? v : null);
   function fail() {
@@ -350,7 +426,7 @@ export function createStoragePanel({ document, invoke, openExternal }) {
     banner.textContent = level === 'full' ? '容量の上限に達しています。新しいアップロードは止まっています。ファイルは消えません。' : '容量が上限の80%に達しました。';
   }
   open.addEventListener('click', async () => {
-    try { await openExternal(`${new URL(await invoke('hub_origin')).origin}/v2/settings#v2-settings-storage`); } catch { state.textContent = 'Hubを開けませんでした。'; }
+    try { await openExternal(`${new URL(await invoke('hub_origin')).origin}/settings#v2-settings-storage`); } catch { state.textContent = 'Hubを開けませんでした。'; }
   });
   state.textContent = '確認中…';
   return { element, refresh };

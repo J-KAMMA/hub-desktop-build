@@ -1,4 +1,5 @@
 import { attachAddressSelectAll } from './address-select-all.mjs';
+import { installFullscreenStrip } from './browser-fullscreen-strip.mjs';
 import {createBrowserVerticalTabs} from './browser-vertical-tabs.mjs';
 import { faviconImage } from './browser-favicon.mjs';
 import { createBrowserBookmarkBar } from './browser-bookmark-bar.mjs';
@@ -10,10 +11,12 @@ import { renderBrowserLibrary } from './browser-library.mjs';
 import { renderBrowserPrivacy } from './browser-privacy.mjs';
 import { initBrowserReader } from './browser-reader.mjs';
 import { getWebSearchEngine, setWebSearchEngine, DEFAULT_WEB_SEARCH_ENGINE } from './web-search.mjs';
-import { SEARCH_ENGINES, navigationTarget, addressSuggestions, browserShortcut, pageUrl, filterBrowserTabs, completeDotCom, selectionSearchUrl } from './browser-navigation.mjs';
+import { SEARCH_ENGINES, navigationTarget, addressSuggestions, browserShortcut, pageUrl, filterBrowserTabs, completeDotCom, selectionSearchUrl, inlineCompletion, displayUrl, historyDayLabel } from './browser-navigation.mjs';
 
 export function initBrowserWorkspace({ document, window, invoke, icon, enterBrowser, isActive, getView, onAiDraft, onHubSearch, getHubHistory, onHubHistory, metrics = { begin: () => () => {} } }) {
-  const $ = selector => document.querySelector(selector);
+  // A plain #id goes through getElementById: same first-in-tree-order element as querySelector, but indexed
+  // instead of a full-tree walk on every lookup (the tab list re-reads its controls on each render).
+  const $ = selector => /^#[\w-]+$/.test(selector) ? document.getElementById(selector.slice(1)) : document.querySelector(selector);
   const input = $('#browser-url'), menu = $('#browser-menu'), error = $('#browser-error');
   attachAddressSelectAll(input);
   const suggestions = $('#browser-suggestions'), findBar = $('#browser-find-bar');
@@ -26,7 +29,7 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
   let activeTabIdentity = {};
   let nativeChrome = false, nativeChromeGeneration = 0, pendingNativeAddress = null;
   let probeProfile = 1, probeRequest = 0, refreshesInFlight = 0, selectionsInFlight = 0, fallbackCount = 0;
-  let tabs = [], favorites = [], history = [], engine = DEFAULT_WEB_SEARCH_ENGINE, generation = 0, suggestionIndex = -1, candidates = [], menuKind = 'history', dragging = null;
+  let tabs = [], favorites = [], history = [], engine = DEFAULT_WEB_SEARCH_ENGINE, generation = 0, suggestionIndex = -1, candidates = [], inline = null, menuKind = 'history', dragging = null;
   let collapsedGroups = new Set();
   try { const saved = JSON.parse(window.localStorage.getItem('hub.browser.collapsedGroups')); if (Array.isArray(saved)) collapsedGroups = new Set(saved.filter(name => typeof name === 'string' && name.length <= 160)); } catch { /* optional preference */ }
   engine = getWebSearchEngine(window.localStorage);
@@ -42,7 +45,9 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
   function report(reason) {
     const code = String(reason);
     if (code.includes('hub_origin_blocked')) return;
-    error.textContent = code.includes('invalid_url') ? 'Webアドレスを確認してください。http / https のページを開けます。'
+    error.textContent = code.includes('webview2_outdated') ? 'WebView2が古いため、外部ページを開けません。更新してください。'
+      : code.includes('browser_hardening_unavailable') ? 'このタブを安全に開けませんでした。'
+      : code.includes('invalid_url') ? 'Webアドレスを確認してください。http / https のページを開けます。'
       : code.includes('private_unavailable') ? 'この環境では安全なプライベート閲覧を開始できません。通常のタブには切り替えていません。'
       : code.includes('invalid_find_query') ? '検索語は200文字以内、制御文字を含めず入力してください。'
       : code.includes('invalid_tab_group') ? 'グループ名は80文字以内で入力してください。'
@@ -71,6 +76,8 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
       : code.includes('browser_tab_context_changed') || code.includes('browser_tab_not_found') ? '操作元のタブが変わりました。現在のタブを確認してください。'
       : code.includes('browser_reader_close_unknown') ? '元のページへの復帰を確認できません。もう一度閉じてください。'
       : code.includes('browser_reader_') ? '本文を表示できませんでした。対応ページと現在のタブを確認してください。'
+      : code.includes('browser_capture_') ? '画面を写せませんでした。'
+      : code.includes('browser_clipboard_failed') ? 'クリップボードに書き込めませんでした。'
       : code.includes('tab_limit') ? 'タブは64個までです。不要なタブを閉じてください。'
       : '操作できませんでした。もう一度お試しください。';
     error.hidden = false;
@@ -100,6 +107,8 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
   }
   async function setMuted(source) {
     if(!controlAllowed(source,'mute'))return;
+    // 待つあいだ切り替えは押せなくなり、押せない釦からはフォーカスが外れる。キーボードで押したなら、終わったら同じ釦へ戻す（12/07：2回目の Enter が効かなかった）。
+    const here=document.activeElement,keepFocus=here?.dataset?.tabAction==='audio'&&here.closest?.('.sidebar-tab')?.dataset.tabId===String(source.id);
     mutePending.add(source.id);syncBrowserControls();
     try {
       await run('browser_set_muted',{id:source.id,muted:!source.muted});
@@ -112,7 +121,11 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
         if(controlCurrent(source)){if(!menu.hidden)tabMenu(tabs.find(tab=>tab.id===source.id));report(reason);}
       }
     }
-    finally { mutePending.delete(source.id);syncBrowserControls(); }
+    finally {
+      mutePending.delete(source.id);syncBrowserControls();
+      const now=document.activeElement;
+      if(keepFocus&&controlCurrent(source)&&(!now||now===document.body)){const row=document.getElementById(`browser-tab-${source.id}`);const target=row?.querySelector('[data-tab-action="audio"]:not(:disabled)')??row?.querySelector('.browser-tab-select');target?.focus({preventScroll:true});if(target&&document.activeElement!==target)row?.querySelector('.browser-tab-select')?.focus({preventScroll:true});}
+    }
   }
   async function showPrint(source=active()&&controlSource(active())) {
     if(!source||!controlAllowed(source,'print'))return;
@@ -138,7 +151,7 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
       ||payload.tabId!==active()?.id||composing||tabComposing)return;
     await showPrint(controlSource(active()));
   }
-  const panel = $('#sidebar-tabs'), narrow = window.matchMedia('(max-width: 720px)'), shell = $('.app-shell');
+  const panel = $('#sidebar-tabs'), narrow = window.matchMedia('(max-width: 719px)'), shell = $('.app-shell');
   let horizontalTabs = false, lastTabPosition = null;
   try { horizontalTabs = window.localStorage.getItem('hub.browser.tabLayout') === 'horizontal'; } catch { /* optional */ }
   const placeTabs = () => {
@@ -218,19 +231,29 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
     node.onclick = open; node.onauxclick = open;
     node.onmousedown = event => { if (event.button === 1) event.preventDefault(); };
   }
+  // Chrome と同じ行内補完。打った文字で始まる一番上の候補（タブ・お気に入り・履歴）の残りを選択状態で足す。
+  // 消す操作では補わないので、Backspace は足した部分だけを消す。検索語（空白あり）は補わない。
+  function completeInline(event) {
+    inline = null;
+    if (composing || event?.isComposing || !/^insert(?:Text|FromPaste|ReplacementText)$/u.test(event?.inputType ?? '')) return;
+    const typed = input.value; if (input.selectionStart !== typed.length || input.selectionEnd !== typed.length) return;
+    const top = candidates[0]; if (!top || !['tab', 'favorite', 'history'].includes(top.kind)) return;
+    const text = inlineCompletion(typed, top.url); if (!text) return;
+    input.value = text; input.setSelectionRange(typed.length, text.length, 'forward'); inline = { text, url: top.url };
+  }
   function showSuggestions() {
     if(reader?.active||reader?.busy)void reader.close();
     const addressTab = addressDraftTab;
     candidates = addressSuggestions(input.value, { tabs, favorites, history, engine });
     // 一番上の欄はHubの検索も兼ねる。言葉を入れたら「Hubで検索」を2番目に足す（確定するまで送らない）。
     const hubQuery = input.value.trim();
-    if (hubQuery && typeof onHubSearch === 'function') candidates.splice(Math.min(1, candidates.length), 0, { kind: 'hub', query: hubQuery, title: `Hubで「${hubQuery}」を検索`, detail: 'Hub内の検索' });
+    if (hubQuery && typeof onHubSearch === 'function') candidates.splice(candidates.findIndex(entry => entry.kind === 'navigate') + 1, 0, { kind: 'hub', query: hubQuery, title: `Hubで「${hubQuery}」を検索`, detail: 'Hub内の検索' });
     candidates = candidates.slice(0, 8);
     suggestions.replaceChildren();
     candidates.forEach((entry, i) => {
       const node = button('', () => choose(entry, 'current', addressTab), 'browser-suggestion'); node.id = `browser-suggestion-${i}`; node.setAttribute('role', 'option'); node.setAttribute('aria-selected', 'false');
       const title = document.createElement('strong'); title.textContent = entry.title;
-      const detail = document.createElement('small'); detail.textContent = entry.detail || `${({ tab: '開いているタブへ', favorite: 'お気に入り', history: '履歴', navigate: '開く' })[entry.kind]} · ${entry.url}`;
+      const detail = document.createElement('small'); detail.textContent = entry.detail || `${({ tab: '開いているタブへ', favorite: 'お気に入り', history: '履歴', navigate: '開く' })[entry.kind]} · ${displayUrl(entry.url)}`;
       node.append(title, detail); bindPageLink(node, entry, () => node.isConnected && !node.closest('[hidden]') && addressTab === active()?.id && isActive() && getView() === 'browser', addressTab); node.onmousedown = event => { if (event.button === 0 || event.button === 1) event.preventDefault(); }; suggestions.append(node);
     });
     suggestionIndex = -1; suggestions.hidden = !candidates.length; input.setAttribute('aria-expanded', String(candidates.length > 0)); input.removeAttribute('aria-activedescendant');
@@ -263,7 +286,7 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
   }
   function displayActive() {
     const tab = active();
-    if (document.activeElement !== input && !(nativeChrome && nativeDraftTab === tab?.id)) { input.value = tab?.url ?? ''; addressDraftTab = tab?.id ?? null; }
+    if (document.activeElement !== input && !(nativeChrome && nativeDraftTab === tab?.id)) { input.value = displayUrl(tab?.url ?? ''); addressDraftTab = tab?.id ?? null; }
     syncNavigation();
     for (const id of ['browser-fav', 'browser-ai', 'browser-find']) $(`#${id}`).disabled = !tab?.url;
     $('#browser-reload').disabled = !tab?.url;
@@ -282,7 +305,8 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
     const saved = favorites.some(entry => entry.url === tab?.url);
     $('#browser-fav').innerHTML = icon('star', saved); $('#browser-fav').classList.toggle('is-on', saved);
     $('#browser-fav').title = saved ? 'お気に入りから削除' : 'お気に入りに追加'; $('#browser-fav').setAttribute('aria-label', $('#browser-fav').title);
-    $('#browser-zoom').textContent = `${Math.round((tab?.zoom ?? 1) * 100)}%`;
+    const zoomed = Math.abs((tab?.zoom ?? 1) - 1) > .004;
+    $('#browser-zoom').textContent = `${Math.round((tab?.zoom ?? 1) * 100)}%`; $('#browser-zoom').hidden = !zoomed || !tab?.url;
   }
   // 表示中・休止済み・プライベートのタブは休ませない（Rust側でも同じ条件で拒む）。
   // ほかのタブをまとめて休ませる。音を出しているタブは残す。
@@ -309,7 +333,7 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
     const index = tabs.indexOf(tab);
     action('前へ移動', 'browser_move_tab', { id: tab.id, position: Math.max(0, index - 1) }, index <= 0 || Boolean(tabs[index - 1]?.pinned) !== Boolean(tab.pinned));
     action('後ろへ移動', 'browser_move_tab', { id: tab.id, position: Math.min(tabs.length - 1, index + 1) }, index >= tabs.length - 1 || Boolean(tabs[index + 1]?.pinned) !== Boolean(tab.pinned));
-    if (!tab.pinned) action('閉じる', 'browser_close_tab', { id: tab.id });
+    if (!tab.pinned) action('タブを閉じる', 'browser_close_tab', { id: tab.id });
     // 固定したタブは閉じない（Rust側でも除外する）。
     if (tabs.some(other => other.id !== tab.id && !other.pinned)) action('他のタブを閉じる', 'browser_close_other_tabs', { id: tab.id });
     if (tabs.slice(tabs.findIndex(other => other.id === tab.id) + 1).some(other => !other.pinned)) action('右側のタブを閉じる', 'browser_close_tabs_to_right', { id: tab.id });
@@ -334,6 +358,7 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
   }
   async function chooseTab(id, selection = null) {
     cancelPendingFocus(selection); ++selectionsInFlight;
+    let optimistic=false;
     const focus=focusGeneration;
     const scopeCurrent=()=>focus===focusGeneration&&isActive()&&getView()==='browser';
     const current=()=>scopeCurrent()&&!composing&&!tabComposing&&(!selection||pendingSelect===selection&&window.Date.now()<selection.expiresAt);
@@ -342,6 +367,7 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
       if (!Number.isSafeInteger(id)||id<=0) { completeSelect(selection, 'failed'); return; }
       if (!isActive()) await enterBrowser();
       if (!current()) { completeSelect(selection, 'failed'); return; }
+      optimistic=markRowActive(id);
       // Native creation can precede the inventory-change event reaching this UI.
       // Validate the exact ID against a fresh read, never an old rendered list.
       const finishFetch=metrics.begin('browserFetch');let results;
@@ -356,11 +382,19 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
       await run('browser_activate_tab', { id });
       if (!current()) { completeSelect(selection, 'failed'); return; }
       if (selection) selection.activated = true;
+      optimistic=false;
       hideSuggestions(); menu.hidden = true;
       await refresh();
       if (!current()) { completeSelect(selection, 'failed'); return; }
       acknowledgeSelect();
-    } catch (reason) { const visible=scopeCurrent();completeSelect(selection, 'failed');if(visible)throw reason; } finally { --selectionsInFlight; }
+    } catch (reason) { const visible=scopeCurrent();completeSelect(selection, 'failed');if(visible)throw reason; } finally { --selectionsInFlight; if(optimistic)renderTabs(); }
+  }
+  // Highlight the chosen row before the native round trip; a failed switch re-renders from state.
+  function markRowActive(id) {
+    const row=document.getElementById(`browser-tab-${id}`);
+    if(!row||!row.classList.contains('sidebar-tab')||row.classList.contains('is-active'))return false;
+    for(const other of document.querySelectorAll('#sidebar-tabs-list .sidebar-tab.is-active'))other.classList.remove('is-active');
+    row.classList.add('is-active');return true;
   }
   function updateTabQuery(value) {
     tabQuery = value; tabIndex = 0;
@@ -429,12 +463,12 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
       const select = button('', () => chooseTab(tab.id), 'browser-tab-select');
       select.dataset.tabAction = 'select';
       select.onkeydown = event => { if (!event.isComposing && event.keyCode !== 229 && (event.key === 'ContextMenu' || event.shiftKey && event.key === 'F10')) { event.preventDefault(); tabMenu(tab); } };
-      select.title = `${tab.private ? 'プライベート · ' : ''}${title} · ${tab.url || '新しいタブ'}${tab.discarded ? ' · 休止中（メモリを空けています）。選ぶとすぐ再開' : ''}`; select.setAttribute('aria-label', `${tab.private ? 'プライベート · ' : ''}${tab.discarded ? '休止中 · ' : ''}${title} · ${tab.url || '新しいタブ'}`); if (tab.active && isActive()) select.setAttribute('aria-current', 'page');
-      const badge = document.createElement('span'); badge.className = 'browser-tab-badge'; badge.textContent = tab.private ? '◇' : tab.loading ? '…' : (host.replace(/^www./, '') || '新')[0].toUpperCase(); const icon = tab.private ? null : faviconImage(document, tab.favicon); if (icon) badge.replaceChildren(icon); if (tab.private) badge.title = 'プライベート';
-      const text = document.createElement('span'); text.className = 'browser-tab-text'; const name = document.createElement('span'); name.className = 'browser-tab-title'; name.textContent = `${tab.pinned ? '◆ ' : ''}${title}`;
+      select.title = `${tab.private ? 'プライベート · ' : ''}${title} · ${tab.url ? displayUrl(tab.url) : '新しいタブ'}${tab.discarded ? ' · 休止中（メモリを空けています）。選ぶとすぐ再開' : ''}`; select.setAttribute('aria-label', `${tab.private ? 'プライベート · ' : ''}${tab.pinned ? '固定 · ' : ''}${tab.discarded ? '休止中 · ' : ''}${title} · ${tab.url ? displayUrl(tab.url) : '新しいタブ'}`); if (tab.active && isActive()) select.setAttribute('aria-current', 'page');
+      const badge = document.createElement('span'); badge.className = 'browser-tab-badge'; badge.textContent = tab.private ? '◇' : tab.loading ? '' : (host.replace(/^www./, '') || '')[0]?.toUpperCase() ?? ''; if (tab.loading) badge.classList.add('is-loading'); const icon = tab.private ? null : faviconImage(document, tab.favicon); if (icon) badge.replaceChildren(icon); else if (!tab.private && !tab.loading && !host) { const page = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); page.setAttribute('class', 'browser-tab-blank'); page.setAttribute('viewBox', '0 0 24 24'); page.setAttribute('aria-hidden', 'true'); const path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); path.setAttribute('d', 'M7 3h7l4 4v14H7zM14 3v4h4'); page.append(path); badge.append(page); } if (tab.private) badge.title = 'プライベート';
+      const text = document.createElement('span'); text.className = 'browser-tab-text'; const name = document.createElement('span'); name.className = 'browser-tab-title'; name.textContent = title; if (tab.pinned) { name.dataset.pinned = ''; const pin = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); pin.setAttribute('class', 'browser-tab-pin'); pin.setAttribute('viewBox', '0 0 24 24'); pin.setAttribute('aria-hidden', 'true'); const path = document.createElementNS('http://www.w3.org/2000/svg', 'path'); path.setAttribute('d', 'M9 3h6l-1 6 4 4H6l4-4zM12 13v8'); pin.append(path); name.prepend(pin); }
       // 音のアイコンは押すとミュートを切り替える（Chrome/Edgeと同じ）。切り替えられないときは表示だけ。
       let audio=null,audioToggle=null;if(tab.muted===true||tab.playingAudio===true){audio=document.createElement('span');audio.className='browser-tab-badge';audio.textContent=tab.muted===true?'🔇':'♪';audio.setAttribute('role','img');audio.setAttribute('aria-label',tab.muted===true?'音声ミュート中':'音声再生中');audio.title=audio.getAttribute('aria-label');const toggle=browserControl('','mute',tab);if(tab.canMute===true&&typeof tab.muted==='boolean'&&!tab.discarded){toggle.className='browser-tab-audio';toggle.dataset.tabAction='audio';toggle.setAttribute('aria-label',`${title}の${tab.muted===true?'ミュートを解除':'音声をミュート'}`);toggle.title=tab.muted===true?'クリックでミュートを解除':'クリックでミュート';toggle.append(audio);audio=null;audioToggle=toggle;}}
-      const sub = document.createElement('small'); sub.className = 'browser-tab-path'; sub.textContent = `${tab.private ? 'プライベート · ' : ''}${tab.url || '新しいタブ'}`; if (tab.discarded) { const sleeping = document.createElement('span'); sleeping.className = 'browser-tab-sleeping'; sleeping.textContent = '休止中'; sub.prepend(sleeping, ' · '); } text.append(name, sub); select.append(badge, text);
+      const sub = document.createElement('small'); sub.className = 'browser-tab-path'; sub.textContent = `${tab.private ? 'プライベート · ' : ''}${tab.url ? displayUrl(tab.url) : '新しいタブ'}`; if (tab.discarded) { const sleeping = document.createElement('span'); sleeping.className = 'browser-tab-sleeping'; sleeping.textContent = '休止中'; sub.prepend(sleeping, ' · '); } text.append(name, sub); select.append(badge, text);
       if(audio)select.append(audio);
       const options = button('⋯', () => tabMenu(tab), 'browser-tab-close browser-tab-options'); options.dataset.tabAction = 'options'; options.title = 'タブの操作（右クリックでも開けます）'; options.setAttribute('aria-label', `${title}の操作`);
       row.oncontextmenu = event => { event.preventDefault(); tabMenu(tab); }; row.append(select); if (audioToggle) row.append(audioToggle); row.append(options);
@@ -587,6 +621,12 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
     privateNewPending=true;try{await newTab(true);}finally{privateNewPending=false;}
   }
 
+  // 表示中のタブだけが対象。結果は≡の横に短く出す（窓の配置は動かさない）。
+  let flashTimer = 0;
+  // 文字はテキストノードで出す（画面翻訳がそのまま訳せるように）。
+  function flash(label) { const node = $('#browser-tools'); if (!node) return; let note = node.querySelector('.browser-flash'); if (!note) { note = document.createElement('span'); note.className = 'browser-flash'; note.setAttribute('role', 'status'); node.append(note); } note.textContent = label; note.hidden = false; window.clearTimeout(flashTimer); flashTimer = window.setTimeout(() => { note.hidden = true; }, 1400); }
+  async function copyScreenshot() { if (!pageUrl(active()?.url) || getView() !== 'browser') return; await run('browser_copy_screenshot'); flash('✓ コピー'); }
+  async function pictureInPicture() { if (!pageUrl(active()?.url) || getView() !== 'browser') return; if (await run('browser_picture_in_picture') === 'none') flash('動画なし'); }
   async function restore() {
     if((reader.active||reader.busy)&&!await readerBeforeAction())return;
     if (!isActive()) await enterBrowser();
@@ -597,6 +637,8 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
     await run('browser_zoom', { factor: Math.min(3, Math.max(.5, value)) }); await refresh();
   }
   function showFind() { ++findRevision;if(reader.busy||reader.active&&!reader.searchReady)return;findReader=reader.active;cancelPendingMenu(); hideSuggestions(); menu.hidden = true; findBar.hidden = false; $('#browser-find-query').focus(); $('#browser-find-query').select(); }
+  // Chrome と同じ「何件目/全件」。全件は上限 1000 で、そこに届いたら 1000+。
+  function findStatus(found){if(Array.isArray(found)){const [at,total]=found;return total>0?`${at}/${total>=1000?'1000+':total}`:'見つかりません';}return found?'一致箇所を表示':'見つかりません';}
   async function find(backwards = false) {
     const query = $('#browser-find-query').value, request=++findRevision;
     if(reader.active){
@@ -612,7 +654,7 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
     $('#browser-find-status').textContent='検索中…';
     try{
       const found=await run('browser_find',{id:source.id,query,backwards,expectedUrl:source.url,expectedContextToken:source.contextToken});
-      if(current())$('#browser-find-status').textContent=found?'一致箇所を表示':'見つかりません';
+      if(current())$('#browser-find-status').textContent=findStatus(found);
     }catch(reason){if(current()){$('#browser-find-status').textContent='検索結果を確認できませんでした。';report(reason);}}
   }
   function showMenu(kind = menuKind) {
@@ -684,10 +726,12 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
     function render() {
       list.replaceChildren(); const q = filter.value.trim().toLocaleLowerCase(); const entries = (kind === 'history' ? history : favorites).filter(entry => pageUrl(entry.url) && `${entry.title ?? ''} ${entry.url}`.toLocaleLowerCase().includes(q));
       if (!entries.length) { const empty = document.createElement('p'); empty.className = 'browser-menu-empty'; empty.textContent = q ? '一致するページはありません' : 'ページはまだありません'; list.append(empty); }
+      let lastDay = null; const dayLocale = document.documentElement.lang || 'ja-JP';
       for (const entry of entries) {
+        if (kind === 'history') { const day = historyDayLabel(entry.at, Date.now(), dayLocale); if (day && day !== lastDay) { lastDay = day; const heading = document.createElement('p'); heading.className = 'browser-menu-day'; heading.textContent = day; list.append(heading); } }
         const row = document.createElement('div'); row.className = 'browser-menu-row'; const open = button('', () => choose(entry), 'browser-menu-open');
         const text = document.createElement('span'); text.className = 'browser-menu-text'; const title = document.createElement('strong'); title.className = 'browser-menu-title'; title.textContent = entry.title || pageUrl(entry.url).hostname;
-        const sub = document.createElement('small'); sub.className = 'browser-menu-sub'; sub.textContent = entry.url; text.append(title, sub); open.append(text); bindPageLink(open, entry); row.append(open);
+        const sub = document.createElement('small'); sub.className = 'browser-menu-sub'; sub.textContent = displayUrl(entry.url); text.append(title, sub); open.append(text); bindPageLink(open, entry); row.append(open);
         if (kind === 'favorites') row.append(button('×', async () => { await run('browser_remove_favorite', { url: entry.url }); await refresh(); showMenu(kind); }, 'browser-tab-close'));
         if (kind === 'history') { const remove = button('×', async () => { await run('browser_delete_history_entry', { url: entry.url }); await refresh(); showMenu(kind); }, 'browser-tab-close'); remove.title = '履歴から削除'; remove.setAttribute('aria-label', `${entry.title || entry.url} を履歴から削除`); row.append(remove); }
         list.append(row);
@@ -705,6 +749,7 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
       bookmarks: '<path d="M7 4h10v16l-5-4-5 4z"/>', downloads: '<path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/>', tabs: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18"/>',
       zoom: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4M11 8.5v5M8.5 11h5"/>', find: '<circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/>',
       reader: '<path d="M4 5h6a2 2 0 0 1 2 2v12a2 2 0 0 0-2-2H4zM20 5h-6a2 2 0 0 0-2 2v12a2 2 0 0 1 2-2h6z"/>', print: '<path d="M7 9V4h10v5M7 17H5a1 1 0 0 1-1-1v-6a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v6a1 1 0 0 1-1 1h-2M7 14h10v6H7z"/>',
+      shot: '<path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/>', pip: '<rect x="3" y="5" width="18" height="14" rx="2"/><rect x="12" y="11" width="7" height="6" rx="1"/>',
       clear: '<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/>', settings: '<path d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6ZM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/>', more: '<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>',
     };
     // 右のショートカットは CSS（data-keys）で出す。ボタンの文字は項目名だけにする。
@@ -738,6 +783,8 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
     const read = item('reader', '読みやすく表示', '', () => { close(); return reader.open(); }, Boolean(reader.busy || reader.active || !readerReady())); read.dataset.browserReader = 'true';
     // 印刷は既存の印刷操作（表示中のタブに固定して確認する）をそのまま使う。
     if (page) { const print = browserControl('ページを印刷…', 'print', page); const disabled = print.disabled; dress(print, 'print', 'ページを印刷…', 'Ctrl+P'); print.disabled = disabled; }
+    item('shot', 'スクリーンショットをコピー', 'Ctrl+Shift+S', async () => { close(); await copyScreenshot(); }, !hasPage);
+    item('pip', 'ピクチャー・イン・ピクチャー', '', async () => { close(); await pictureInPicture(); }, !hasPage);
     divider();
     item('clear', '閲覧データを削除', '', () => showMenu('privacy'));
     item('more', 'その他の操作', '', () => showMenu('tools'));
@@ -870,10 +917,27 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
     if(action==='bookmarks-toggle'){if(isActive()&&getView()==='browser'&&!composing&&!tabComposing)bookmarkBar?.toggle();return;}
     if(action==='back'||action==='forward')return navigateHistory(action);
     if(action==='private-new'){await newPrivateTab();return;}
+    if(action==='find-next'||action==='find-previous'){if(!findBar.hidden&&$('#browser-find-query').value){await find(action==='find-previous');return;}action='find';}
     if(action==='find'&&reader.active&&!reader.busy){showFind();return;}
     if(reader.active||reader.busy){if(['new','restore','close','next','previous','back','forward','reload','hard-reload'].includes(action)||action.startsWith('tab-')){if((reader.active||reader.busy)&&!await readerBeforeAction())return;}else return;}
     if(action==='print')return showPrint();
     if (action !== 'new') cancelPendingFocus();
+    if (action === 'pane-next' || action === 'pane-previous') {
+      const here = document.activeElement, inAddress = Boolean(here?.closest?.('#browser-navigation')), inTabs = Boolean(here?.closest?.('#sidebar-tabs'));
+      action = action === 'pane-next' ? (inAddress ? 'pane-page' : 'address') : (inAddress ? 'pane-tabs' : inTabs ? 'pane-page' : 'address');
+    }
+    if (action === 'pane-page') {
+      if (!isActive() || getView() !== 'browser' || !active()) return;
+      menu.hidden = true; hideSuggestions();
+      try { await invoke('browser_focus_page'); return; } catch { action = 'address'; }
+    }
+    if (action === 'pane-tabs') {
+      if (!isActive() || getView() !== 'browser') return;
+      await invoke('browser_focus_controls');
+      const row = document.querySelector('#sidebar-tabs-list .sidebar-tab.is-active .browser-tab-select') ?? document.querySelector('#sidebar-tabs-list .browser-tab-select');
+      row?.focus(); if (row && document.activeElement === row) return;
+      action = 'address';
+    }
     if (action === 'address') { if(!isActive() || getView() !== 'browser' || composing || tabComposing)return;const native = nativeChrome, turn = focusGeneration, menuTurn = menuGeneration, id = active()?.id, epoch = browserControlEpoch, chrome = nativeChromeGeneration;const current=()=>turn === focusGeneration && menuTurn === menuGeneration && epoch === browserControlEpoch && active()?.id === id && isActive() && getView() === 'browser' && !composing && !tabComposing;if (native) { $('#browser-navigation').classList.add('native-backed'); hideSuggestions(); }try{await invoke(native ? 'browser_focus_address' : 'browser_focus_controls');}catch(reason){if(current())throw reason;return;}if(!current() || native && chrome !== nativeChromeGeneration || nativeChrome) return; bindAddressDraft();input.focus(); input.select(); showSuggestions(); }
     else if (action === 'tabs') { if (getView() !== 'browser' || !isActive() || composing || tabComposing) return; const turn = menuGeneration; await invoke('browser_focus_controls'); if (turn === menuGeneration && getView() === 'browser' && isActive() && !composing && !tabComposing) showMenu('tabs'); }
     else if (action === 'tabs-close') menu.hidden = true;
@@ -885,10 +949,12 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
     else if (action === 'close' && active()) await run('browser_close_tab', { id: active().id });
     else if (action === 'next' || action === 'previous' || action.startsWith('tab-')) {
       const index = action === 'next' ? (tabs.indexOf(active()) + 1) % tabs.length : action === 'previous' ? (tabs.indexOf(active()) - 1 + tabs.length) % tabs.length : action === 'tab-9' ? tabs.length - 1 : Number(action.slice(4)) - 1;
-      if (tabs[index]) await run('browser_activate_tab', { id: tabs[index].id });
+      if (tabs[index]) { const marked=markRowActive(tabs[index].id); try { await run('browser_activate_tab', { id: tabs[index].id }); } catch (reason) { if (marked) renderTabs(); throw reason; } }
     } else if (action === 'zoom-in') await zoom(.1);
     else if (action === 'zoom-out') await zoom(-.1);
     else if (action === 'zoom-reset') await zoom(0);
+    else if (action === 'screenshot') await copyScreenshot();
+    else if (action === 'pip') await pictureInPicture();
     else if (action==='reload') await run('browser_reload');
     else if (action==='hard-reload') await run('browser_hard_reload');
     else if (action==='stop') await run('browser_stop');
@@ -898,11 +964,11 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
     event.preventDefault();
     if (composing || event.isComposing || event.keyCode === 229) return;
     const tabId = addressDraftTab;let attempted=false;
-    try { if(tabId === null || tabId !== active()?.id || !isActive() || getView() !== 'browser')throw Error('browser_tab_context_changed');const target = navigationTarget(input.value, engine); if (target) {attempted=true;await choose(suggestionIndex >= 0 ? candidates[suggestionIndex] : { url: target }, 'current', tabId);} } catch (reason) { if(isActive() && getView() === 'browser' && active()?.id === tabId){report(reason);input.focus();}else if(!attempted && isActive() && getView() === 'browser')report(reason); }
+    try { if(tabId === null || tabId !== active()?.id || !isActive() || getView() !== 'browser')throw Error('browser_tab_context_changed');const target = navigationTarget(input.value, engine); if (target) {attempted=true;await choose(suggestionIndex >= 0 ? candidates[suggestionIndex] : inline && input.value === inline.text ? { url: inline.url } : { url: target }, 'current', tabId);} } catch (reason) { if(isActive() && getView() === 'browser' && active()?.id === tabId){report(reason);input.focus();}else if(!attempted && isActive() && getView() === 'browser')report(reason); }
   };
   input.addEventListener("compositionstart", () => { completeSelect(pendingSelect, 'failed'); completeRefresh(pendingRefresh, 'failed'); cancelPendingMenu(); composing = true; }); input.addEventListener("compositionend", () => { composing = false; });
-  function bindAddressDraft(){const tab = active();if(addressDraftTab !== tab?.id)input.value = tab?.url ?? '';addressDraftTab = tab?.id ?? null;}
-  input.onfocus = () => {bindAddressDraft();showSuggestions();}; input.oninput = () => { addressDraftTab = active()?.id ?? null;cancelPendingMenu(); error.hidden = true; showSuggestions(); };
+  function bindAddressDraft(){const tab = active();if(addressDraftTab !== tab?.id)input.value = displayUrl(tab?.url ?? '');addressDraftTab = tab?.id ?? null;}
+  input.onfocus = () => {bindAddressDraft();showSuggestions();}; input.oninput = event => { addressDraftTab = active()?.id ?? null;cancelPendingMenu(); error.hidden = true; showSuggestions(); completeInline(event); };
   input.addEventListener('pointerdown',bindAddressDraft);
   input.onkeydown = event => {
     if (composing || event.isComposing || event.keyCode === 229) return;
@@ -916,7 +982,7 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
     } else if (event.key === 'Escape') {
       // Chrome と同じ二段: 編集中なら元のURLへ戻して選択したまま、戻っていればフォーカスを外す。
       event.preventDefault(); hideSuggestions();
-      const original = active()?.url ?? '';
+      const original = displayUrl(active()?.url ?? '');
       if (input.value !== original) { input.value = original; addressDraftTab = active()?.id ?? null; input.select(); }
       else input.blur();
     }
@@ -947,7 +1013,7 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
   if ($('#browser-tab-search')) $('#browser-tab-search').onclick = () => { if (getView() !== 'browser') return; if (menu.hidden || menuKind !== 'tabs' || !$('#browser-tab-menu-query')) showMenu('tabs'); else menu.hidden = true; };
   $('#browser-history').onclick = () => menu.hidden || menuKind !== 'history' ? showMenu('history') : menu.hidden = true;
   $('#browser-tools').onclick = () => menu.hidden || menuKind !== 'main' ? showMenu('main') : menu.hidden = true;
-  $('#browser-zoom').onclick = () => showMenu('tools'); $('#browser-find').onclick = showFind;
+  $('#browser-zoom').onclick = () => void zoom(0).catch(report); $('#browser-find').onclick = showFind;
   // Shift+Enter は前の一致へ（Chrome と同じ）。Esc は文書側で検索バーを閉じる。
   $('#browser-find-query').addEventListener('keydown', event => { if (event.key === 'Enter' && event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && !event.isComposing && event.keyCode !== 229) { event.preventDefault(); void find(true).catch(report); } });
   $('#browser-find-form').onsubmit = event => { event.preventDefault(); void find().catch(report); };
@@ -1025,6 +1091,7 @@ export function initBrowserWorkspace({ document, window, invoke, icon, enterBrow
     if (getView() === 'browser' && isActive() && Number.isSafeInteger(event.payload) && event.payload > 0 && !composing && !tabComposing) void chooseTab(event.payload).catch(report);
   });
   window.__TAURI__.event.listen('browser-operation-error', event => report(event.payload));
+  installFullscreenStrip({ doc: document, listen: (name, handler) => window.__TAURI__.event.listen(name, handler) });
   for (const name of ['pointerdown', 'click', 'keydown']) document.addEventListener(name, event => { if(event.type==='keydown'&&event.repeat&&browserShortcut(event)==='private-new')return;if (pendingNewTab) cancelPendingFocus(); else cancelPendingMenu(); }, true);
   document.addEventListener('focusin', event => { if (pendingNewTab && !(pendingNewTab.focusing && event.target === pendingNewTab.returnFocus)) cancelPendingFocus(); }, true);
   new window.MutationObserver(() => $('#browser-tools').setAttribute('aria-expanded', String(!menu.hidden))).observe(menu, {attributes:true,attributeFilter:['hidden']});

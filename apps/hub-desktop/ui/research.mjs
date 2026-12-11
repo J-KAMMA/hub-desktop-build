@@ -1,4 +1,5 @@
 import {researchPublicExport} from './research-public-export.mjs';
+import {withoutV2Prefix} from './hub-legacy-path.mjs';
 import {attachResearchContentShare} from './research-content-share.mjs';
 import {createResearchForkChangeTransfer} from "./research-fork-change-transfer.mjs";
 import {researchPdfs} from './research-pdfs.mjs';
@@ -29,17 +30,18 @@ const linkContexts = {
 };
 export const researchLinkContext = kind => typeof kind === 'string' && Object.hasOwn(linkContexts, kind) ? {...linkContexts[kind]} : {label: 'その他', description: '関連する情報を確認する'};
 function safeResearchLink(path) {
-  if(typeof path==='string'&&path.startsWith('/v2/music/works/')) {
-    try {const id=decodeURIComponent(path.slice(16));return encodeURIComponent(id)===path.slice(16)&&(/^[A-Za-z0-9_-]{1,128}$/.test(id)||/^music:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id));}catch{return false;}
+  const route=withoutV2Prefix(path);
+  if(typeof route==='string'&&route.startsWith('/music/works/')) {
+    try {const id=decodeURIComponent(route.slice(13));return encodeURIComponent(id)===route.slice(13)&&(/^[A-Za-z0-9_-]{1,128}$/.test(id)||/^music:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id));}catch{return false;}
   }
   if (typeof path !== 'string' || /[\\\s\u0000-\u001f\u007f]/u.test(path)) return false;
-  if (/^\/v2\/community\/?\?/.test(path)) {
+  if (/^\/community\/?\?/.test(route)) {
     const params = new URLSearchParams(path.split('?')[1].split('#')[0]);
     return params.getAll('community').length === 1 && /^[A-Za-z0-9_-]{1,80}$/.test(params.get('community'))
       && [...params.keys()].every(key => key === 'community' || key === 'channel')
       && (!params.has('channel') || (params.getAll('channel').length === 1 && /^[A-Za-z0-9_-]{1,80}$/.test(params.get('channel'))));
   }
-  const match = path.match(/^\/v2\/(?:articles|videos|hubpedia|threads|community)\/([^/?#]+)\/?(?:[?#].*)?$/);
+  const match = route.match(/^\/(?:articles|videos|hubpedia|threads|community)\/([^/?#]+)\/?(?:[?#].*)?$/);
   if (!match) return false;
   try {
     const id = decodeURIComponent(match[1]);
@@ -153,7 +155,7 @@ export function renderResearchProject(target, data, openDocument, openLink, open
     for (const [id, label] of openWeb?[...(options.invoke?[]:[['pdfs', '論文PDFをWebで開く']]), ...(options.openGitManagement?[]:[['git', options.openGit?'Gitの設定をWebで開く':'GitリポジトリをWebで開く']])]:[]) {
       const button = element(document, 'button', label);
       button.type = 'button';
-      button.onclick = () => openWeb(`/v2/research/${encodeURIComponent(project.id)}#${id}`);
+      button.onclick = () => openWeb(`/research/${encodeURIComponent(project.id)}#${id}`);
       files.append(button);
     }
     root.append(files);
@@ -171,7 +173,7 @@ export function renderResearchProject(target, data, openDocument, openLink, open
     if (openWeb && !options.invoke) {
       const references = element(document, 'button', '関連資料をWebで開く');
       references.type = 'button';
-      references.onclick = () => openWeb(`/v2/research/${encodeURIComponent(project.id)}#references`);
+      references.onclick = () => openWeb(`/research/${encodeURIComponent(project.id)}#references`);
       root.append(references);
     }
     const groups = new Map();
@@ -261,7 +263,7 @@ export function renderResearchDocument(target, data, openWeb, options = {}) {
   root.append(...data.history.map(item => element(document, 'p', `v${item.version} · ${item.summary}`, 'meta')));
   if (openWeb && !options.invoke) {
     const edit = element(document, 'button', '版を比較・編集する'); edit.type = 'button';
-    edit.onclick = () => openWeb(`/v2/research/${encodeURIComponent(data.document.projectId)}?document=${encodeURIComponent(data.document.id)}`);
+    edit.onclick = () => openWeb(`/research/${encodeURIComponent(data.document.projectId)}?document=${encodeURIComponent(data.document.id)}`);
     root.append(edit);
   }
   target.replaceChildren(root);

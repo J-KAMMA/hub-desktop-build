@@ -75,7 +75,7 @@ export function communityGovernanceCreate(target,{communityId},{invoke,state:sto
   const read=button('提案の作成条件を再読み込み',load);read.disabled=Boolean(s.loading||s.sending);root.append(read);
   if((s.connect||s.data?.viewerId===null)&&connectAccount)root.append(button('Desktopを接続',connectAccount));
   root.append(button('投票・提案を操作',()=>onOpen('community_governance_mutation_context',[communityId,proposalId],'投票と提案の進行')));root.append(button('DAO提案一覧へ戻る',()=>onOpen('community_governance',[communityId],'ガバナンス')));
-  if(s.data&&openWeb)root.append(button('Webでガバナンスの操作を開く',()=>openWeb(`/v2/community?community=${encodeURIComponent(communityId)}&section=governance`)));
+  if(s.data&&openWeb)root.append(button('Webでガバナンスの操作を開く',()=>openWeb(`/community?community=${encodeURIComponent(communityId)}&section=governance`)));
  }
  function renderForm(){
   const d=s.draft,form=node(document,'form','','detail-form');form.onsubmit=e=>{e.preventDefault();if(live())prepare();};
@@ -173,7 +173,7 @@ function view(target,{communityId,proposalId=''},{invoke,state:storage={},prepar
   const reread=button('ガバナンス情報を再読み込み',()=>load(s.failedOffset??s.offset));reread.disabled=Boolean(s.loading||s.sending);root.append(reread);
   if(s.connect&&connectAccount)root.append(button('Desktopを接続',connectAccount));
   if(s.data&&mode==='catalog')root.append(button('新しいDAO提案',()=>onOpen('community_governance_create_context',[communityId],'DAO提案の作成')));
-  if(s.data&&openWeb){root.append(node(document,'p','提案はこの画面またはWebで作成できます。賛成・反対・棄権、投票開始・締切・中止、実行済みの記録、投票委任はWebのガバナンス画面で行います。','meta'),button('Webでガバナンスの操作を開く',()=>openWeb(`/v2/community?community=${encodeURIComponent(communityId)}&section=governance`)));}
+  if(s.data&&openWeb){root.append(node(document,'p','提案はこの画面またはWebで作成できます。賛成・反対・棄権、投票開始・締切・中止、実行済みの記録、投票委任はWebのガバナンス画面で行います。','meta'),button('Webでガバナンスの操作を開く',()=>openWeb(`/community?community=${encodeURIComponent(communityId)}&section=governance`)));}
  }
  function appendSettings(parent,value){
   parent.append(node(document,'p',`投票方式: ${strategies[value.votingStrategy]}`));

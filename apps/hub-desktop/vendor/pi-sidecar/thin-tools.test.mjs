@@ -68,7 +68,7 @@ test("thin engine: native tools route every file and shell operation through Hub
   try {
     const parsed = await runThin({ cwd, files });
     const hello = parsed.find((frame) => frame.type === "hello");
-    assert.deepEqual([...hello.activeTools].sort(), ["bash", "edit", "hub_search", "ls", "read", "write"]);
+    assert.deepEqual([...hello.activeTools].sort(), ["bash", "edit", "hub_draft", "hub_feed", "hub_search", "hub_todo", "ls", "read", "write"]);
     const calls = parsed.filter((frame) => frame.type === "tool_call");
     assert.ok(calls.length >= 5);
     assert.ok(calls.every((call) => ["hub_fs", "hub_fs_write", "hub_exec"].includes(call.name)), calls.map((call) => call.name).join());

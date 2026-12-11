@@ -74,7 +74,9 @@ test('empty states: title, body and at most one secondary button; no icon disc',
     const box = renderArticleEmpty(doc, kind, { actions: { write: () => {}, clear: () => {}, home: () => {} } });
     assert.equal(box.getAttribute('role'), 'status');
     assert.ok(box.querySelector('.ar-empty-title').textContent.length > 0);
-    assert.ok(box.querySelector('.ar-empty-body').textContent.length > 0);
+    // 記事が無い・下書きが無いは題だけ。書くのは上の段の「書く」1か所（2026-11-22）。
+    if (kind === 'none' || kind === 'drafts') { assert.equal(box.querySelector('.ar-empty-body'), null); assert.equal(box.querySelector('button'), null); }
+    else assert.ok(box.querySelector('.ar-empty-body').textContent.length > 0);
     assert.ok(box.querySelectorAll('button').length <= 1, kind);
     assert.equal(box.querySelector('svg, .empty-icon, .state-icon'), null);
     for (const button of box.querySelectorAll('button')) assert.ok(button.classList.contains('btn-secondary'));

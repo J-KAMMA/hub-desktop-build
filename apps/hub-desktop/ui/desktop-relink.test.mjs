@@ -4,7 +4,8 @@ import { readFileSync } from 'node:fs';
 import { isReadAccessDenied } from './hub-read-recovery.mjs';
 
 // 「Desktopを接続」：Account には登録済みでも Hub がこの端末を知らないとき、つなぎ直す道があること。
-const source = readFileSync(new URL('./app.js', import.meta.url), 'utf8');
+// Windows で取り出すと改行が CRLF になる。区切りは \n で探すので揃えてから読む。
+const source = readFileSync(new URL('./app.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const cut = (name) => { const start = source.indexOf(name), end = source.indexOf('\n}\n', start) + 3; assert.ok(start >= 0 && end > start, name); return source.slice(start, end); };
 function harness({ state = 'registered', timeline = 'ok', confirm = true, windowFails = false } = {}) {
   const calls = [], opened = [];
@@ -14,7 +15,8 @@ function harness({ state = 'registered', timeline = 'ok', confirm = true, window
     if (name === 'logout_desktop_account') return {};
     if (name === 'begin_desktop_account') return { state: 'pending', approvalUrl: 'http://localhost:3020/v2/account/desktop?request=r1', userCode: '1234' };
     if (name === 'open_account_approval') { if (windowFails) throw new Error('account_approval_window_unavailable'); opened.push('in-app'); return {}; }
-    if (name === 'open_external') { opened.push(args.url); return {}; }
+    if (name === 'browser_open_hub') { opened.push(args.url); return {}; }
+    if (name === 'open_external') { opened.push('os:' + args.url); return {}; }
     return {};
   };
   const window = { confirm: (text) => { calls.push('confirm:' + text.slice(0, 12)); return confirm; } };
@@ -39,7 +41,7 @@ test('registered but the Hub rejects the device: confirm, drop the key, start a 
   assert.deepEqual(f.opened, ['in-app'], 'the approval opens inside the app, not in the outside browser');
 });
 
-test('when the in-app window cannot open, the approval falls back to the default browser', async () => {
+test('when the approval cannot open directly, it falls back to a Hub tab in the app, never the OS browser', async () => {
   const f = harness({ timeline: 'desktop_not_connected', windowFails: true });
   await f.run();
   assert.deepEqual(f.opened, ['http://localhost:3020/v2/account/desktop?request=r1']);

@@ -159,7 +159,7 @@ export function createRemoteAiCard({ document, invoke, listen, isCurrent, peerOp
   const make = (tag, text, className) => { const node = document.createElement(tag); if (text !== undefined) node.textContent = text; if (className) node.className = className; return node; };
   const card = make('div', undefined, 'card');
   card.append(
-    settingHeader(document, { label: 'スマホから使う', desc: '上の接続のうち「スマホから使える」をオンにしたものだけを、スマホのHubから使えます。キー・ログイン情報・ファイルの場所は、スマホにもHubにも送りません。依頼と返答は端末どうしだけでやり取りし、保存しません。', keywords: 'スマホ 携帯 ペアリング 接続 コード QR リモート' }),
+    settingHeader(document, { label: 'スマホから使う', desc: 'オンにした接続だけ、スマホから使えます。キーは送りません。', keywords: 'スマホ 携帯 ペアリング 接続 コード QR リモート' }),
   );
   const host = make('div'); card.append(host);
   const indicator = createRemoteAiIndicator({ document, onStop: () => peers.at(-1)?.stopAll() });

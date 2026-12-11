@@ -7,9 +7,9 @@ use tauri::{AppHandle, Emitter, Manager};
 
 /// 既定の配信元。
 ///
-/// 本番の hub.jkamma.com はまだDNSに無く、本番Workerも公開URLを持っていない。
-/// **本番が公開されたらここを戻すこと。**
-const DEFAULT_HUB_URL: &str = "http://localhost:3020";
+/// 本番の hub.jkamma.com（2026-11-22 に戻した。配布版が開発用の localhost:3020 を見ていた）。
+/// 開発用の Hub で確かめるときは、起動のときに HUB_APP_URL=http://localhost:3020 を渡す。
+const DEFAULT_HUB_URL: &str = "https://hub.jkamma.com";
 
 /// 開いてよいURLか。
 ///
@@ -100,7 +100,7 @@ mod tests {
 
     #[test]
     fn the_hub_url_is_the_api_and_work_focuses_the_main_window() {
-        assert_eq!(hub_url(None), "http://localhost:3020");
+        assert_eq!(hub_url(None), "https://hub.jkamma.com");
         let source = include_str!("hub_window.rs");
         let show = source
             .split("pub fn show_local()")

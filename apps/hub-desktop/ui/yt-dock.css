@@ -1,6 +1,6 @@
 /* 動画・音楽で共有する再生枠（yt-dock.mjs）。視聴画面では置き場に重ね、離れたら本文の右下の動かせる小窓（356×200、16:9）。 */
 .yt-player-slot { width: 100%; aspect-ratio: 16 / 9; border-radius: var(--radius-md); background: var(--surface-sunken); }
-.yt-dock { position: fixed; z-index: 30; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-md); background: var(--surface-sunken); }
+.yt-dock { position: fixed; z-index: 32; /* 右の列（.rail, z 31）の上に重ねる。下だと列の置き場の背景が動画を覆って真っ黒に見える（2026-11-30）。ポップオーバー（40〜）より下。 */ display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-md); background: var(--surface-sunken); }
 .yt-dock[hidden] { display: none; }
 .yt-dock-head { display: none; }
 .yt-dock-body { position: relative; }
@@ -22,3 +22,5 @@
 body.has-mini-dock .workspace-main::after { content: ""; display: block; height: var(--mini-dock-reserve, 0); pointer-events: none; }
 
 .yt-dock-note { display: grid; place-items: center; height: 100%; margin: 0; padding: var(--space-3); color: var(--muted); font-size: var(--type-caption); text-align: center; background: var(--surface); }
+/* ラジオ（2026-11-29）の「次の曲」。局の再生のときだけ出す（display を持つ規則より hidden を優先）。 */
+.yt-dock-head .yt-dock-skip[hidden] { display: none; }

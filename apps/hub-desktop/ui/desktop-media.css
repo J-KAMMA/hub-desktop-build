@@ -76,3 +76,7 @@
 #hub-shell :is(#community-results, #books-results, #music-results) > .result-card > strong:not(#_) { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--type-body); line-height: 1.5; font-weight: var(--weight-bold); overflow-wrap: anywhere; }
 #hub-shell :is(#community-results, #books-results, #music-results) > .result-card > p:not(.meta):not(#_) { display: none; }
 #hub-shell :is(#community-results, #books-results, #music-results) > .result-card > .meta:not(#_) { margin: 0; color: var(--muted); font-size: var(--type-caption); line-height: var(--lh-caption); }
+
+/* 一覧の末尾の目印（library-append.mjs）。自動で続きを読めるとき、ボタンはキーボード用の代わりとして視覚的に隠す。 */
+#hub-shell .library-end { min-height: 1px; }
+#hub-shell .library-end__btn:not(:focus-visible):not(#_) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -91,7 +91,7 @@ export function hubPathTarget(path) {
   }
   if (route === 'messages' && parts.length === 1 && !fragment && only(['channel', 'conversation'])) {
     const channel = q.get('channel'), conversation = q.get('conversation');
-    if (channel) return q.size === 1 && channel === 'email' ? view('mail') : null;
+    if (channel) return null;
     return conversation ? id(conversation) ? { kind: 'conversation', id: conversation } : null : view('messages');
   }
   if (!bare) return null;

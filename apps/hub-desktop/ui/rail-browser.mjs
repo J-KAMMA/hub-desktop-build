@@ -215,7 +215,12 @@ export function createRailBrowser({
   buttons.center.addEventListener('click', () => { void centerOpen(); });
   address.addEventListener('focus', () => { const url = railUrl(info.url); if (url) address.value = url; address.select(); });
   address.addEventListener('blur', () => paint());
-  address.addEventListener('keydown', (event) => { if (event.key === 'Escape') { paint(); address.blur(); } });
+  // Esc は打ちかけを捨てて今のアドレスに戻し、欄を選んだままにする（Chrome と同じ）。外すとキーボードの居場所が本文へ飛んでいた（12/07）。
+  address.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    address.value = railUrl(info.url) ?? ''; address.select();
+  });
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const url = railTarget(address.value, getEngine());

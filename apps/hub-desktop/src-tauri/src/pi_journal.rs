@@ -17,7 +17,7 @@ pub(crate) const KEEP_FINISHED: usize = 100;
 pub(crate) fn tool_effect(name: &str) -> Effect {
     match name {
         "hub_read" | "hub_read_range" | "hub_list" | "hub_search" | "hub_fs" | "hub_web_search"
-        | "hub_catalog_search" | "hub_product_read" => Effect::ReadOnly,
+        | "hub_catalog_search" | "hub_product_read" | "hub_todo" | "hub_feed" => Effect::ReadOnly,
         _ => Effect::SideEffect,
     }
 }
@@ -183,10 +183,10 @@ mod tests {
 
     #[test]
     fn only_known_read_only_tools_are_retried() {
-        for name in ["hub_read", "hub_read_range", "hub_list", "hub_search", "hub_fs", "hub_web_search"] {
+        for name in ["hub_read", "hub_read_range", "hub_list", "hub_search", "hub_fs", "hub_web_search", "hub_todo", "hub_feed"] {
             assert_eq!(tool_effect(name), Effect::ReadOnly, "{name}");
         }
-        for name in ["hub_write", "hub_edit", "hub_fs_write", "hub_exec", "hub_shell", "hub_http", "hub_test", "hub_pay", "hub_finish", "unknown_tool", ""] {
+        for name in ["hub_write", "hub_edit", "hub_fs_write", "hub_exec", "hub_shell", "hub_http", "hub_test", "hub_pay", "hub_finish", "hub_browser", "hub_draft", "unknown_tool", ""] {
             assert_eq!(tool_effect(name), Effect::SideEffect, "{name}");
         }
     }

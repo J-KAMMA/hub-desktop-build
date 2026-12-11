@@ -3,26 +3,18 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 const {JSDOM}=createRequire(new URL('../../../package.json',import.meta.url))('jsdom');
-const source=readFileSync(new URL('./app.js',import.meta.url),'utf8');
-const start=source.indexOf('  // Hub連携はアドレスとチェーンの組で扱い、端末のリンクも残す。');
-const end=source.indexOf('  walletHistoryController=createWalletHistory',start);
-assert.ok(start>0&&end>start);
-const mount=new Function('deps',`
-  const {document,target,data,invoke,isCurrent,showNotice,loadCatalog}=deps;
-  const accounts=Array.isArray(data.accounts)?data.accounts:[],links=Array.isArray(data.links)?data.links:[];
-  const walletText=(tag,cls,text)=>{const node=document.createElement(tag);node.className=cls;node.textContent=text;return node;};
-  const friendlyError=error=>error.message??String(error);
-  let researchAccountGeneration=0,desktopAccount={id:'viewer'},currentView='wallet';
-  ${source.slice(start,end)}
-  return {account:()=>{researchAccountGeneration++;desktopAccount={id:'other'};},accountABA:()=>{researchAccountGeneration++;},replaceAccount:()=>{desktopAccount={id:'viewer'};},view:value=>{currentView=value;}};
-`);
+import {createWalletLinkedList} from './wallet-linked-list.mjs';
 const address='0x'+'a'.repeat(40),other='0x'+'b'.repeat(40);
 const link=(chainId=1,addr=address)=>({address:addr,chainId,network:chainId===1?'Ethereum':'Polygon',visibility:'private'});
 const turn=()=>new Promise(resolve=>setImmediate(resolve));
 function setup(data={links:[link()]},handler=async()=>({unlinked:true})) {
   const dom=new JSDOM('<main></main>'),target=dom.window.document.querySelector('main'),calls=[],notices=[],reloads=[];
-  let active=true;
-  const life=mount({document:dom.window.document,target,data,invoke:async(command,args)=>{calls.push({command,args:structuredClone(args)});return handler(command,args);},isCurrent:()=>active,showNotice:message=>notices.push(message),loadCatalog:async view=>{reloads.push(view);}});
+  let active=true,generation=0,account={id:'viewer'},view='wallet';
+  const openGeneration=generation,openAccount=account;
+  const {element}=createWalletLinkedList({document:dom.window.document,data,invoke:async(command,args)=>{calls.push({command,args:structuredClone(args)});return handler(command,args);},
+    isLive:()=>active&&view==='wallet'&&openGeneration===generation&&openAccount===account,showNotice:message=>notices.push(message),loadCatalog:async value=>{reloads.push(value);},describeError:error=>error.message??String(error)});
+  target.append(element);
+  const life={account:()=>{generation++;account={id:'other'};},accountABA:()=>{generation++;},replaceAccount:()=>{account={id:'viewer'};},view:value=>{view=value;}};
   const buttons=()=>[...target.querySelectorAll('button')];
   const button=text=>buttons().find(item=>item.textContent===text);
   return {dom,target,calls,notices,reloads,life,button,select:index=>target.querySelectorAll('[data-wallet-unlink]')[index??0].click(),invalidate:()=>active=false};

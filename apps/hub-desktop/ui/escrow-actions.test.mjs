@@ -5,18 +5,19 @@ import { createEscrowActions } from './escrow-actions.mjs';
 const H = `0x${'ab'.repeat(32)}`, OTHER = `0x${'cd'.repeat(32)}`, TO = `0x${'12'.repeat(20)}`;
 const UUID = '12345678-1234-4123-8123-123456789abc';
 const ROLE_ACTIONS = {
-  buyer: ['confirm', 'release', 'refund_unshipped', 'dispute', 'propose_resolution', 'accept_resolution', 'finalize_expired_dispute'],
-  seller: ['ship', 'release', 'refund_by_seller', 'dispute', 'propose_resolution', 'accept_resolution', 'finalize_expired_dispute'],
+  buyer: ['goods_confirm', 'goods_release', 'goods_reclaim', 'goods_withdraw'],
+  seller: ['ship', 'goods_release', 'refund_by_seller', 'goods_withdraw'],
 };
-const SELECTOR = { confirm: '34539694', release: 'a42f2b0c', refund_unshipped: '9006b145', dispute: 'f08ef6cb', propose_resolution: '878d683d', accept_resolution: '2739489e', finalize_expired_dispute: '9d63a591', ship: '93ef8d21', refund_by_seller: '6c5be2a8' };
-const word = (n) => BigInt(n).toString(16).padStart(64, '0');
-const split = { buyerAmountAtomic: '25', sellerAmountAtomic: '75' };
-function calldata(action, extra = split) {
-  return `0x${SELECTOR[action]}${'34'.repeat(32)}${action === 'propose_resolution' || action === 'accept_resolution' ? word(extra.buyerAmountAtomic) + word(extra.sellerAmountAtomic) : ''}${action === 'accept_resolution' ? word(1) + '56'.repeat(32) : ''}`;
+const COMMERCE = { goods_confirm: 'confirm', goods_release: 'release', goods_reclaim: 'refund_unshipped', goods_withdraw: 'withdraw', ship: 'ship', refund_by_seller: 'refund_by_seller' };
+const WALLET = Object.fromEntries(Object.entries(COMMERCE).map(([wallet, commerce]) => [commerce, wallet]));
+const SELECTOR = { goods_confirm: '797af627', goods_release: '67d42a8b', goods_reclaim: '96afb365', goods_withdraw: '3ccfd60b', ship: '93ef8d21', refund_by_seller: '6c5be2a8' };
+function calldata(action) {
+  const name = WALLET[action] ?? action;
+  return `0x${SELECTOR[name]}${name === 'goods_withdraw' ? '' : '34'.repeat(32)}`;
 }
-const request = (role = 'buyer', action = 'confirm', extra = action === 'propose_resolution' ? split : {}) => ({ orderId: 'order_1', role, action, extra, summary: '操作の説明' });
+const request = (role = 'buyer', action = 'goods_confirm', extra = {}) => ({ orderId: 'order_1', role, action, extra, summary: '操作の説明' });
 const query = (role = 'buyer') => ({ orderId: 'order_1', role });
-const op = (role = 'buyer', action = 'confirm', extra = action === 'propose_resolution' ? split : {}) => ({ phase: `escrow:${role}:${action}:${UUID}`, role, action, chainId: 137, transactionHash: H, extra });
+const op = (role = 'buyer', action = 'goods_confirm', extra = {}) => ({ phase: `escrow:${role}:${action}:${UUID}`, role, action, chainId: 137, transactionHash: H, extra });
 const result = (phase, transactionHash = H) => ({ orderId: 'order_1', phase, transactionHash, resolved: true });
 const fails = (promise, message) => assert.rejects(promise, (cause) => cause === message || cause instanceof Error && cause.message === message);
 const deferred = () => { let resolve, reject; const promise = new Promise((a, b) => { resolve = a; reject = b; }); return { promise, resolve, reject }; };
@@ -25,16 +26,16 @@ function fixture(handler) {
   f.default = (command, args) => {
     if (command === 'wallet_escrow_begin' || command === 'wallet_escrow_pending') return { orderId: args.orderId, operations: f.record ? [f.record] : [] };
     if (command === 'commerce_escrow_prepare' || command === 'commerce_seller_escrow' && !args.submit) {
-      return { action: { action: args.params.action, chainId: 137, to: TO, value: '0x0', data: calldata(args.params.action, args.params.action === 'propose_resolution' ? args.params : split) } };
+      return { action: { action: args.params.action, chainId: 137, to: TO, value: '0x0', data: calldata(args.params.action) } };
     }
     if (command === 'wallet_send_contract') {
       const [, role, action] = args.recoveryPhase.split(':');
-      const extra = action === 'propose_resolution' ? { buyerAmountAtomic: BigInt(`0x${args.data.slice(74, 138)}`).toString(), sellerAmountAtomic: BigInt(`0x${args.data.slice(138, 202)}`).toString() } : {};
+      const extra = {};
       f.record = { phase: args.recoveryPhase, role, action, chainId: args.chainId, transactionHash: f.hash, extra };
       return f.hash;
     }
     if (command === 'wallet_finish_escrow') { const hash = f.record?.transactionHash ?? f.hash; f.record = null; return result(args.phase, hash); }
-    return { escrow: { state: 'disputed', transactionHash: args.params.transactionHash } };
+    return { escrow: { state: 'shipped', transactionHash: args.params.transactionHash } };
   };
   f.helper = createEscrowActions({ invoke: async (command, args) => { f.calls.push({ command, args }); return handler ? handler(command, args, f) : f.default(command, args); } });
   f.sends = () => f.calls.filter((c) => c.command === 'wallet_send_contract');
@@ -63,11 +64,11 @@ test('only exact Native not-confirmed permits one role-correct Commerce submit t
       }
       return self.default(command, args);
     });
-    await f.helper.execute(request(role, 'propose_resolution'));
+    await f.helper.execute(request(role, 'goods_release'));
     const commands = f.calls.map((c) => c.command);
     assert.deepEqual(commands.slice(-3), ['wallet_finish_escrow', role === 'buyer' ? 'commerce_escrow_submit' : 'commerce_seller_escrow', 'wallet_finish_escrow']);
     const submit = f.calls.at(-2).args;
-    assert.deepEqual(submit.params, { action: 'propose_resolution', ...split, transactionHash: H });
+    assert.deepEqual(submit.params, { action: 'release', transactionHash: H });
     if (role === 'buyer') assert.equal(submit.accessToken, ''); else assert.equal(submit.submit, true);
     assert.equal(f.sends().length, 1);
   }
@@ -94,43 +95,6 @@ test('unknown wallet result never resends, and Native pending recovery sends/pre
   const before = f.calls.length; await f.helper.recover(query());
   assert.deepEqual(f.calls.slice(before).map((c) => c.command), ['wallet_escrow_pending', 'wallet_finish_escrow']);
   assert.equal(f.sends().length, 1); assert.equal(f.helper.status(query()).unknown, false);
-});
-
-test('restart recover replays durable proposal amounts only; never new prepare or wallet confirmation', async () => {
-  for (const role of ['buyer', 'seller']) {
-    let first = true;
-    const f = fixture((command, args, self) => {
-      if (command === 'wallet_finish_escrow' && first) { first = false; throw 'wallet_escrow_not_confirmed'; }
-      return self.default(command, args);
-    });
-    f.record = op(role, 'propose_resolution', { buyerAmountAtomic: '0', sellerAmountAtomic: '100' });
-    await f.helper.recover(query(role));
-    assert.equal(f.sends().length, 0); assert.equal(f.calls.length, 4);
-    assert.deepEqual(f.calls[2].args.params, { action: 'propose_resolution', buyerAmountAtomic: '0', sellerAmountAtomic: '100', transactionHash: H });
-    assert.equal(f.calls.filter((c) => c.command === 'commerce_escrow_prepare').length, 0);
-  }
-});
-
-test('proposal extra property order is canonical across execute snapshot and Native recovery', async () => {
-  let offline = true;
-  const f = fixture((command, args, self) => {
-    if (command === 'wallet_finish_escrow' && offline) throw new Error('offline');
-    return self.default(command, args);
-  });
-  await fails(f.helper.execute(request('buyer', 'propose_resolution', { sellerAmountAtomic: '75', buyerAmountAtomic: '25' })), 'offline');
-  assert.deepEqual(Object.keys(f.record.extra), ['buyerAmountAtomic', 'sellerAmountAtomic']);
-  offline = false; await f.helper.recover(query());
-  assert.equal(f.helper.status(query()).unknown, false); assert.equal(f.sends().length, 1);
-  const g = fixture(); g.record = op('buyer', 'propose_resolution', { sellerAmountAtomic: '75', buyerAmountAtomic: '25' });
-  await g.helper.recover(query()); assert.equal(g.sends().length, 0);
-});
-
-test('confirmed repeated proposals use fresh UUID and amount snapshot, preserving valid repeated actions', async () => {
-  const f = fixture(); await f.helper.execute(request('seller', 'propose_resolution'));
-  f.hash = OTHER; await f.helper.execute(request('seller', 'propose_resolution', { buyerAmountAtomic: '50', sellerAmountAtomic: '50' }));
-  const sends = f.sends(); assert.equal(sends.length, 2);
-  assert.notEqual(sends[0].args.recoveryPhase, sends[1].args.recoveryPhase); assert.notEqual(sends[0].args.data, sends[1].args.data);
-  assert.equal(f.helper.status(query('seller')).transactionHash, OTHER);
 });
 
 test('exact presign errors require explicit retry, while malformed hash and lookalikes stay locked', async () => {
@@ -231,74 +195,21 @@ test('closed pending records require role/action/UUIDv4/chain/hash/extra and rej
 
 test('a previously resolved private operation cannot block a fresh authoritative Native pending phase', async () => {
   const f = fixture(); await f.helper.execute(request());
-  f.record = { ...op('buyer', 'release'), transactionHash: OTHER };
+  f.record = { ...op('buyer', 'goods_release'), transactionHash: OTHER };
   await f.helper.recover(query());
-  assert.equal(f.helper.status(query()).transactionHash, OTHER); assert.equal(f.helper.status(query()).action, 'release');
+  assert.equal(f.helper.status(query()).transactionHash, OTHER); assert.equal(f.helper.status(query()).action, 'goods_release');
   assert.equal(f.helper.status(query()).unknown, false); assert.equal(f.sends().length, 1);
 });
 
-test('strict execute inputs prohibit extra action override, malformed UTF16 and noncanonical u128 splits', async () => {
+test('strict execute inputs prohibit extra action override, malformed UTF16 and unknown actions', async () => {
   for (const input of [null, {}, { ...request(), orderId: '../order' }, { ...request(), orderId: 'x'.repeat(201) },
     { ...request(), role: 'automation' }, { ...request(), action: 'ship' }, { ...request(), extra: { action: 'release' } },
     { ...request(), extra: null }, { ...request(), extra: [] }, { ...request(), summary: '' }, { ...request(), summary: '\ud800' },
     { ...request(), summary: 'a'.repeat(201) }, { ...request(), unexpected: true }, { ...request(), canConfirm: true }]) {
     const f = fixture(); await fails(f.helper.execute(input), 'escrow_action_invalid'); assert.equal(f.calls.length, 0);
   }
-  for (const extra of [{}, { buyerAmountAtomic: '1', sellerAmountAtomic: '1', action: 'release' },
-    { buyerAmountAtomic: '0', sellerAmountAtomic: '0' }, { buyerAmountAtomic: '01', sellerAmountAtomic: '1' },
-    { buyerAmountAtomic: '1\n', sellerAmountAtomic: '1' }, { buyerAmountAtomic: 1, sellerAmountAtomic: '1' },
-    { buyerAmountAtomic: '340282366920938463463374607431768211455', sellerAmountAtomic: '1' },
-    { buyerAmountAtomic: '340282366920938463463374607431768211456', sellerAmountAtomic: '0' }]) {
-    const f = fixture(); await fails(f.helper.execute(request('buyer', 'propose_resolution', extra)), 'escrow_action_invalid'); assert.equal(f.calls.length, 0);
-  }
-  const f = fixture(); await f.helper.execute(request('buyer', 'propose_resolution', { buyerAmountAtomic: '340282366920938463463374607431768211455', sellerAmountAtomic: '0' }));
-  assert.equal(f.sends().length, 1);
+  const f = fixture(); await f.helper.execute(request('buyer', 'goods_withdraw')); assert.equal(f.sends().length, 1);
   assert.throws(() => createEscrowActions({ invoke() {}, extra: true }), { message: 'escrow_action_invalid' });
-});
-
-test('prepared selector/ABI/value/address/chain/echo and proposal split must match before wallet invocation', async () => {
-  for (const mutate of [(c) => ({ ...c, action: 'release' }), (c) => ({ ...c, chainId: 0 }), (c) => ({ ...c, chainId: Number.MAX_SAFE_INTEGER + 1 }),
-    (c) => ({ ...c, to: `${TO.slice(0, -1)}\n` }), (c) => ({ ...c, value: '0x00' }), (c) => ({ ...c, value: '1' }),
-    (c) => ({ ...c, data: `0x${'a'.repeat(65538)}` }), (c) => ({ ...c, data: `${c.data}00` }), (c) => ({ ...c, data: c.data.slice(0, -2) }),
-    (c) => ({ ...c, data: c.data.replace('34539694', 'a42f2b0c') }), (c) => ({ ...c, extra: true })]) {
-    const f = fixture((command, args, self) => command === 'commerce_escrow_prepare' ? { action: mutate(self.default(command, args).action) } : self.default(command, args));
-    await fails(f.helper.execute(request()), 'escrow_action_invalid'); assert.equal(f.sends().length, 0);
-  }
-  for (const action of ['propose_resolution', 'accept_resolution']) {
-    const f = fixture((command, args, self) => {
-      if (command === 'commerce_escrow_prepare') {
-        const body = self.default(command, args); body.action.data = `${body.action.data.slice(0, 74)}${word(1n << 128n)}${body.action.data.slice(138)}`; return body;
-      }
-      return self.default(command, args);
-    });
-    await fails(f.helper.execute(request('buyer', action)), 'escrow_action_invalid'); assert.equal(f.sends().length, 0);
-  }
-  const splitMismatch = fixture((command, args, self) => command === 'commerce_escrow_prepare' ? { action: { ...self.default(command, args).action, data: calldata('propose_resolution', { buyerAmountAtomic: '26', sellerAmountAtomic: '74' }) } } : self.default(command, args));
-  await fails(splitMismatch.helper.execute(request('buyer', 'propose_resolution')), 'escrow_action_invalid'); assert.equal(splitMismatch.sends().length, 0);
-  const version = fixture((command, args, self) => {
-    const body = self.default(command, args);
-    if (command === 'commerce_escrow_prepare') body.action.data = `${body.action.data.slice(0, 202)}${word(1n << 64n)}${body.action.data.slice(266)}`;
-    return body;
-  });
-  await fails(version.helper.execute(request('buyer', 'accept_resolution')), 'escrow_action_invalid'); assert.equal(version.sends().length, 0);
-});
-
-test('accept proposal role/amounts are ABI-bound and allocations appear within strict200 codepoint summary', async () => {
-  for (const role of ['buyer', 'seller']) {
-    const f = fixture((command, args, self) => {
-      const body = self.default(command, args);
-      if (body?.action) body.proposal = { proposedBy: role === 'buyer' ? 'seller' : 'buyer', ...split };
-      return body;
-    });
-    await f.helper.execute(request(role, 'accept_resolution'));
-    assert.equal(f.sends()[0].args.summary, '操作の説明\n購入者へ 25・店舗へ 75（最小単位）');
-  }
-  for (const proposal of [{ proposedBy: 'buyer', ...split }, { proposedBy: 'seller', buyerAmountAtomic: '26', sellerAmountAtomic: '75' }, { proposedBy: 'seller', ...split, extra: true }]) {
-    const f = fixture((command, args, self) => { const body = self.default(command, args); if (body?.action) body.proposal = proposal; return body; });
-    await fails(f.helper.execute(request('buyer', 'accept_resolution')), 'escrow_action_invalid'); assert.equal(f.sends().length, 0);
-  }
-  const accepted = fixture(); await accepted.helper.execute({ ...request(), summary: '😀'.repeat(200) }); assert.equal(accepted.sends()[0].args.summary, '😀'.repeat(200));
-  const tooLong = fixture(); await fails(tooLong.helper.execute({ ...request('buyer', 'accept_resolution'), summary: 'x'.repeat(200) }), 'escrow_action_invalid'); assert.equal(tooLong.sends().length, 0);
 });
 
 test('canConfirm is synchronous and checked before/after Native begin and after prepare; stale views never send', async () => {
@@ -314,15 +225,14 @@ test('canConfirm is synchronous and checked before/after Native begin and after 
 
 test('deferred begin/prepare preserve original extra and context; busy excludes same order across roles', async () => {
   for (const phase of ['begin', 'prepare']) {
-    const d = deferred(); let valid = true; const input = request('buyer', 'propose_resolution', { ...split });
+    const d = deferred(); let valid = true; const input = request('buyer', 'goods_release');
     const f = fixture((command, args, self) => command === (phase === 'begin' ? 'wallet_escrow_begin' : 'commerce_escrow_prepare') ? d.promise : self.default(command, args));
     const promise = f.helper.execute({ ...input, canConfirm: () => valid });
     await Promise.resolve(); await Promise.resolve();
     await fails(f.helper.execute(request('seller', 'ship')), 'escrow_action_busy'); await fails(f.helper.recover(query()), 'escrow_action_busy');
-    input.extra.buyerAmountAtomic = '99'; valid = false;
-    d.resolve(phase === 'begin' ? { orderId: 'order_1', operations: [] } : { action: { action: 'propose_resolution', chainId: 137, to: TO, value: '0x0', data: calldata('propose_resolution') } });
+    valid = false;
+    d.resolve(phase === 'begin' ? { orderId: 'order_1', operations: [] } : { action: { action: 'release', chainId: 137, to: TO, value: '0x0', data: calldata('goods_release') } });
     await fails(promise, 'escrow_action_invalid'); assert.equal(f.sends().length, 0); assert.equal(f.helper.status(query()).busy, false);
-    if (phase === 'prepare') assert.equal(f.calls[1].args.params.buyerAmountAtomic, '25');
   }
 });
 
@@ -375,10 +285,10 @@ test('known pending failure unlocks only original proof, and separate explicit a
     if (command === 'wallet_finish_escrow' && !self.history.length) throw new Error('not_confirmed_yet');
     return failureDefault(command, args, self);
   });
-  await fails(f.helper.execute(request('seller', 'propose_resolution')), 'not_confirmed_yet');
+  await fails(f.helper.execute(request('seller', 'goods_release')), 'not_confirmed_yet');
   const original = f.sends()[0].args.recoveryPhase;
   await f.helper.recoverFailure(query('seller')); assert.equal(f.sends().length, 1);
-  f.hash = OTHER; await f.helper.execute(request('seller', 'propose_resolution', { buyerAmountAtomic: '50', sellerAmountAtomic: '50' }));
+  f.hash = OTHER; await f.helper.execute(request('seller', 'goods_release'));
   assert.equal(f.sends().length, 2); assert.notEqual(f.sends()[1].args.recoveryPhase, original);
   assert.equal(f.helper.status(query('seller')).verifiedReverted[0].phase, original);
 });
@@ -406,7 +316,7 @@ test('lost failure result or failed history read retains original operation and 
 
 test('fresh restart imports requested-role durable history without any failure check or send; empty/other-role history is not success', async () => {
   for (const role of ['buyer', 'seller']) {
-    const f = failureFixture(); f.history = [op(role, role === 'buyer' ? 'confirm' : 'ship')];
+    const f = failureFixture(); f.history = [op(role, role === 'buyer' ? 'goods_confirm' : 'ship')];
     const result = await f.helper.recoverFailure(query(role));
     assert.equal(result.verifiedReverted.length, 1); assert.equal(f.helper.status(query(role)).unknown, false);
     assert.deepEqual(f.calls.map((c) => c.command), ['wallet_escrow_pending', 'wallet_escrow_history']);
@@ -424,7 +334,7 @@ test('unrelated prior history cannot clear unknown new attempt without an origin
       if (command === 'wallet_send_contract') throw new Error('send_result_unknown');
       return failureDefault(command, args, self);
     });
-    f.history = [{ ...op('buyer', 'release'), transactionHash: OTHER }, { ...op('seller', 'ship'), transactionHash: `0x${'ef'.repeat(32)}` }];
+    f.history = [{ ...op('buyer', 'goods_release'), transactionHash: OTHER }, { ...op('seller', 'ship'), transactionHash: `0x${'ef'.repeat(32)}` }];
     await fails(f.helper.execute(request()), 'escrow_action_unknown');
     await fails(f.helper.recoverFailure(query(inspectRole)), 'escrow_action_unknown');
     assert.equal(f.helper.status(query()).unknown, true); assert.equal(f.helper.status(query()).pending, true); assert.equal(f.helper.status(query()).transactionHash, null);
@@ -437,9 +347,9 @@ test('unrelated prior history cannot clear unknown new attempt without an origin
 test('wrong role or changed pending phase/chain/hash/extra cannot rebind retained unknown operation', async () => {
   for (const change of [(r) => ({ ...r, phase: `${r.phase.slice(0, -36)}${r.phase.at(-36) === 'a' ? 'b' : 'a'}${r.phase.slice(-35)}` }),
     (r) => ({ ...r, chainId: 1 }), (r) => ({ ...r, transactionHash: OTHER }),
-    (r) => ({ ...r, extra: { buyerAmountAtomic: '26', sellerAmountAtomic: '74' } })]) {
+    (r) => ({ ...r, action: 'goods_confirm' })]) {
     const f = failureFixture((command, args, self) => { if (command === 'wallet_finish_escrow') throw new Error('offline'); return failureDefault(command, args, self); });
-    await fails(f.helper.execute(request('buyer', 'propose_resolution')), 'offline');
+    await fails(f.helper.execute(request('buyer', 'goods_release')), 'offline');
     f.record = change(f.record);
     const before = f.calls.length; await fails(f.helper.recoverFailure(query()), 'escrow_action_status_mismatch');
     assert.equal(f.calls.length, before + 1); assert.equal(f.helper.status(query()).transactionHash, H); assert.equal(f.helper.status(query()).unknown, true);
@@ -467,13 +377,13 @@ test('failure proof must be exact original identity/hash and reverted status bef
 
 test('matching Native proof cannot unlock without history matching every original operation field', async () => {
   for (const change of [(r) => [], (r) => [{ ...r, chainId: 1 }], (r) => [{ ...r, transactionHash: OTHER }],
-    (r) => [{ ...r, extra: { sellerAmountAtomic: '74', buyerAmountAtomic: '26' } }]]) {
+    (r) => [{ ...r, action: 'goods_confirm' }]]) {
     const f = failureFixture((command, args, self) => {
       const result = failureDefault(command, args, self);
       if (command === 'wallet_escrow_history') result.verifiedReverted = change(self.history[0]);
       return result;
     });
-    f.record = op('buyer', 'propose_resolution');
+    f.record = op('buyer', 'goods_release');
     await fails(f.helper.recoverFailure(query()), 'escrow_action_status_mismatch');
     assert.equal(f.helper.status(query()).pending, true); assert.equal(f.helper.status(query()).unknown, true); assert.equal(f.sends().length, 0);
   }
@@ -484,27 +394,26 @@ test('history is closed, bounded and dense with unique phase and case-insensitiv
     { orderId: 'order_1', verifiedReverted: null }, { orderId: 'order_1', verifiedReverted: [undefined] },
     { orderId: 'order_1', verifiedReverted: new Array(1) }, { orderId: 'order_1', verifiedReverted: [op(), op()] },
     { orderId: 'order_1', verifiedReverted: [op(), { ...op(), transactionHash: OTHER }] },
-    { orderId: 'order_1', verifiedReverted: [op(), { ...op('buyer', 'release'), transactionHash: `0x${'AB'.repeat(32)}` }] },
+    { orderId: 'order_1', verifiedReverted: [op(), { ...op('buyer', 'goods_release'), transactionHash: `0x${'AB'.repeat(32)}` }] },
     { orderId: 'order_1', verifiedReverted: [{ ...op(), chainId: '137' }] }, { orderId: 'order_1', verifiedReverted: [{ ...op(), extra: { action: 'release' } }] }]) {
     const f = failureFixture((command, args, self) => command === 'wallet_escrow_history' ? body : failureDefault(command, args, self));
     await fails(f.helper.recoverFailure(query()), 'escrow_action_status_mismatch'); assert.equal(f.helper.status(query()).unknown, true);
   }
-  const entries = Array.from({ length: 101 }, (_, index) => ({ ...op(), phase: `escrow:buyer:confirm:12345678-1234-4123-8123-${index.toString(16).padStart(12, '0')}`, transactionHash: `0x${(index + 1).toString(16).padStart(64, '0')}` }));
+  const entries = Array.from({ length: 101 }, (_, index) => ({ ...op(), phase: `escrow:buyer:goods_confirm:12345678-1234-4123-8123-${index.toString(16).padStart(12, '0')}`, transactionHash: `0x${(index + 1).toString(16).padStart(64, '0')}` }));
   const max = failureFixture(); max.history = entries.slice(0, 100); await max.helper.recoverFailure(query()); assert.equal(max.helper.status(query()).verifiedReverted.length, 100);
   const over = failureFixture(); over.history = entries; await fails(over.helper.recoverFailure(query()), 'escrow_action_status_mismatch');
 });
 
 test('verifiedReverted snapshots are immutable copied arrays/records/extras detached from Native input', async () => {
-  const f = failureFixture(); const original = op('buyer', 'propose_resolution', { ...split }); f.history = [original];
-  const result = await f.helper.recoverFailure(query()); const first = f.helper.status(query()).verifiedReverted, next = f.helper.status(query()).verifiedReverted;
+  const f = failureFixture(); const original = op('buyer', 'goods_release'); f.history = [original];
+  const result = await f.helper.recoverFailure(query()); const first = result.verifiedReverted;
+  const next = f.helper.status(query()).verifiedReverted;
   assert.notEqual(first, next); assert.notEqual(first[0], next[0]); assert.notEqual(first[0].extra, next[0].extra);
   assert.ok(Object.isFrozen(result)); assert.ok(Object.isFrozen(first)); assert.ok(Object.isFrozen(first[0])); assert.ok(Object.isFrozen(first[0].extra));
-  assert.throws(() => first.push(op()), TypeError); assert.throws(() => first[0].action = 'release', TypeError); assert.throws(() => first[0].extra.buyerAmountAtomic = '99', TypeError);
-  original.extra.buyerAmountAtomic = '99'; original.chainId = 1; f.history.push(op('seller', 'ship'));
-  assert.equal(f.helper.status(query()).verifiedReverted.length, 1); assert.equal(f.helper.status(query()).verifiedReverted[0].chainId, 137);
-  assert.equal(f.helper.status(query()).verifiedReverted[0].extra.buyerAmountAtomic, '25');
+  assert.throws(() => first.push(op()), TypeError); assert.throws(() => first[0].action = 'goods_confirm', TypeError);
+  original.chainId = 1; f.history.push(op('seller', 'ship'));
+  assert.equal(f.helper.status(query()).verifiedReverted[0].chainId, 137);
 });
-
 test('failure busy lock covers pending/proof/history awaits and excludes all overlapping action methods', async () => {
   for (const blocked of ['wallet_escrow_pending', 'wallet_check_escrow_failure', 'wallet_escrow_history']) {
     const d = deferred();

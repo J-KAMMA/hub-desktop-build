@@ -24,9 +24,7 @@ const MAX_PROMPT_CHARS: usize = 8_000;
 const MAX_TIMEOUT_SECONDS: i64 = 3_600;
 
 fn client(seconds: u64) -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(seconds))
-        .build()
+    crate::anon_http::shared_client(crate::tor_net::Dest::Ai, std::time::Duration::from_secs(seconds), false)
         .map_err(|_| "取りに行けません".to_owned())
 }
 
@@ -378,6 +376,57 @@ pub(crate) fn payment_typed_data(req: &Accepted, from: &str, nonce: &str, valid_
     })
 }
 
+/// 1 回の AI 支払いの上限（原子単位・USDC は小数 6 桁なので 1 USDC）。
+pub(crate) const MAX_AI_PAYMENT_ATOMIC: u128 = 1_000_000;
+
+/// Kairos testnet (eip155:1001) の JPYC だけを、市場の USDC とは別に認める。1 回 100 JPYC（18 桁）まで。
+pub(crate) const KAIROS_NETWORK: &str = "eip155:1001";
+pub(crate) const KAIROS_JPYC: &str = "0xe7c3d8c9a439fede00d2600032d5db0be71c3c29";
+pub(crate) const MAX_KAIROS_JPYC_ATOMIC: u128 = 100_000_000_000_000_000_000;
+
+fn is_kairos_jpyc(req: &Accepted) -> bool {
+    req.chain_id == 1001
+        && req.network == KAIROS_NETWORK
+        && req.asset.eq_ignore_ascii_case(KAIROS_JPYC)
+        && req.domain_name == "JPY Coin"
+        && req.domain_version == "1"
+}
+
+/// この経路で署名してよい支払いか。市場と同じネットワーク表の USDC だけ、本番は市場の MAINNET_ENABLED が真のときだけ、
+/// 1 回 1 USDC まで。署名する金額（原子単位）を返す。支払い先は AI ワーカーのアドレスで、窓には固定の値が無いので
+/// 零アドレスだけ断る。
+pub(crate) fn judge_ai_payment(req: &Accepted) -> Result<u128, String> {
+    use crate::byok::market::{builtin_networks, MAINNET_CHAIN_ID, MAINNET_ENABLED};
+    if req.chain_id == MAINNET_CHAIN_ID && !MAINNET_ENABLED {
+        return Err("payment_mainnet_disabled".to_owned());
+    }
+    if is_kairos_jpyc(req) {
+        if req.pay_to.trim_start_matches("0x").bytes().all(|b| b == b'0') {
+            return Err("payment_requirements_invalid".to_owned());
+        }
+        let amount: u128 = req.amount.parse().map_err(|_| "payment_requirements_invalid".to_owned())?;
+        if amount == 0 || amount > MAX_KAIROS_JPYC_ATOMIC {
+            return Err("payment_amount_refused".to_owned());
+        }
+        return Ok(amount);
+    }
+    let net = builtin_networks()
+        .into_iter()
+        .find(|n| n.chain_id == req.chain_id && n.id == req.network)
+        .ok_or_else(|| "payment_network_unsupported".to_owned())?;
+    if !req.asset.eq_ignore_ascii_case(&net.usdc) || req.domain_name != net.domain_name || req.domain_version != net.domain_version {
+        return Err("payment_asset_unsupported".to_owned());
+    }
+    if req.pay_to.trim_start_matches("0x").bytes().all(|b| b == b'0') {
+        return Err("payment_requirements_invalid".to_owned());
+    }
+    let amount: u128 = req.amount.parse().map_err(|_| "payment_requirements_invalid".to_owned())?;
+    if amount == 0 || amount > MAX_AI_PAYMENT_ATOMIC {
+        return Err("payment_amount_refused".to_owned());
+    }
+    Ok(amount)
+}
+
 /// 支払い付き実行。accepted は 402 の requirements をそのまま受け取る。
 /// 確認モーダルに実値を出し、承認で EIP-3009 に署名して再送する。
 /// display は窓がカタログの decimals から組んだ人間向け表記（表示専用）。
@@ -394,6 +443,7 @@ pub async fn pay_and_call(
     description: &str,
 ) -> Result<Value, String> {
     let requirement = accepted_requirements(accepted)?;
+    let signed_amount = judge_ai_payment(&requirement)?;
     let target = target(kind, provider_id, tool_id)?;
     let prompt_value = match target {
         Target::PaymentTest => None,
@@ -411,12 +461,19 @@ pub async fn pay_and_call(
         .unwrap_or(0)
         + requirement.timeout;
     let typed_data = payment_typed_data(&requirement, &from, &nonce, valid_before);
-    // モーダルに載る任意文字列は切る——表示専用で署名の対象には入らない。
-    let clip = |value: &str, max: usize| value.chars().take(max).collect::<String>();
+    // 金額は署名する値（requirement.amount）から Rust が組む。窓の渡す display は表示に使わない。
+    // 内容の文は窓の渡す任意文字列なので、改行・制御文字・双方向制御を除いて切る。
+    let _ = display;
+    let (shown, unit) = if is_kairos_jpyc(&requirement) {
+        (format!("{}.{:018}", signed_amount / 1_000_000_000_000_000_000, signed_amount % 1_000_000_000_000_000_000).trim_end_matches('0').trim_end_matches('.').to_owned(), "JPYC")
+    } else {
+        (crate::byok::market::usdc_text(signed_amount), "USDC")
+    };
     let detail = format!(
-        "内容: {}\n支払額: {}\n資産: {}\nネットワーク: {}\n支払い先: {}\n送る側: {from}\n金額（原子単位）: {}",
-        clip(description, 200), clip(display, 64),
-        requirement.asset, requirement.network, requirement.pay_to, requirement.amount,
+        "内容: {}\n支払額: {} {unit}（原子単位 {signed_amount}）\n資産: {}\nネットワーク: {}\n支払い先: {}\n送る側: {from}",
+        crate::byok::market::clean_text(description, 200),
+        shown,
+        requirement.asset, requirement.network, requirement.pay_to,
     );
     let signature = crate::desktop_wallet::sign_typed_data_purpose(
         app,
@@ -520,6 +577,77 @@ mod tests {
         assert!(accepted_requirements(&bad_timeout).is_err());
         bad_timeout["maxTimeoutSeconds"] = json!(MAX_TIMEOUT_SECONDS + 1);
         assert!(accepted_requirements(&bad_timeout).is_err());
+    }
+
+    fn usdc_requirements(network: &str, asset: &str, amount: &str) -> Accepted {
+        let mut value = exact_requirements();
+        value["network"] = json!(network);
+        value["asset"] = json!(asset);
+        value["amount"] = json!(amount);
+        value["extra"] = json!({ "name": "USD Coin", "version": "2" });
+        accepted_requirements(&value).expect("shape")
+    }
+
+    #[test]
+    fn the_kairos_testnet_jpyc_is_allowed_with_its_own_cap_and_nothing_else_on_that_chain() {
+        let jpyc = |asset: &str, amount: &str| {
+            let mut value = exact_requirements();
+            value["asset"] = json!(asset);
+            value["amount"] = json!(amount);
+            accepted_requirements(&value).expect("shape")
+        };
+        let ok = "0xE7C3D8C9a439feDe00D2600032d5dB0Be71c3C29";
+        assert_eq!(judge_ai_payment(&jpyc(ok, "100000000000000000000")), Ok(100_000_000_000_000_000_000));
+        assert_eq!(judge_ai_payment(&jpyc(ok, "1")), Ok(1));
+        assert_eq!(judge_ai_payment(&jpyc(ok, "100000000000000000001")), Err("payment_amount_refused".into()));
+        assert_eq!(judge_ai_payment(&jpyc(ok, "0")), Err("payment_amount_refused".into()));
+        assert_eq!(judge_ai_payment(&jpyc("0x5B0a04F03D5f3Be9B53E1ab0A82e7b97Cb111111", "1")), Err("payment_network_unsupported".into()));
+        let mut zero = exact_requirements();
+        zero["asset"] = json!(ok);
+        zero["payTo"] = json!("0x0000000000000000000000000000000000000000");
+        assert!(judge_ai_payment(&accepted_requirements(&zero).unwrap()).is_err());
+        let mut name = exact_requirements();
+        name["asset"] = json!(ok);
+        name["extra"] = json!({ "name": "Evil", "version": "1" });
+        assert!(judge_ai_payment(&accepted_requirements(&name).unwrap()).is_err());
+        let mut other = exact_requirements();
+        other["asset"] = json!(ok);
+        other["network"] = json!("eip155:43114");
+        // With the switch off the mainnet is refused first; with it on, the JPY test token is still not mainnet USDC.
+        let expected = if crate::byok::market::MAINNET_ENABLED { "payment_asset_unsupported" } else { "payment_mainnet_disabled" };
+        assert_eq!(judge_ai_payment(&accepted_requirements(&other).unwrap()), Err(expected.into()));
+        other["network"] = json!("eip155:1");
+        assert_eq!(judge_ai_payment(&accepted_requirements(&other).unwrap()), Err("payment_network_unsupported".into()));
+    }
+
+    #[test]
+    fn the_ai_payment_path_signs_only_small_native_usdc_and_never_mainnet_while_it_is_closed() {
+        const FUJI_USDC: &str = "0x5425890298aed601595a70ab815c96711a31bc65";
+        const MAIN_USDC: &str = "0xB97EF9Ef8734C71904D8002F8b6Bc66Dd9c48a6E";
+        assert_eq!(judge_ai_payment(&usdc_requirements("eip155:43113", FUJI_USDC, "1000000")), Ok(1_000_000));
+        assert_eq!(judge_ai_payment(&usdc_requirements("eip155:43113", &FUJI_USDC.to_uppercase().replace("0X", "0x"), "1")), Ok(1));
+        // Real USDC on 43114 while the switch is off.
+        if crate::byok::market::MAINNET_ENABLED {
+            // Switch on: native USDC on 43114 is signed within the cap, and the cap and asset checks still apply.
+            assert_eq!(judge_ai_payment(&usdc_requirements("eip155:43114", MAIN_USDC, "10000")), Ok(10_000));
+            assert_eq!(judge_ai_payment(&usdc_requirements("eip155:43114", MAIN_USDC, "1000001")), Err("payment_amount_refused".into()));
+            assert_eq!(judge_ai_payment(&usdc_requirements("eip155:43114", FUJI_USDC, "1")), Err("payment_asset_unsupported".into()));
+        } else {
+            assert_eq!(judge_ai_payment(&usdc_requirements("eip155:43114", MAIN_USDC, "10000")), Err("payment_mainnet_disabled".into()));
+        }
+        // Over 1 USDC, zero, and a token that is not the network's USDC (the other network's, or any other).
+        assert_eq!(judge_ai_payment(&usdc_requirements("eip155:43113", FUJI_USDC, "1000001")), Err("payment_amount_refused".into()));
+        assert_eq!(judge_ai_payment(&usdc_requirements("eip155:43113", FUJI_USDC, "1000000000000")), Err("payment_amount_refused".into()));
+        assert_eq!(judge_ai_payment(&usdc_requirements("eip155:43113", FUJI_USDC, "0")), Err("payment_amount_refused".into()));
+        assert_eq!(judge_ai_payment(&usdc_requirements("eip155:43113", MAIN_USDC, "1")), Err("payment_asset_unsupported".into()));
+        assert_eq!(judge_ai_payment(&usdc_requirements("eip155:43113", "0x5B0a04F03D5f3Be9B53E1ab0A82e7b97Cb111111", "1")), Err("payment_asset_unsupported".into()));
+        // A network that is not in the market's table, and the JPY test token of the sample requirements.
+        assert_eq!(judge_ai_payment(&usdc_requirements("eip155:1", FUJI_USDC, "1")), Err("payment_network_unsupported".into()));
+        assert!(judge_ai_payment(&accepted_requirements(&exact_requirements()).unwrap()).is_err());
+        // A zero payee.
+        let mut zero = usdc_requirements("eip155:43113", FUJI_USDC, "1");
+        zero.pay_to = "0x0000000000000000000000000000000000000000".into();
+        assert!(judge_ai_payment(&zero).is_err());
     }
 
     #[test]

@@ -19,8 +19,8 @@ test('favorites use closed commands, confirmed state and one request while a mut
 });
 
 test('unknown reads retry, failed and mismatched mutations preserve the last confirmed favorites',async t=>{
-  const f=fixture(t);f.handler=async()=>{throw Error('auth_failed');};const control=favorite(f);await control.ready;const toggle=f.host.querySelector('button');assert.equal(toggle.disabled,true);assert.match(f.host.textContent,/再取得/);
-  f.handler=async()=>({favoriteIds:['work-1']});await find(f.host,'保存状態を再取得').onclick();assert.equal(toggle.getAttribute('aria-pressed'),'true');
+  const f=fixture(t);f.handler=async()=>{throw Error('auth_failed');};const control=favorite(f);await control.ready;const toggle=f.host.querySelector('button');assert.equal(toggle.disabled,true);assert.match(f.host.textContent,/再読み込み/);
+  f.handler=async()=>({favoriteIds:['work-1']});await find(f.host,'再読み込み').onclick();assert.equal(toggle.getAttribute('aria-pressed'),'true');
   for(const result of [()=>Promise.reject(Error('unavailable')),async()=>({favoriteIds:['work-1']}),async()=>({favoriteIds:['work-1','work-1']})]){f.handler=result;await toggle.onclick();assert.equal(toggle.getAttribute('aria-pressed'),'true');assert.equal(f.changed.length,0);assert.match(f.host.textContent,/更新できません/);}
 });
 

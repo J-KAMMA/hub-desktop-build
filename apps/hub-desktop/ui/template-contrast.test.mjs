@@ -132,7 +132,7 @@ test('gold is a line colour in noir and ivory only; the other templates carry no
   }
 });
 
-// 2026-11-10（所有者の決定）: 既定は暖かい生成り（paper）と暖かい炭色（charcoal）。強調は弁柄色 1 色で、主ボタンの面と焦点の輪に使う。
+// 2026-11-10（所有者の決定）: 既定は暖かい生成り（paper）と暖かい炭色（charcoal）。強調は 1 色で、主ボタンの面と焦点の輪に使う。2026-12-10（所有者の決定）から強調は一般的な青（OKLCH 255°）。
 test('paper and charcoal: warm neutral grounds, one warm accent that fills the primary button and draws the focus ring', () => {
   const SURFACES = ['--bg', '--panel', '--surface-raised', '--surface-sunken', '--content-surface', '--content-surface-hover', '--content-nested', '--interactive', '--interactive-hover', '--selected'];
   for (const id of ['paper', 'charcoal']) {
@@ -146,13 +146,13 @@ test('paper and charcoal: warm neutral grounds, one warm accent that fills the p
         assert.ok(g.spread >= 3 && g.h >= 30 && g.h <= 60, `${id} ${ground} is a warm neutral, not grey or blue (h ${g.h.toFixed(0)}, spread ${g.spread})`);
         assert.ok(g.spread <= 20, `${id} ${ground} stays a neutral (spread ${g.spread})`);
       }
-      // 主ボタン: 弁柄色の面に字。重ねた・押したときも 4.5:1 を保ち、面は地から 3:1 以上離れる。
+      // 主ボタン: 強調色の面に字。重ねた・押したときも 4.5:1 を保ち、面は地から 3:1 以上離れる。
       for (const fill of ['--action', '--action-hover', '--action-active']) {
         assert.ok(ratio(hex(get('--action-text')), hex(get(fill))) >= 4.5, `${id} button text on ${fill}: ${ratio(hex(get('--action-text')), hex(get(fill))).toFixed(2)}`);
         for (const ground of GROUNDS) assert.ok(against(get, fill, ground) >= 3, `${id} ${fill} on ${ground}`);
       }
       const accent = hsl(hex(get('--action')));
-      assert.ok(accent.h >= 8 && accent.h < 30 && accent.s >= 0.4, `${id} accent is a warm red-brown, not gold (h ${accent.h.toFixed(0)})`);
+      assert.ok(accent.h >= 200 && accent.h <= 250 && accent.s >= 0.4, `${id} accent is a conventional blue, not gold (h ${accent.h.toFixed(0)})`);
       assert.equal(get('--focus-ring'), get('--action'), `${id} focus ring is the accent`);
       assert.equal(get('--emphasis'), get('--action'), `${id} emphasis is the accent`);
     }
@@ -163,15 +163,14 @@ test('paper and charcoal: warm neutral grounds, one warm accent that fills the p
   // 主ボタンの塗りは paper と charcoal だけ。ほかのテンプレートは中立の塗り（--text の面）のまま。
   assert.match(css, /:is\(\[data-template="paper"\], \[data-template="charcoal"\]\) \{\s*--ds-btn-primary-fg: var\(--action-text\);\s*--ds-btn-primary-bg: var\(--action\);/);
   assert.match(css, /--ds-btn-primary-bg: var\(--text\);/);
-  // 他社の商標色をそのまま使わない（Hub が選んだ弁柄色）。
+  // 他社の商標色をそのまま使わない。
   for (const brand of ['#d97757', '#da7756', '#c15f3c', '#cc785c', '#bd5d3a', '#c96442']) assert.ok(!css.toLowerCase().includes(brand), `${brand} is not a Hub colour`);
 });
 
-test('reading text uses a system serif stack with no bundled or proprietary face', () => {
+test('reading text uses the UI sans stack, no Mincho (owner 2026-12-10)', () => {
   const stack = css.match(/--font-reading:\s*([^;]+);/)?.[1] ?? '';
-  assert.match(stack, /Georgia/);
-  assert.match(stack, /serif$/);
-  assert.doesNotMatch(stack, /Tiempos|Styrene|Copernicus|Söhne|Anthropic/i);
+  assert.equal(stack.trim(), 'var(--font-ui)');
+  assert.doesNotMatch(css, /Mincho|Noto Serif/);
 });
 
 test('the templates have plain grounds: no gradients, images or textures in tokens.css', () => {

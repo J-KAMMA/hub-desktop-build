@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
 import { CATEGORIES, SORTS, cartEstimate, normalizeProduct, normalizeTicket, priceView } from './market-model.mjs';
-import { marketTreeModel, renderMarketTree, marketRouteKey } from './market-tree.mjs';
+import { marketTreeModel, renderMarketTree, marketRouteKey, API_PURCHASED_ROUTE, API_SALES_ROUTE, apiTreeRoute } from './market-tree.mjs';
 import { createMarketBrowse, renderTile } from './market-browse.mjs';
 import { createMarketProductPage, buyableInApp, webPathFor } from './market-product.mjs';
 import { createLibrary, createOrdersList, LIBRARY_KINDS, renderCart, renderPurchased, renderWebRows, WEB_ROWS } from './market-me.mjs';
@@ -73,7 +73,8 @@ test('tree: clicking only reports the route and never rebuilds the column; selec
   const before = [...host.querySelectorAll('*')];
   for (const row of tree.rows()) row.click();
   tree.roots()[1].click();
-  assert.deepEqual(gone, ['browse:all', 'browse:digital', 'browse:goods', 'browse:ticket', 'browse:game', 'cart', 'purchased', 'orders', 'cart']);
+  assert.equal(tree.roots().every(n => n.tagName === 'DIV' && !n.onclick), true, 'group labels are not interactive');
+  assert.deepEqual(gone, ['browse:all', 'browse:digital', 'browse:goods', 'browse:ticket', 'browse:game', 'cart', 'purchased', 'orders']);
   assert.deepEqual([...host.querySelectorAll('*')], before);
   const on = () => [...host.querySelectorAll('.on')].map(n => n.textContent);
   assert.deepEqual(on(), ['すべて']);
@@ -88,11 +89,11 @@ test('tree: clicking only reports the route and never rebuilds the column; selec
 });
 
 // ---------- 一覧 ----------
-test('browse: chips, sort control without 人気, search field; first load shows skeletons in the tile shape', async t => {
+test('browse: chips, sort control with 人気順 (no counts), search field; first load shows skeletons in the tile shape', async t => {
   const f = mountBrowse(t);
   assert.deepEqual([...f.document.querySelectorAll('.mk-chips > .mk-chip')].map(n => n.getAttribute('aria-label')), []); // 種別は左の列の木だけ（重ねて置かない）
-  assert.deepEqual([...f.document.querySelectorAll('.mk-sort option')].map(n => n.textContent), ['新着', '価格の安い順', '価格の高い順']);
-  assert.deepEqual(SORTS.map(s => s.key), ['new', 'price_asc', 'price_desc']);
+  assert.deepEqual([...f.document.querySelectorAll('.mk-sort option')].map(n => n.textContent), ['新着', '価格の安い順', '価格の高い順', '人気順']);
+  assert.deepEqual(SORTS.map(s => s.key), ['new', 'price_asc', 'price_desc', 'popular']);
   assert.ok(f.document.querySelector('.mk-search input[type="search"]'));
   f.browse.show('all');
   assert.equal(f.document.querySelectorAll('.mk-skeleton').length, 8);
@@ -128,10 +129,12 @@ test('browse: category chips filter the loaded catalog without another read; tic
   f.browse.show('all');
   await f.browse.settled();
   f.browse.setCategory('digital');
+  await f.browse.settled();
   assert.deepEqual(titles(f.document), ['デジタルd1']);
   f.browse.setCategory('goods');
+  await f.browse.settled();
   assert.deepEqual(titles(f.document), ['グッズg1', 'グッズg2', 'グッズp1']);
-  assert.equal(f.calls.load.length, 1, 'switching categories does not re-read the catalog');
+  assert.deepEqual(f.calls.load.map(call => call.kind), [null, 'digital', 'physical'], 'each category is read from the server with its kind');
   f.browse.setCategory('ticket');
   await f.browse.settled();
   assert.equal(f.calls.tickets, 1);
@@ -145,7 +148,7 @@ test('browse: category chips filter the loaded catalog without another read; tic
   assert.ok(f.document.querySelector('.mk-body #games'));
   f.browse.setQuery('zelda');
   assert.deepEqual(f.calls.gamesQuery, ['zelda']);
-  assert.equal(f.calls.load.length, 1, 'game search does not read the catalog');
+  assert.equal(f.calls.load.length, 3, 'game search does not read the catalog');
 });
 
 test('browse: search and sort pass through to the existing catalog read (new / price_asc / price_desc only)', async t => {
@@ -156,14 +159,17 @@ test('browse: search and sort pass through to the existing catalog read (new / p
   input.value = ' 猫 ';
   input.dispatchEvent(new f.document.defaultView.Event('input'));
   await f.browse.settled();
-  assert.deepEqual(f.calls.load.at(-1), { query: '猫', sort: 'new', before: null, inStock: false, freeShipping: false });
+  assert.deepEqual(f.calls.load.at(-1), { query: '猫', sort: 'new', before: null, inStock: false, freeShipping: false, kind: null });
   const select = f.document.querySelector('.mk-sort select');
   select.value = 'price_asc';
   select.dispatchEvent(new f.document.defaultView.Event('change'));
   await f.browse.settled();
-  assert.deepEqual(f.calls.load.at(-1), { query: '猫', sort: 'price_asc', before: null, inStock: false, freeShipping: false });
-  f.browse.setSort('popular');
+  assert.deepEqual(f.calls.load.at(-1), { query: '猫', sort: 'price_asc', before: null, inStock: false, freeShipping: false, kind: null });
+  f.browse.setSort('relevance');
   assert.equal(f.browse.state().sort, 'price_asc', 'unsupported sorts are ignored');
+  f.browse.setSort('popular');
+  await f.browse.settled();
+  assert.equal(f.calls.load.at(-1).sort, 'popular');
 });
 
 test('browse: more loading is keyset, on demand only, and de-duplicates', async t => {
@@ -177,7 +183,7 @@ test('browse: more loading is keyset, on demand only, and de-duplicates', async 
   assert.equal(more.textContent, 'さらに表示');
   more.click();
   await f.browse.settled();
-  assert.deepEqual(f.calls.load.at(-1), { query: '', sort: 'new', before: 'c1', inStock: false, freeShipping: false });
+  assert.deepEqual(f.calls.load.at(-1), { query: '', sort: 'new', before: 'c1', inStock: false, freeShipping: false, kind: null });
   assert.deepEqual(titles(f.document), ['グッズa', 'グッズb', 'グッズc']);
   assert.equal(f.document.querySelector('.mk-more'), null);
 });
@@ -299,11 +305,11 @@ test('product page: digital, ticket and pickup open the Web market and never rea
   assert.match(document.querySelector('.mk-facts').textContent, /日時・会場.*東京ホール/);
   assert.equal(document.querySelector('.mk-price-main').textContent, '¥3,000〜');
   document.querySelector('.mk-buy-actions .mk-btn').click();
-  assert.deepEqual(dig.calls, [['openWeb', '/v2/market/digital']]);
-  assert.deepEqual(pickup.calls, [['openWeb', '/v2/market/products']]);
-  assert.deepEqual(calls, ['/v2/market/tickets']);
+  assert.deepEqual(dig.calls, [['openWeb', '/market/digital']]);
+  assert.deepEqual(pickup.calls, [['openWeb', '/market/products']]);
+  assert.deepEqual(calls, ['/market/tickets']);
   assert.equal(buyableInApp(normalizeProduct(goods('x', { stockQuantity: 0 }))), false);
-  assert.equal(webPathFor(normalizeProduct(digital('d'))), '/v2/market/digital');
+  assert.equal(webPathFor(normalizeProduct(digital('d'))), '/market/digital');
 });
 
 test('product page: no new checkout is created — the module has no way to reach Rust or the network', () => {
@@ -314,7 +320,7 @@ test('product page: no new checkout is created — the module has no way to reac
     }
   }
   const product = read('./market-product.mjs');
-  assert.deepEqual([...new Set([...product.matchAll(/deps\.(\w+)/g)].map(m => m[1]))].sort(), ['addToCart', 'asset', 'goCheckout', 'openItem', 'openLegal', 'openProfile', 'openSeller', 'openWeb']);
+  assert.deepEqual([...new Set([...product.matchAll(/deps\.(\w+)/g)].map(m => m[1]))].sort(), ['addToCart', 'asset', 'buyDigital', 'buyRemote', 'connectHub', 'digitalError', 'forgetHub', 'goCheckout', 'keptOrders', 'lists', 'mountSubscribe', 'openItem', 'openLegal', 'openProfile', 'openSeller', 'openWeb', 'payKept', 'remoteError', 'remoteStatus', 'resubmitKept']);
 });
 
 // ---------- カート・購入済み・注文 ----------
@@ -389,7 +395,7 @@ test('purchased: paid orders as divider rows; digital goods point to the Web dow
   const dl = [...rows[1].querySelectorAll('.mk-btn')].find(n => n.textContent.startsWith('ダウンロード'));
   dl.click();
   rows[0].querySelector('.mk-btn').click();
-  assert.deepEqual(calls, [['web', '/v2/market/digital'], ['order', 'o1']]);
+  assert.deepEqual(calls, [['web', '/market/digital'], ['order', 'o1']]);
   renderPurchased({ document, host: document.getElementById('host'), receipts: [], deps: orderDeps(calls) });
   assert.equal(document.querySelector('.mk-empty-title').textContent, '購入済みの商品はまだありません');
 });
@@ -427,7 +433,7 @@ test('web-only flows (seller setup, KYC) stay as labelled 「Webで開く」 row
   assert.equal(buttons.length, WEB_ROWS.length);
   assert.ok(buttons.every(b => b.textContent === 'Webで開く ↗'));
   buttons.forEach(b => b.click());
-  assert.deepEqual(opened, ['/v2/market/products/sell', '/v2/market/products/sell', '/v2/market/digital']);
+  assert.deepEqual(opened, ['/market/products/sell', '/market/products/sell', '/market/digital']);
   assert.match(document.body.textContent, /本人確認（KYC\/KYB）/);
 });
 
@@ -472,11 +478,11 @@ test('browse: 在庫あり and 送料無料 are toggle chips in the same style, 
   assert.ok(toggles.every(n => n.classList.contains('mk-chip') && n.getAttribute('aria-pressed') === 'false'));
   toggles[0].click();
   await f.browse.settled();
-  assert.deepEqual(f.calls.load.at(-1), { query: '', sort: 'new', before: null, inStock: true, freeShipping: false });
+  assert.deepEqual(f.calls.load.at(-1), { query: '', sort: 'new', before: null, inStock: true, freeShipping: false, kind: null });
   assert.equal(f.document.querySelector('.mk-toggle').getAttribute('aria-pressed'), 'true');
   f.document.querySelectorAll('.mk-toggle')[1].click();
   await f.browse.settled();
-  assert.deepEqual(f.calls.load.at(-1), { query: '', sort: 'new', before: null, inStock: true, freeShipping: true });
+  assert.deepEqual(f.calls.load.at(-1), { query: '', sort: 'new', before: null, inStock: true, freeShipping: true, kind: null });
   f.browse.setCategory('ticket');
   assert.equal(f.document.querySelector('.mk-toggles').hidden, true);
   f.browse.setCategory('game');
@@ -488,7 +494,7 @@ test('tree: 出品する is offered to every signed-in user, after 注文 and be
   const host = document.getElementById('col');
   const gone = [];
   const tree = renderMarketTree({ document, host, model: marketTreeModel({ canList: true, sells: true }), route: { page: 'cart' }, onGo: r => gone.push(marketRouteKey(r)) });
-  assert.deepEqual([...host.querySelectorAll('.sidebar-tree')[1].querySelectorAll('.sidebar-item-label')].map(n => n.textContent), ['自分', 'カート', 'ライブラリ', '注文', '出品する', '出品中/売上', '出品・チケット']);
+  assert.deepEqual([...host.querySelectorAll('.sidebar-tree')[1].querySelectorAll('.sidebar-item-label')].map(n => n.textContent), ['カート', 'ライブラリ', '注文', '出品する', '出品中/売上', '出品・チケット']);
   tree.rows().find(r => r.textContent === '出品する').click();
   assert.deepEqual(gone, ['sell']);
   tree.rows().find(r => r.textContent === '出品・チケット').click();
@@ -505,37 +511,86 @@ test('cart rows keep the per-line shipping wording as a muted line', () => {
   assert.deepEqual([...document.querySelectorAll('.mk-row-shipping')].map(n => n.textContent), ['送料無料', '送料 300 JPYC', '送料は注文時に確認']);
 });
 
-test('library: kinds on the left, digital purchases newest first, Web rows for tickets and gated, one goods row', () => {
+test('library: no inner sub-nav and no goods link; one compact chip row; digital newest first; icon-only Web rows without paragraphs', () => {
   const document = dom('<div id="host"></div>');
   const calls = [];
   const deps = { ...orderDeps(calls), openOrders: () => calls.push(['orders']) };
   const library = createLibrary({ document, host: document.getElementById('host'), deps });
   library.set({ receipts });
   assert.deepEqual(LIBRARY_KINDS.map(k => k.label), ['すべて', 'ゲーム', 'デジタル', 'チケット', '限定の中身']);
-  assert.equal(document.querySelector('.mk-library > .mk-lib-kinds + .mk-lib-list') !== null, true);
-  const kinds = () => [...document.querySelectorAll('.mk-lib-kind')];
-  assert.equal(kinds()[0].getAttribute('aria-current'), 'page');
-  assert.equal(kinds().some(k => /API/.test(k.textContent)), false, 'API tab stays hidden until a real channel source exists');
-  // すべて：デジタル（o2）だけ。グッズの注文（o1）は入らない。ゲームはWebの行。
+  assert.equal(document.querySelector('.mk-lib-kinds, .mk-lib-kind, .mk-lib-goods'), null, 'the left sidebar already has the kinds and 注文');
+  assert.equal(document.querySelectorAll('.mk-chips').length, 1, 'one compact chip row');
+  const chips = () => [...document.querySelectorAll('.mk-lib-chips .mk-chip')];
+  assert.equal(chips()[0].getAttribute('aria-pressed'), 'true');
+  assert.equal(chips().some(k => /API/.test(k.textContent)), false);
   assert.deepEqual([...document.querySelectorAll('.mk-lib-rows > .mk-row')].map(r => r.dataset.id), ['o2']);
   assert.deepEqual([...document.querySelectorAll('.mk-lib-web .mk-row-title-plain')].map(n => n.textContent), ['チケット', '限定の中身']);
-  document.querySelector('.mk-lib-web .mk-btn').click();
-  document.querySelector('.mk-lib-goods').click();
-  assert.deepEqual(calls, [['web', '/v2/market/purchased?kind=tickets'], ['orders']]);
-  kinds().find(k => k.dataset.kind === 'digital').click();
-  assert.deepEqual([...document.querySelectorAll('.mk-lib-rows > .mk-row')].map(r => r.dataset.id), ['o2']);
-  assert.equal(document.querySelector('.mk-lib-kind.on').dataset.kind, 'digital');
-  kinds().find(k => k.dataset.kind === 'games').click();
+  assert.equal(document.querySelector('.mk-lib-web .mk-row-meta'), null, 'no explanatory paragraph');
+  assert.equal(document.querySelector('.mk-lib-web').textContent.includes('Webのライブラリ'), false);
+  const open = document.querySelector('.mk-lib-web .mk-btn');
+  assert.equal(open.textContent, '');
+  assert.ok(open.querySelector('svg'), 'external-link icon');
+  assert.equal(open.getAttribute('aria-label'), 'チケットをWebで開く');
+  open.click();
+  assert.deepEqual(calls, [['web', '/market/purchased?kind=tickets']]);
+  chips().find(k => k.dataset.kind === 'games').click();
   assert.equal(document.querySelectorAll('.mk-lib-rows').length, 0);
   assert.equal(document.querySelector('.mk-lib-web .mk-row-title-plain').textContent, '購入したゲーム');
-  kinds().find(k => k.dataset.kind === 'gated').click();
-  assert.equal(document.querySelectorAll('.mk-lib-rows').length, 0);
+  chips().find(k => k.dataset.kind === 'gated').click();
   assert.equal(document.querySelector('.mk-lib-web .mk-row-title-plain').textContent, '限定の中身');
+  // 空：記号・短い一言・ボタン1つだけ。チップの行は出ない。
   library.set({ receipts: [] });
   library.select('all');
+  assert.equal(document.querySelectorAll('.mk-empty').length, 1);
   assert.equal(document.querySelector('.mk-empty-title').textContent, 'ライブラリはまだ空です');
-  // 色は意味トークンだけ：選んだ種別は金の細線（面にしない）。
+  assert.ok(document.querySelector('.mk-empty .mk-empty-icon svg'));
+  assert.equal(document.querySelector('.mk-empty .mk-empty-body'), null);
+  assert.equal(document.querySelectorAll('.mk-empty .mk-btn').length, 1);
+  assert.equal(document.querySelector('.mk-lib-chips'), null);
   const css = read('./market-ui.css');
-  assert.match(css, /\.mk-lib-kind\.on \{[^}]*inset 1px 0 0 var\(--emphasis\)/);
   assert.doesNotMatch(css.slice(css.indexOf('---- ライブラリ')), /#[0-9a-f]{3,8}\b|rgb\(|background: var\(--emphasis\)/i);
+});
+
+test('library and orders are two modes of one page: one heading, no tabs, no explanatory orders paragraph; 定期購入 is a chip, not a primary button', () => {
+  const html = read('./index.html');
+  const view = html.slice(html.indexOf('id="view-purchased"'), html.indexOf('id="view-community"'));
+  assert.doesNotMatch(view, /page-tabs|data-market-tab/);
+  assert.equal((view.match(/<h2/g) ?? []).length, 1);
+  assert.doesNotMatch(view, /Commerceが発行するトークンで行い|注文履歴/);
+  assert.match(read('./market-ui.css'), /#view-purchased > \.view-head[^{]*\{[^}]*height: var\(--ds-header-h\)/, 'the heading gets a real row instead of the collapsed 0-height head');
+  const sub = read('./market-subscription.mjs');
+  const list = sub.slice(sub.indexOf('function renderList'), sub.indexOf('function renderList') + 900);
+  assert.match(list, /'mk-chip msub-entry'/);
+  assert.doesNotMatch(list.split('} else {')[0], /mk-btn-primary/);
+});
+
+test('orders empty state is one icon, one phrase and one button', () => {
+  const document = dom('<div id="host"></div>');
+  const list = createOrdersList({ document, host: document.getElementById('host'), deps: { bucketOf: () => 'open', browse() {} } });
+  list.set([]);
+  assert.equal(document.querySelectorAll('.mk-empty').length, 1);
+  assert.ok(document.querySelector('.mk-empty .mk-empty-icon svg'));
+  assert.equal(document.querySelector('.mk-empty .mk-empty-body'), null);
+  assert.equal(document.querySelectorAll('.mk-empty .mk-btn').length, 1);
+});
+
+test('tree: with the API market on, exactly one row is current, and 購入済み/売上 no longer share ライブラリ\'s route or each other\'s icon', () => {
+  const document = dom('<div id="host"></div>');
+  const model = marketTreeModel({ apiMarket: true, p2p: true });
+  const all = model.flatMap(r => r.children);
+  const keys = all.map(c => marketRouteKey(c.route));
+  assert.equal(new Set(keys).size, keys.length, 'every row has its own route');
+  const api = all.filter(c => ['APIの購入', 'APIの売上'].includes(c.label));
+  assert.equal(api.length, 2);
+  assert.notEqual(api[0].icon, api[1].icon);
+  assert.equal(api.some(c => c.icon === 'me'), false);
+  for (const route of [{ page: 'purchased' }, { page: 'orders' }, API_PURCHASED_ROUTE, API_SALES_ROUTE, apiTreeRoute('list')]) {
+    const host = document.getElementById('host');
+    host.replaceChildren();
+    const tree = renderMarketTree({ document, host, model, route, onGo() {} });
+    assert.equal(host.querySelectorAll('.sidebar-context-item.on').length, 1, JSON.stringify(route));
+    assert.equal(host.querySelectorAll('[aria-current="page"]').length, 1);
+    tree.select({ page: 'cart' });
+    assert.equal(host.querySelectorAll('.sidebar-context-item.on').length, 1);
+  }
 });

@@ -202,8 +202,7 @@ async fn request(base: &str, name: &str, path: &str, ids: &[String], device: &st
     let assertion=crate::desktop_account::assertion_if_registered(base).await;
     super::require_article_publication_owner(base,device,origin)?;
     let assertion=assertion.map_err(|_|unknown())?.ok_or("desktop_not_connected")?;
-    let client=reqwest::Client::builder().timeout(std::time::Duration::from_secs(12))
-        .redirect(reqwest::redirect::Policy::none()).build().map_err(|_|unknown())?;
+    let client=crate::anon_http::shared_client(crate::tor_net::Dest::Hub, std::time::Duration::from_secs(12), true).map_err(|_|unknown())?;
     let mut request=client.request(if body.is_some(){reqwest::Method::PATCH}else{reqwest::Method::GET},format!("{}{path}",base.trim_end_matches('/')))
         .bearer_auth(assertion).header(reqwest::header::ORIGIN,origin);
     if let Some(body)=body { request=request.json(body); }

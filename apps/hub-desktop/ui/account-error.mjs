@@ -19,6 +19,6 @@ export function isAccountUnavailable(error) {
   return UNAVAILABLE.has(value) || [...UNAVAILABLE].some(item => value.includes(item));
 }
 export function accountStateLabel({ registered, pending, expired, fault }) {
-  if (registered) return fault ? '接続済み（アカウントのサービスに接続できません）' : '接続済み';
+  if (registered) return fault ? 'アカウントのサービスに接続できません' : '接続済み';
   return pending ? '承認待ち' : expired ? '期限切れ' : '未接続';
 }

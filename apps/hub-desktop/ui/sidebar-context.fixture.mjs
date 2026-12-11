@@ -6,9 +6,15 @@ import * as media from "./sidebar-media.mjs";
 import { musicTreeModel, renderMusicTree } from "./music-tree.mjs";
 import { videoTreeModel, renderVideoTree } from "./video-tree.mjs";
 import { articleTreeModel, renderArticleTree } from "./article-tree.mjs";
-import { marketTreeModel, renderMarketTree } from "./market-tree.mjs";
+import { marketTreeModel, renderMarketTree, apiTreeRoute } from "./market-tree.mjs";
+import { destinationOf, linksFor, railViewFor, resolveLegacyView } from "./destinations.mjs";
+import { setFeatures } from "./features.mjs";
+
+// これらの試験は DEX 入りの版（機能 dex あり）の左の列を調べる。公開版の形は features.test.mjs が調べる。
+setFeatures({ dex: true });
 import { researchTreeModel, renderResearchTree } from "./research-tree.mjs";
 import { createProfileBody } from "./profile-view.mjs";
+import { profileTreeModel } from "./profile-tree.mjs";
 
 const source = readFileSync(new URL("./app.js", import.meta.url), "utf8").split("\r\n").join("\n");
 const css = readFileSync(new URL("./sidebar-context.css", import.meta.url), "utf8");
@@ -63,9 +69,12 @@ export function fixture({ projects = [], width = 1280, registered = true } = {})
   for (const node of document.querySelectorAll("[data-view]")) node.addEventListener("click", () => { if (railViews.has(node.dataset.view)) calls.push(["rail", node.dataset.view]); });
   const profileBody = createProfileBody(document, PROFILE_DATA, profileDeps(document));
   document.querySelector("#profile-posts").replaceChildren(profileBody.root);
-  const api = new Function("document", "matchMedia", "state", "calls", "projects", "media", "registered", "hubSidebar", "musicTreeModel", "renderMusicTree", "trees", `
+  const api = new Function("document", "matchMedia", "state", "calls", "projects", "media", "registered", "hubSidebar", "musicTreeModel", "renderMusicTree", "trees", "profileBody", "profileTreeModel", `
     const { sidebarIcon, channelAvatar, createSidebarRemote } = media;
-    const { videoTreeModel, renderVideoTree, articleTreeModel, renderArticleTree, researchTreeModel, renderResearchTree, marketTreeModel, renderMarketTree } = trees;
+    const { videoTreeModel, renderVideoTree, articleTreeModel, renderArticleTree, researchTreeModel, renderResearchTree, marketTreeModel, renderMarketTree, apiTreeRoute, destinationOf, linksFor, railViewFor, resolveLegacyView } = trees;
+    let purchasedMode = "purchased";
+    let profileColumnSource = { body: profileBody, own: true };
+    const openProfileMine = (id) => calls.push(["mine", id]);
     const marketBrowse = null, marketView = { tree: null, sells: false };
     const hideVideoChannel = () => {}, renderVideoStudio = () => ({}), createNativeVideoApi = () => ({}), viewScroller = () => null;
     const appendSidebarMine = () => {}, communitySectionItems = () => [];
@@ -78,17 +87,19 @@ export function fixture({ projects = [], width = 1280, registered = true } = {})
     const shop = { cart: {}, orders: [{ id: "o1", title: "本の注文", status: "paid" }] }, orderStatusText = (status) => status === "paid" ? "支払い済み" : status;
     const videoWatchIndex = -1, videoCategory = "", videoMode = "home";
     const openVideoChannel = (handle) => calls.push(["videoChannel", handle]), setVideoMode = (mode) => calls.push(["videoMode", mode]), searchVideos = () => calls.push(["searchVideos"]);
-    const musicTab = "home", musicPlayer = { tracks: [{ artist: "作者A" }] };
+    const musicTab = state.musicTab ?? "home", musicPlayer = { tracks: [{ artist: "作者A" }] };
+    let musicSort = state.musicSort ?? null;
+    const searchMusic = () => calls.push(["searchMusic"]);
     let musicSideMode = null;
     const openMusicSideMode = (mode) => calls.push(["musicMode", mode]), syncMusicSidePanel = () => {};
     const selectFeedTab = (key) => calls.push(["feedTab", key]), feedTabKey = () => "recommended";
     const feedTabEntries = () => state.feedTabEntries ?? [["recommended", "おすすめ"], ["following", "フォロー中"], ["popular", "人気"]].map(([key, label]) => ({ key, label, selected: false })), loadFeedTabLists = () => {};
     const openDetail = (name, ids) => calls.push(["detail", name, ...ids]);
+    const openHubWebPath = (path) => calls.push(["webPath", path]);
     const THREAD_SORTS = [["recommended", "おすすめ"], ["mine", "参加中・追跡中"], ["popular", "人気"]], COMMUNITY_SORTS = [["recommended", "おすすめ"], ["popular", "人気"], ["joined", "参加中"]];
     const readingLabels = () => [], renderReadingCatalog = () => {}, loadCatalog = () => {};
     const renderVideoChips = () => {}, renderMusicChips = () => {}, renderFeedChips = () => {}, renderReadingChips = () => {}, videoSearchState = null;
-    const messagesData = state.messagesData ?? null, activeConversationId = state.activeConversationId ?? null;
-    const conversationPeer = (conversation, profiles, selfId) => profiles.get(conversation.participantIds.find((id) => id !== selfId));
+    const dmSnap = state.dmSnap ?? null, activeConversationId = state.activeConversationId ?? null;
     const openConversation = (id) => calls.push(["openConversation", id]), navigateFrom = async (item) => { calls.push(["navigate", item.dataset.view]); };
     const relTime = () => "1時間前";
     const hubAsset = (img, url) => { img.src = "https://hub.invalid" + url; };
@@ -107,11 +118,11 @@ export function fixture({ projects = [], width = 1280, registered = true } = {})
     } };
     const invoke = async (command, args) => { calls.push(["invoke", command, args?.name, ...(args?.ids ?? [])]); return hubSidebar(command, args); };
     const sidebarContext = document.querySelector("#sidebar-context");
-    const messagesSide = document.querySelector(".messages-side"), messagesLayout = document.querySelector(".messages-layout"), mailListCol = document.querySelector(".mail-list-col"), mailLayoutNode = document.querySelector(".mail-layout");
+    const messagesSide = document.querySelector(".messages-side"), messagesLayout = document.querySelector(".messages-layout");
     ${tables.replace(/\bdetailTrail\b/g, "state.detailTrail")}
-    ${column.replace(/\bcurrentView\b/g, "state.currentView").replace(/(?<!")\b(communitySort|threadSort)\b/g, "state.$1").replace(/\bdetailTrail\b/g, "state.detailTrail").replace(/\b(messagesData|activeConversationId)\b/g, "state.$1")}
-    return { renderSidebarContext, placeMessagesSide, sidebarRemote };
-  `)(document, matchMedia, state, calls, projects, media, registered, hubSidebar, musicTreeModel, renderMusicTree, { videoTreeModel, renderVideoTree, articleTreeModel, renderArticleTree, researchTreeModel, renderResearchTree, marketTreeModel, renderMarketTree });
+    ${column.replace(/\bcurrentView\b/g, "state.currentView").replace(/(?<!")\b(communitySort|threadSort)\b/g, "state.$1").replace(/\bdetailTrail\b/g, "state.detailTrail").replace(/\b(dmSnap|activeConversationId)\b/g, "state.$1")}
+    return { renderSidebarContext, placeMessagesSide, sidebarRemote, musicSort: () => musicSort, readingDirectory };
+  `)(document, matchMedia, state, calls, projects, media, registered, hubSidebar, musicTreeModel, renderMusicTree, { videoTreeModel, renderVideoTree, articleTreeModel, renderArticleTree, researchTreeModel, renderResearchTree, marketTreeModel, renderMarketTree, apiTreeRoute, destinationOf, linksFor, railViewFor, resolveLegacyView }, profileBody, profileTreeModel);
   const shell = document.querySelector(".app-shell");
   const show = (view) => { state.currentView = view; calls.length = 0; api.renderSidebarContext(view); };
   const items = () => [...document.querySelectorAll("#sidebar-context .sidebar-context-item, #sidebar-context .sidebar-switch > button")];
@@ -120,6 +131,7 @@ export function fixture({ projects = [], width = 1280, registered = true } = {})
   return { dom, document, shell, calls, state, api, show, items, labels, headings, railViews };
 }
 
-export const WITH_CONTENT = ["feed", "notifications", "messages", "videos", "music", "articles", "research", "market", "settings", "purchased", "lists", "bookmarks", "profile", "community", "threads"];
-export const EMPTY = ["home", "ranking", "services", "node", "compute", "books", "search", "contacts", "hubpedia"];
+export const WITH_CONTENT = ["feed", "notifications", "messages", "videos", "music", "articles", "research", "market", "settings", "purchased", "lists", "bookmarks", "profile", "community", "threads", "hubpedia"];
+// 行き先の左の列に下の行（DESTINATION_LINKS）を持たない画面だけが、何も無くて畳まれる。
+export const EMPTY = ["contacts"];
 export { source, css, html };

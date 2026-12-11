@@ -43,7 +43,7 @@ test('the articles screen uses the shared page header and grid layout', () => {
   assert.equal(header.querySelector('.page-title').textContent, '記事');
   assert.ok(header.querySelector('.page-actions'));
   const write = header.querySelector('#articles-create-toggle');
-  assert.ok(write.classList.contains('icon-button') && write.getAttribute('aria-label') === '書く', 'write is an icon button (2026-11-04)');
+  assert.ok(write.classList.contains('btn-primary') && write.textContent.trim() === '書く', 'write is a labelled primary button (2026-11-20 所有者「字にそろえる」)');
 });
 
 test('the videos screen uses the shared page header and grid layout', () => {
@@ -211,14 +211,14 @@ test('the menu button is the first interactive control of the toolbar and is not
   const order = [...toolbar.querySelectorAll('.toolbar-navigation > button')].map((button) => button.id);
   assert.deepEqual(order.slice(0, 3), ['rail-expand-toggle', 'toolbar-back', 'toolbar-forward']);
   const destinations = [...document.querySelectorAll('.icon-rail .icon-nav-item')].map((item) => item.dataset.view);
-  assert.deepEqual(destinations, ['feed', 'notifications', 'messages', 'videos', 'music', 'articles', 'market', 'browser', 'ai', 'profile', 'settings']);
+  assert.deepEqual(destinations, ['feed', 'search', 'notifications', 'messages', 'videos', 'music', 'market', 'browser', 'ai', 'swap', 'me', 'settings']);
 });
 
 test('the menu cell follows the rail width so it sits above the rail icons', () => {
   const css = readFileSync(new URL('./desktop-shell.css', import.meta.url), 'utf8');
   const rule = css.match(/#hub-shell \.app-toolbar #rail-expand-toggle \{([^}]*)\}/)[1];
   assert.match(rule, /width:\s*var\(--rail-w\)/);
-  assert.match(rule, /padding:\s*0 0 0 18px/);
+  assert.match(rule, /padding:\s*0;\s*padding-inline-start:\s*18px/); // logical: the glyph stays 18px from the leading edge, left in ja and right in ar
   assert.match(css, /#hub-shell \{\s*--rail-w: 56px;/);
   assert.match(css, /#hub-shell\.rail-expanded \{ --rail-w: 208px; \}/);
 });

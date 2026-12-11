@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import test from 'node:test';
 import {
-  DISCLOSURE_TEXT, acknowledgeDisclosure, createMarketController, evaluateQuote, ensureDisclosure, marketAllowsContent,
-  needsDisclosure, normalizeListing, normalizeListings, parseMarketRef, pickerRows, prepareMarketPayment, selectListings, splitAmount,
+  DISCLOSURE_TEXT, MAINNET_ENABLED, MAINNET_NETWORK, MARKET_ERRORS, NETWORK_LABEL, REAL_USDC_WARNING, allowedNetworks, formatPrice,
+  acknowledgeDisclosure, createMarketController, evaluateQuote, ensureDisclosure, marketAllowsContent, marketErrorText,
+  nativeListing, needsDisclosure, normalizeListing, normalizeListings, parseMarketRef, pickerRows, prepareMarketPayment, selectListings, splitAmount,
 } from './ai-market.mjs';
 import { isMarketAiCommand, isPaidAiCommand, PAID_AI_COMMANDS } from './ai-paid-execution.mjs';
 import { guardWalletChain } from './wallet-network.mjs';
@@ -84,6 +86,38 @@ test('402 flow: over the listed max, mainnet, wrong payee and malformed quotes a
   assert.equal(evaluateQuote({ accepts: [] }, listings[0]).code, 'market_quote_unsupported');
   assert.equal(evaluateQuote(null, listings[0]).code, 'market_quote_unsupported');
   assert.equal(evaluateQuote(quote({ scheme: 'upto' }), listings[0]).code, 'market_quote_unsupported');
+});
+
+test('mainnet (43114) follows MAINNET_ENABLED exactly, and says real USDC when switched on', () => {
+  assert.equal(typeof MAINNET_ENABLED, 'boolean');
+  assert.equal(MAINNET_NETWORK, 'eip155:43114');
+  assert.deepEqual(allowedNetworks(), MAINNET_ENABLED ? ['eip155:43113', 'eip155:84532', 'eip155:43114'] : ['eip155:43113', 'eip155:84532']);
+  assert.deepEqual(allowedNetworks(false), ['eip155:43113', 'eip155:84532']);
+  assert.deepEqual(allowedNetworks(true), ['eip155:43113', 'eip155:84532', 'eip155:43114']);
+  assert.deepEqual(allowedNetworks('true'), ['eip155:43113', 'eip155:84532'], 'only the boolean true opens it');
+  assert.equal(NETWORK_LABEL['eip155:43114'], 'Avalanche（本番）');
+  // With the switch off, listings on 43114 are dropped and a 43114 quote is refused.
+  assert.equal(normalizeListing(raw(1, { network: 'eip155:43114' }), { mainnetEnabled: false }), null);
+  assert.equal(normalizeListings({ listings: [raw(1, { network: 'eip155:43114' })] }, { mainnetEnabled: false }).length, 0);
+  assert.equal(evaluateQuote(quote({ network: 'eip155:43114' }), listings[0], { mainnetEnabled: false }).code, 'market_network_not_testnet');
+  // Switched on (test only): the listing and the quote pass the same judge, and the confirmation carries the real-money warning.
+  const on = { mainnetEnabled: true };
+  const main = normalizeListing(raw(1, { network: 'eip155:43114' }), on);
+  assert.equal(main.network, 'eip155:43114');
+  assert.equal(normalizeListings({ listings: [raw(1, { network: 'eip155:43114' })] }, on).length, 1);
+  const verdict = evaluateQuote(quote({ network: 'eip155:43114' }), main, on);
+  assert.equal(verdict.ok, true);
+  assert.equal(verdict.confirmation.realMoney, true);
+  assert.ok(verdict.confirmation.warning.includes('本物の USDC'));
+  assert.equal(verdict.confirmation.warning, REAL_USDC_WARNING);
+  // A testnet confirmation never carries the warning.
+  assert.equal(evaluateQuote(quote(), listings[0]).confirmation.realMoney, false);
+  // Even switched on, other mainnets stay refused, and the over-max and payee checks still apply.
+  assert.equal(evaluateQuote(quote({ network: 'eip155:8453' }), main, on).code, 'market_network_not_testnet');
+  assert.equal(evaluateQuote(quote({ network: 'eip155:43114', amount: '10001' }), main, on).code, 'market_over_listed_max');
+  assert.equal(evaluateQuote(quote({ network: 'eip155:43114', payTo: SELLER }), main, on).code, 'market_payee_mismatch');
+  assert.ok(formatPrice(1_500_000, 'eip155:43114').includes('本物のUSDC'));
+  assert.ok(formatPrice(1_500_000, 'eip155:43113').includes('テスト用'));
 });
 
 test('402 flow: confirmation is required and shows the max charge, the payee and the 1% / 99% split', async () => {
@@ -176,6 +210,38 @@ test('a failing market call shows a plain reason and keeps the chat usable', asy
   assert.equal(chat.isBusy(), false);
 });
 
+test('新しく払う in the chat: only after a taken payment, with the same conversation, and gone once something else is sent', async () => {
+  const dom = new JSDOM('<body><div id=host></div><div id=tl></div></body>');
+  const { document } = dom.window;
+  const calls = [];
+  let answer = 'first';
+  const invoke = async (name, args) => { calls.push(args); if (/^(market|wallet)_/.test(answer)) throw new Error(answer); return { text: answer }; };
+  const chat = createConnectionChat({ document, invoke, listen: null, host: document.getElementById('host'), timeline: document.getElementById('tl'), market: { listing: (id) => listings.find((l) => l.id === id) ?? null } });
+  const ref = `market:${listings[0].id}/m1`;
+  const again = [...document.querySelectorAll('button')].find((b) => b.textContent === '新しく払う');
+  const settle = async () => { for (let i = 0; i < 5; i++) await new Promise((r) => setTimeout(r, 0)); };
+  await chat.send('one', ref, 'm1');
+  answer = 'market_payment_unresolved'; await chat.send('two', ref, 'm1');
+  assert.equal(again.hidden, true);
+  answer = 'market_payment_taken'; await chat.send('two', ref, 'm1');
+  assert.equal(again.hidden, false);
+  answer = 'wallet_user_rejected'; again.click(); await settle();
+  assert.equal(again.hidden, true);
+  answer = 'market_payment_taken'; await chat.send('two', ref, 'm1');
+  answer = 'late'; again.click(); await settle();
+  assert.equal(again.hidden, true);
+  assert.deepEqual(calls.map((c) => c.payAgain), [undefined, undefined, undefined, true, undefined, true]);
+  const { payAgain, ...sent } = calls.at(-1);
+  assert.deepEqual(sent, calls.at(-2));
+  assert.deepEqual(sent.messages.map((m) => m.content), ['one', 'first', 'two']);
+  assert.equal([...document.querySelectorAll('.byok-assistant')].at(-1).textContent, 'late');
+  assert.equal(document.querySelectorAll('.byok-user').length, 4);
+  answer = 'market_payment_taken'; await chat.send('three', ref, 'm1');
+  assert.equal(again.hidden, false);
+  chat.reset();
+  assert.equal(again.hidden, true);
+});
+
 // API market (2026-11-04): AI endpoints are one kind of listing.
 const apiRaw = (n, kind, over = {}) => raw(n, { type: 'api.endpoint', kind, modelIds: [], ...over });
 
@@ -205,4 +271,52 @@ test('the AI picker shows kind ai only; the market list filters by kind and show
   assert.equal(controller.kind(), 'maps');
   controller.setKind(null);
   assert.equal(controller.listings().length, 5);
+});
+
+test('listings carry prepaid and monthly plans only when well formed, and pass them to the native call', () => {
+  const CH = '0xD896C44ACDFDFF4D4DD1298B19C6A668C9E01C11';
+  const l = normalizeListing(raw(9, { prepaid: { pricePerCallAtomic: 1000, channelContract: CH }, monthly: { priceAtomic: 5000000, quota: 1000 } }));
+  assert.deepEqual({ ...l.prepaid }, { pricePerCallAtomic: 1000, channelContract: CH.toLowerCase() });
+  assert.deepEqual({ ...l.monthly }, { priceAtomic: 5000000, quota: 1000, periodDays: 30 });
+  assert.deepEqual(nativeListing(l).prepaid, l.prepaid);
+  const bad = normalizeListing(raw(9, { prepaid: { pricePerCallAtomic: 0, channelContract: CH }, monthly: { priceAtomic: 5, quota: -1 } }));
+  assert.equal(bad.prepaid, null); assert.equal(bad.monthly, null);
+  assert.equal(normalizeListing(raw(9)).prepaid, null);
+});
+
+test('every market code of the native side has a text, and no code hides another', () => {
+  const codes = new Set();
+  for (const name of ['market', 'market_channel', 'market_plan', 'market_mine', 'market_direct']) {
+    const source = readFileSync(new URL(`../src-tauri/src/byok/${name}.rs`, import.meta.url), 'utf8').split('mod tests {')[0];
+    for (const [, code] of source.matchAll(/"(market_[a-z_]+|rpc_[a-z_]+|wallet_chain_mismatch)"/g)) codes.add(code);
+  }
+  assert.ok(codes.size > 40, String(codes.size));
+  for (const code of ['wallet_chain_mismatch', 'rpc_unreachable', 'rpc_unavailable', 'rpc_bad_response', 'rpc_error']) assert.ok(codes.has(code), code);
+  const keys = Object.keys(MARKET_ERRORS);
+  assert.deepEqual(keys.filter((key) => keys.some((other) => other !== key && other.includes(key))), []);
+  for (const code of codes) assert.equal(marketErrorText(code), MARKET_ERRORS[code], code);
+  assert.deepEqual([...codes].filter((code) => !MARKET_ERRORS[code]), []);
+});
+
+test('the wallet switch text follows the listing network, and a too-short pass has its own text', () => {
+  assert.match(marketErrorText('wallet_chain_switch_required:43113'), /Fuji/);
+  const main = marketErrorText('wallet_chain_switch_required:43114');
+  assert.match(main, /Avalanche（本番）/);
+  assert.doesNotMatch(main, /Fuji|テスト/);
+  assert.doesNotMatch(marketErrorText('wallet_chain_switch_required:137'), /Fuji/);
+  assert.match(marketErrorText('market_subscription_too_short'), /1日/);
+});
+
+test('hub-direct says what is missing in plain Japanese, and gas is named', () => {
+  assert.match(marketErrorText('market_gas_insufficient'), /AVAX/);
+  assert.match(marketErrorText('market_payment_reverted'), /お金は動いていません/);
+  assert.match(marketErrorText('market_payment_expired_unserved'), /24時間/);
+  assert.match(marketErrorText('market_direct_required'), /hub-direct/);
+  for (const code of ['market_gas_insufficient', 'market_payment_reverted', 'market_payment_expired_unserved', 'market_payment_in_progress', 'market_direct_required', 'market_direct_unavailable', 'market_direct_signature_invalid', 'market_direct_signature_refused']) {
+    assert.notEqual(marketErrorText(code), '市場の窓口から答えを得られませんでした。', code);
+  }
+});
+
+test('the mainnet switch is one plain boolean line (written only by apply-mainnet-addresses.mjs)', () => {
+  assert.match(readFileSync(new URL('./ai-market.mjs', import.meta.url), 'utf8'), /^export const MAINNET_ENABLED = (true|false);$/m);
 });

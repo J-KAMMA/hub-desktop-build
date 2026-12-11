@@ -15,6 +15,7 @@ use serde_json::{json, Value};
 use crate::artifact_store::sha256_hex;
 use crate::media_manifest::canonical_json;
 use crate::media_declaration::{verify_declaration, verify_declaration_tombstone, LocalStore};
+use crate::tor_net::{Dest, Method, Route, Sender, WireRequest};
 
 const MAX_BYTES: usize = 2 * 1024 * 1024;
 const MAX_KEYS: usize = 4000;
@@ -139,29 +140,76 @@ fn cache() -> &'static Mutex<KeyCache> {
 // Hub との通信
 // ---------------------------------------------------------------------------
 
-fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder().timeout(Duration::from_secs(15)).build().map_err(|_| "接続を組み立てられません".to_owned())
+/// Hub の窓口への 1 回の要求。匿名モードでは Tor の送り口だけを通る（`send` が今の設定の経路を選ぶ）。
+pub(crate) struct HubRequest {
+    method: Method,
+    url: String,
+    bearer: Option<String>,
+    body: Option<Value>,
 }
 
-async fn send(request: reqwest::RequestBuilder) -> Result<Value, String> {
-    let response = request.send().await.map_err(|_| "ハブへ届きません".to_owned())?;
-    let status = response.status();
-    if status == reqwest::StatusCode::UNAUTHORIZED {
+pub(crate) struct HubClient;
+
+impl HubClient {
+    pub(crate) fn get(&self, url: impl Into<String>) -> HubRequest {
+        HubRequest { method: Method::Get, url: url.into(), bearer: None, body: None }
+    }
+    pub(crate) fn post(&self, url: impl Into<String>) -> HubRequest {
+        HubRequest { method: Method::Post, url: url.into(), bearer: None, body: None }
+    }
+}
+
+impl HubRequest {
+    pub(crate) fn bearer_auth(mut self, token: String) -> Self {
+        self.bearer = Some(token);
+        self
+    }
+    pub(crate) fn json(mut self, body: &Value) -> Self {
+        self.body = Some(body.clone());
+        self
+    }
+}
+
+pub(crate) fn client() -> Result<HubClient, String> {
+    Ok(HubClient)
+}
+
+pub(crate) async fn send(request: HubRequest) -> Result<Value, String> {
+    send_via(crate::tor_net::sender(), crate::tor_net::current_route(), request).await
+}
+
+/// 経路を指定して送る（試験は偽の送り口を渡す）。Tor の失敗は普通の経路へ落とさず、そのまま失敗にする。
+pub(crate) async fn send_via(sender: &dyn Sender, route: Route, request: HubRequest) -> Result<Value, String> {
+    let mut headers = Vec::new();
+    if let Some(token) = &request.bearer {
+        headers.push(("authorization".to_owned(), format!("Bearer {token}")));
+    }
+    let body = match &request.body {
+        Some(value) => {
+            headers.push(("content-type".to_owned(), "application/json".to_owned()));
+            serde_json::to_vec(value).map_err(|_| "読めない形で返ってきました".to_owned())?
+        }
+        None => Vec::new(),
+    };
+    let wire = WireRequest { method: request.method, url: request.url, headers, body, timeout: Duration::from_secs(15), max_reply: MAX_BYTES, dest: Dest::Hub };
+    let reply = sender.send(route, wire).await.map_err(|code| match code {
+        "reply_too_large" => "応答が大きすぎます".to_owned(),
+        _ if route == Route::Tor => "anon_unavailable".to_owned(),
+        _ => "ハブへ届きません".to_owned(),
+    })?;
+    if reply.status == 401 {
         return Err("desktop_not_connected".into());
     }
-    let bytes = response.bytes().await.map_err(|_| "受け取れませんでした".to_owned())?;
-    if bytes.len() > MAX_BYTES {
-        return Err("応答が大きすぎます".into());
+    if !(200..300).contains(&reply.status) {
+        let code = serde_json::from_slice::<Value>(&reply.body).ok().and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_owned));
+        return Err(format!("media_declaration_hub:{}", code.unwrap_or_else(|| reply.status.to_string())));
     }
-    if !status.is_success() {
-        let code = serde_json::from_slice::<Value>(&bytes).ok().and_then(|v| v.get("error").and_then(Value::as_str).map(str::to_owned));
-        return Err(format!("media_declaration_hub:{}", code.unwrap_or_else(|| status.as_u16().to_string())));
-    }
-    serde_json::from_slice(&bytes).map_err(|_| "読めない形で返ってきました".to_owned())
+    serde_json::from_slice(&reply.body).map_err(|_| "読めない形で返ってきました".to_owned())
 }
 
-async fn assertion(base: &str) -> Result<String, String> {
-    crate::desktop_account::assertion_if_registered(base).await?.ok_or_else(|| "desktop_not_connected".to_owned())
+pub(crate) async fn assertion(base: &str) -> Result<String, String> {
+    // 匿名モードでは assertion の発行（Account への要求）も Tor を通す。
+    crate::desktop_account::assertion_if_registered_via(base, crate::tor_net::current_route()).await?.ok_or_else(|| "desktop_not_connected".to_owned())
 }
 
 /// まだ出していない文書を Hub へ出す。返すのは (出せた件数, 残った件数)。1 件でも出せなければ残りの印は付けない。

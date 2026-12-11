@@ -9,9 +9,9 @@ const railViews = new Set([...rail.matchAll(/data-view="([a-z]+)"/g)].map(m => m
 const primary = html.slice(html.indexOf('<nav id="primary-nav"'), html.indexOf('</nav>', html.indexOf('<nav id="primary-nav"')));
 const primaryViews = new Set([...primary.matchAll(/data-view="([a-z]+)"/g)].map(m => m[1]));
 
-test('the icon column keeps the agreed order: communities live in the sidebar, market/browser/AI sit low above 投稿', () => {
-  const order = [...rail.matchAll(/(?:data-view="([a-z]+)"|id="(desktop-apps)")/g)].map(m => m[1] || m[2]);
-  assert.deepEqual(order, ['feed', 'notifications', 'messages', 'videos', 'music', 'articles', 'desktop-apps', 'market', 'browser', 'ai', 'profile', 'settings']);
+test('the icon column keeps the agreed order: seven destinations, two pins, then swap, browser and AI (12/05 owner)', () => {
+  const order = [...rail.matchAll(/data-view="([a-z]+)"/g)].map(m => m[1]);
+  assert.deepEqual(order, ['feed', 'search', 'notifications', 'messages', 'videos', 'music', 'market', 'browser', 'ai', 'swap', 'me', 'settings']);
 });
 
 test('every opener that clicks an icon-column button also falls back to the hidden primary nav', () => {
@@ -35,7 +35,7 @@ test('browser, AI, games and research stay reachable without a column button', (
     assert.ok(primaryViews.has(view), `${view} must stay in #primary-nav as the opener of last resort`);
   }
   // 選択中の印は、列にボタンが無い画面でも計算できる（browser/ai を含む）。
-  assert.ok(app.includes('? contextView : ({ discovery: "home"'));
+  assert.ok(app.includes('railViewFor(contextView)'));
 });
 
 test('the quick switcher and right rail open browser and AI by view name, not by a column button', () => {

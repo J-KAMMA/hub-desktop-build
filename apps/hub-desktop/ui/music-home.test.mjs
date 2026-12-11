@@ -47,6 +47,24 @@ test('history keeps the newest first, de-duplicates and caps', () => {
   assert.deepEqual(history.list().map(entry => entry.work.id), ['d', 'a', 'c']);
 });
 
+test('history survives a restart through device storage and drops malformed saved entries', () => {
+  const data = new Map();
+  const storage = { getItem: key => data.get(key) ?? null, setItem: (key, value) => data.set(key, value) };
+  const first = createMusicHistory(3, { storage });
+  first.add({ kind: 'work', work: { id: 'a' } });
+  first.add({ kind: 'track', track: { id: 't1' } });
+  const second = createMusicHistory(3, { storage });
+  assert.deepEqual(second.list().map(entry => entry.kind === 'track' ? entry.track.id : entry.work.id), ['t1', 'a']);
+  data.set('hub.desktop.musicHistory', JSON.stringify([{ kind: 'work', work: { id: 'ok' } }, { kind: 'work' }, 'x', null]));
+  assert.deepEqual(createMusicHistory(3, { storage }).list().map(entry => entry.work.id), ['ok']);
+  data.set('hub.desktop.musicHistory', '{not json');
+  assert.deepEqual(createMusicHistory(3, { storage }).list(), []);
+  const throwing = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } };
+  const fallback = createMusicHistory(3, { storage: throwing });
+  fallback.add({ kind: 'work', work: { id: 'z' } });
+  assert.deepEqual(fallback.list().map(entry => entry.work.id), ['z']);
+});
+
 test('empty shelves are not drawn; with nothing at all there is one short empty state and no greeting', async t => {
   const f = homeFixture(t, { recommended: async () => [] });
   await f.home.refresh();
@@ -57,14 +75,14 @@ test('empty shelves are not drawn; with nothing at all there is one short empty 
   assert.equal(f.document.querySelector('.mh-hero'), null, 'no hero block');
 });
 
-test('shelves with items keep the fixed order; every shelf is a list pager (YouTube Music too); each head has すべて再生 and 前へ/次へ', async t => {
+test('shelves with items keep the fixed order; every shelf is a list pager; each head has すべて再生 and 前へ/次へ', async t => {
   const f = homeFixture(t, { tracks: () => [track(1)], recommended: async () => [hubWork(2), ...works] });
   f.history.add({ kind: 'track', track: track(1) });
   await f.home.refresh();
-  assert.deepEqual(shelfTitles(f.document), ['最近再生', 'おすすめ', '新着', 'YouTube Music']);
+  assert.deepEqual(shelfTitles(f.document), ['最近再生', 'おすすめ', '新着']);
   assert.deepEqual(SHELVES.map(shelf => shelf.name), shelfTitles(f.document));
   assert.ok(f.document.querySelector('.mh-shelf[data-shelf="new"] .mh-pager .mh-song'));
-  assert.ok(f.document.querySelector('.mh-shelf[data-shelf="youtube"] .mh-pager .mh-song'));
+  assert.equal(f.document.querySelector('.mh-shelf[data-shelf="youtube"]'), null, 'no YouTube Music shelf');
   assert.equal(f.document.querySelector('.mh-card'), null);
   for (const section of f.document.querySelectorAll('.mh-shelf')) {
     assert.equal(section.querySelector('.mh-play-all').textContent, 'すべて再生');
@@ -90,13 +108,13 @@ test('each shelf is loaded once: repeated refresh and repaint never call the loa
 
 test('concurrent refreshes share one load, and a failed load can be retried', async t => {
   let fail = true;
-  const f = homeFixture(t, { recommended: async () => { if (fail) throw new Error('down'); return works; } });
+  const f = homeFixture(t, { recommended: async () => { if (fail) throw new Error('down'); return [hubWork(1), hubWork(2)]; } });
   await Promise.all([f.home.refresh(), f.home.refresh(), f.home.refresh()]);
-  assert.match(f.document.querySelector('.mh-shelf[data-shelf="youtube"]').textContent, /読み込めません/);
+  assert.match(f.document.querySelector('.mh-shelf[data-shelf="failed"]').textContent, /読み込めません/);
   fail = false;
   [...f.document.querySelectorAll('button')].find(button => button.textContent === '再試行').click();
   await flush(); await flush();
-  assert.equal(f.document.querySelectorAll('.mh-shelf[data-shelf="youtube"] .mh-song').length, 2);
+  assert.equal(f.document.querySelectorAll('.mh-shelf[data-shelf="recommended"] .mh-song').length, 2);
 });
 
 test('the order is stable: a later search that replaces the track list does not reshuffle the shelf', async t => {
@@ -115,14 +133,15 @@ test('a Hub work already on 新着 is not repeated on おすすめ, and external
   await f.home.refresh();
   assert.deepEqual(shelfKeys(f.document, 'new'), [`track:${UUID(1)}`]);
   assert.deepEqual(shelfKeys(f.document, 'recommended'), [`work:music:${UUID(2)}`]);
-  assert.deepEqual(shelfKeys(f.document, 'youtube'), ['work:sample-mw-1', 'work:sample-mw-2']);
+  assert.equal(f.document.querySelector('[data-key="work:sample-mw-1"]'), null, 'external works have no shelf of their own');
   assert.equal(f.document.querySelectorAll('.mh-shelf[data-shelf="recommended"] [data-key="work:sample-mw-1"]').length, 0);
 });
 
-test('YouTube Music rows show artwork, title and artist; clicking a row plays through the work path', async t => {
+test('external work rows (from the play history) show artwork, title and artist; clicking a row plays through the work path', async t => {
   const f = homeFixture(t);
+  f.history.add({ kind: 'work', work: works[1] }); f.history.add({ kind: 'work', work: works[0] });
   await f.home.refresh();
-  const rows = [...f.document.querySelectorAll('.mh-shelf[data-shelf="youtube"] .mh-song')];
+  const rows = [...f.document.querySelectorAll('.mh-shelf[data-shelf="recent"] .mh-song')];
   assert.equal(rows.length, 2);
   assert.ok(rows[0].querySelector('.mw-art-tile'));
   assert.equal(rows[0].querySelector('.mh-song-title').textContent, 'Alpha');
@@ -153,7 +172,7 @@ test('there is no paging: a shelf is capped at one screenful and no "more" contr
 
 test('buildShelves is pure and treats a Hub track and its work as one song', () => {
   const shelves = buildShelves({ tracks: [track(1)], recommended: [hubWork(1), hubWork(2)], favorites: [hubWork(2)] });
-  assert.deepEqual(shelves.map(shelf => shelf.id), ['recent', 'recommended', 'new', 'youtube']);
+  assert.deepEqual(shelves.map(shelf => shelf.id), ['recent', 'recommended', 'new']);
   assert.equal(shelves.find(shelf => shelf.id === 'recommended').entries.length, 1);
 });
 
@@ -172,8 +191,9 @@ test('the store hands out the frozen track order until the user reloads', async 
 test('search goes to the action and a YouTube thumbnail in a square is the mqdefault', async t => {
   const hq = { id: 'sample-mw-9', title: 'HQ', artist: 'x', artworkUrl: 'https://i.ytimg.com/vi/dQw4w9WgXcQ/hqdefault.jpg', services: [yt('dQw4w9WgXcQ')] };
   const f = homeFixture(t, { recommended: async () => [hq] });
+  f.history.add({ kind: 'work', work: hq });
   await f.home.refresh();
-  assert.equal(f.document.querySelector('.mh-shelf[data-shelf="youtube"] img').dataset.src, 'https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg');
+  assert.equal(f.document.querySelector('.mh-shelf[data-shelf="recent"] img').dataset.src, 'https://i.ytimg.com/vi/dQw4w9WgXcQ/mqdefault.jpg');
   const input = f.document.querySelector('.mh-search input');
   input.value = ' queen ';
   f.document.querySelector('.mh-search').dispatchEvent(new f.document.defaultView.Event('submit', { cancelable: true }));
@@ -190,7 +210,8 @@ test('the shell has exactly one now-playing bar and one audio element; the new m
 });
 
 test('every Hub and external tile has a ⋯ menu button for its work; Hub tracks are menu works with the music: id; peers have none', async t => {
-  const f = homeFixture(t);
+  const f = homeFixture(t, { tracks: () => [track(1)] });
+  f.history.add({ kind: 'work', work: works[0] });
   await f.home.refresh();
   const tiles = [...f.document.querySelectorAll('.mh-card, .mh-song')];
   assert.ok(tiles.length > 0);

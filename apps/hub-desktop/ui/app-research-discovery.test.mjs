@@ -26,7 +26,7 @@ test('app bindings discard backlinks after account identity change and retain fi
 });
 test('app feed binding and actual path parser open the displayed revision and suppress stale clicks',()=>{
   const dom=new JSDOM('<main><article>Existing post</article></main>'),target=dom.window.document.querySelector('main'),opened=[];
-  const api=bindings(dom,()=>{},opened),href='/v2/research/rp_1?document=d_1&version=2';
+  const api=bindings(dom,()=>{},opened),href='/research/rp_1?document=d_1&version=2';
   const root=api.updates(target,[{id:'d_1',title:'Document',projectId:'rp_1',projectTitle:'Project',version:2,kind:'research',updatedAt:'2026-10-04',href}]);
   root.querySelector('button').click();assert.deepEqual(opened,[[href,'Document']]);
   const parser=app.match(/function detailForHubPath\(path\) \{[\s\S]+?(?=\/\/ Hubpedia)/)?.[0];assert.ok(parser);

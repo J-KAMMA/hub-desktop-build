@@ -46,11 +46,11 @@ function fixture(t,extra={}){
 }
 const titles=host=>[...host.querySelectorAll('.rail-item-head strong, h3')].map(n=>n.textContent);
 
-test('the list shows Hub Music then YouTube Music inside the rail, with a search box and library chips',t=>{
+test('the list shows Hub Music only (no YouTube Music section) inside the rail, with a search box and library chips',t=>{
  const f=fixture(t);f.rail.showList();
  assert.ok(f.host.querySelector('form[role="search"]'));
  assert.deepEqual([...f.host.querySelectorAll('.rail-music-chip')].map(n=>n.textContent),['お気に入り','プレイリスト']);
- assert.deepEqual(titles(f.host).filter(x=>x==='Hub Music'||x==='YouTube Music'||x==='Outside'),['Hub Music','YouTube Music','Outside']);
+ assert.deepEqual(titles(f.host).filter(x=>x==='Hub Music'||x==='YouTube Music'||x==='Outside'),['Hub Music']);
  assert.deepEqual(f.central,[]);
 });
 test('search runs in the rail: results are listed in the rail and the search is a rail history entry',async t=>{
@@ -59,7 +59,7 @@ test('search runs in the rail: results are listed in the rail and the search is 
  f.host.querySelector('form').dispatchEvent(new f.dom.window.Event('submit',{cancelable:true}));
  await f.flush();
  assert.deepEqual(f.calls.find(c=>c[0]==='search'),['search','abc']);
- assert.ok(titles(f.host).includes('Found'));assert.ok(titles(f.host).includes('Outside'));
+ assert.ok(titles(f.host).includes('Found'));assert.ok(!titles(f.host).includes('Outside'));
  assert.ok(f.nav.can('music',-1),'rail back is enabled');
  await f.nav.back('music');assert.equal(f.host.querySelector('.rail-music-results'),null);assert.ok(f.host.querySelector('.rail-music-quick'));
  assert.deepEqual(f.central,[]);
@@ -71,21 +71,6 @@ test('tapping a Hub track plays it through the shared engine in place; the row h
  assert.equal(f.host.querySelector('.rail-music-work'),null,'no page opens');
  const more=f.host.querySelector('.rail-music-item .music-more');assert.ok(more);
  assert.equal(more.hubMusicWork.id,'music:'+f.tracks[0].id);
- assert.deepEqual(f.central,[]);
-});
-test('tapping a YouTube row plays it in the rail frame and stays on the list; the card follows and can close it',t=>{
- const f=fixture(t);f.rail.showList();
- const row=[...f.host.querySelectorAll('.rail-music-item')].find(item=>item.textContent.includes('Outside'));
- row.querySelector('.rail-item').click();
- assert.deepEqual(f.calls.find(c=>c[0]==='yt'),['yt','yt-1','rail-music-yt']);
- assert.equal(f.yt.hidden,false);
- assert.equal(f.host.querySelector('.rail-music-work'),null,'stays on the list');
- assert.ok(f.host.querySelector('.rail-player.is-video'));
- assert.equal(f.host.querySelector('.rp-title').textContent,'Outside');
- assert.ok([...f.host.querySelectorAll('.rail-music-item')].find(item=>item.textContent.includes('Outside')).classList.contains('is-current'));
- assert.ok(row.querySelector('.music-more'),'the row keeps its ⋯ menu');
- f.host.querySelector('.rp-play').click();
- assert.equal(f.host.querySelector('.rail-player.is-video'),null);
  assert.deepEqual(f.central,[]);
 });
 test('the now-playing card is idle with the first track, then follows the shared engine live',t=>{
@@ -156,7 +141,7 @@ test('すべて見る opens the full list as a rail drill-down',async t=>{
  const f=fixture(t);f.rail.showList();
  const more=f.host.querySelector('.rail-music-more');assert.ok(more);more.click();
  assert.equal(f.host.querySelectorAll('.rail-music-item').length,12);
- assert.ok(f.nav.can('music',-1));await f.nav.back('music');assert.equal(f.host.querySelectorAll('.rail-music-item').length,11);
+ assert.ok(f.nav.can('music',-1));await f.nav.back('music');assert.equal(f.host.querySelectorAll('.rail-music-item').length,10);
  assert.deepEqual(f.central,[]);
 });
 test('お気に入り and プレイリスト open as rail pages and route their actions into the rail',t=>{
@@ -248,4 +233,30 @@ test('the details button is 32px, ghost, and only shows on hover or focus',()=>{
  const css=readFileSync(new URL('rail-music.css',root),'utf8');
  assert.match(css,/\.rail-music-item \.rail-music-detail \{[^}]*width: 32px; height: 32px;[^}]*border: 0;[^}]*background: transparent;[^}]*opacity: 0;/);
  assert.match(css,/\.rail-music-item:hover \.rail-music-detail, \.rail-music-item:focus-within \.rail-music-detail[^{]*\{ opacity: 1; \}/);
+});
+test('the card has shuffle, repeat, volume and mute that follow the shared engine, and next-up rows can be removed',t=>{
+ const mode={shuffle:false,repeat:'off'};let volume=0.5;const listeners=new Set();const calls=[];
+ const notify=()=>{for(const f of listeners)f();};
+ const queue=[{id:'aaaaaaaa-aaaa-4aaa-8aaa-000000000000',title:'Hub 0'},{id:'aaaaaaaa-aaaa-4aaa-8aaa-000000000001',title:'Hub 1'},{id:'aaaaaaaa-aaaa-4aaa-8aaa-000000000002',title:'Hub 2'}];
+ const player={state:()=>({track:queue[0],queue,paused:false,currentTime:1,duration:10,hasPrev:false,hasNext:true}),subscribe:()=>()=>{},toggle(){},prev(){},next(){},seek(){},
+  mode:()=>({...mode}),toggleShuffle:()=>{mode.shuffle=!mode.shuffle;notify();},cycleRepeat:()=>{mode.repeat={off:'all',all:'one',one:'off'}[mode.repeat];notify();},
+  volume:()=>volume,setVolume:v=>{volume=v;notify();},remove:id=>{calls.push(['remove',id]);queue.splice(queue.findIndex(x=>x.id===id),1);},
+  subscribeMode:f=>{listeners.add(f);return()=>listeners.delete(f);}};
+ const f=fixture(t,{player});f.rail.showList();
+ const card=f.host.querySelector('.rail-player');
+ const shuffle=card.querySelector('.rp-mode[aria-label="シャッフル"]');assert.ok(shuffle);
+ shuffle.click();assert.equal(shuffle.getAttribute('aria-pressed'),'true');assert.equal(shuffle.getAttribute('aria-label'),'シャッフルをオフ');
+ const repeat=[...card.querySelectorAll('.rp-mode')].find(n=>n.dataset.repeat);
+ assert.deepEqual([repeat.click(),repeat.getAttribute('aria-label')][1],'すべてリピート');
+ repeat.click();assert.equal(repeat.getAttribute('aria-label'),'1曲リピート');assert.equal(repeat.dataset.icon,'one');
+ repeat.click();assert.equal(repeat.getAttribute('aria-pressed'),'false');
+ const bar=card.querySelector('.rp-volume');assert.equal(bar.value,'50');
+ bar.value='20';bar.dispatchEvent(new f.dom.window.Event('input'));assert.equal(volume,0.2);
+ const mute=card.querySelector('.rp-mute');mute.click();assert.equal(volume,0);assert.equal(mute.getAttribute('aria-label'),'ミュートを解除');
+ mute.click();assert.equal(volume,0.2,'unmute returns to the earlier volume');
+ const rows=f.host.querySelectorAll('.rail-music-next .rail-music-item');assert.equal(rows.length,2);
+ rows[0].querySelector('.rail-music-dequeue').click();
+ assert.deepEqual(calls.at(-1),['remove',queue.length===2?'aaaaaaaa-aaaa-4aaa-8aaa-000000000001':'']);
+ assert.equal(f.host.querySelectorAll('.rail-music-next .rail-music-item').length,1);
+ f.rail.show({type:'library'});assert.equal(listeners.size,0,'leaving the list stops listening to the mode');
 });

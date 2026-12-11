@@ -6,11 +6,15 @@ const {JSDOM} = createRequire(new URL('../../../package.json', import.meta.url))
 
 const labels = (items) => items.filter((i) => i !== '-').map((i) => i.label);
 
-test('links: Hub URLs only offer the default browser and copy', () => {
+test('links: Hub URLs open in a Hub tab, never the default browser', () => {
   const dom = new JSDOM('<a id="a" href="https://hub.jkamma.com/x">x</a><a id="b" href="https://example.com/">y</a><a id="c" href="#top">z</a><a id="d" href="javascript:alert(1)">w</a>');
   const {document} = dom.window;
   const isHubUrl = (url) => url.host === 'hub.jkamma.com';
-  assert.deepEqual(labels(defaultItems(document.querySelector('#a'), {isHubUrl})), ['既定のブラウザで開く', 'リンクのアドレスをコピー']);
+  const calls = [];
+  const hubItems = defaultItems(document.querySelector('#a'), {isHubUrl, openHub: (u) => calls.push(['hub', u]), openExternal: (u) => calls.push(['ext', u]), openTab: (u) => calls.push(['tab', u])});
+  assert.deepEqual(labels(hubItems), ['新しいタブで開く', 'リンクのアドレスをコピー']);
+  hubItems[0].run();
+  assert.deepEqual(calls, [['hub', 'https://hub.jkamma.com/x']]);
   assert.deepEqual(labels(defaultItems(document.querySelector('#b'), {isHubUrl})), ['新しいタブで開く', '既定のブラウザで開く', 'リンクのアドレスをコピー']);
   assert.equal(defaultItems(document.querySelector('#d'), {isHubUrl}).length, 0);
   assert.equal(httpUrl('javascript:alert(1)'), null);

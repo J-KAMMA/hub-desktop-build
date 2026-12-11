@@ -1,3 +1,4 @@
+use crate::anon_http::AnonRoute as _;
 use serde::{Deserialize, Serialize};
 // Add next to the existing private scoped-client modules. No legacy feed edits.
 #[path = "social_stream_client.rs"]
@@ -7,6 +8,7 @@ pub async fn fetch_social_stream(base: &str, filter: &str, scope: &str, limit: u
 }
 
 #[path="owned_settings.rs"] mod owned_settings;
+#[path="federation_groups.rs"] mod federation_groups;
 #[path="scoped_social_client.rs"] mod scoped_social_client;
 #[path="scoped_dm_client.rs"] mod scoped_dm_client;
 #[path="scoped_feed_client.rs"] mod scoped_feed_client;
@@ -30,7 +32,6 @@ const MAX_BYTES: usize = 2 * 1024 * 1024;
 pub fn resource_path(resource: &str) -> Option<&'static str> {
     match resource {
         "search" => Some("/api/search"),
-        "web_search" => Some("/api/search/web"),
         "communities" => Some("/api/communities"),
         "threads" => Some("/api/bbs/threads"),
         "articles" => Some("/api/articles"),
@@ -42,6 +43,11 @@ pub fn resource_path(resource: &str) -> Option<&'static str> {
         "research" => Some("/api/client/research"),
         "github_repository" => Some("/api/client/github/repository"),
         "music" => Some("/api/music"),
+        // 音楽を探す（2026-11-30）：棚・札の数・人気順の一覧（q は棚の名前）と、入力候補（q は打った字）。どちらも公開の読み取り。
+        "music_discovery" => Some("/api/music/discovery"),
+        "music_suggest" => Some("/api/music/suggest"),
+        // Global search suggest-as-you-type (2026-11-30). Public read of titles across people, threads, articles, communities and Hubpedia.
+        "search_suggest" => Some("/api/search/suggest"),
         "games" => Some("/api/games"),
         "games_store" => Some("/api/games/store"),
         "books" => Some("/api/books"),
@@ -81,12 +87,16 @@ pub fn client_path(name: &str) -> Option<&'static str> {
         "notifications" => Some("/api/client/notifications"),
         "conversations" => Some("/api/client/conversations"),
         "bookmarks" => Some("/api/client/bookmarks"),
+        // マーケットの保存（♡）の一覧。サインイン中だけ読む（端末内の一覧は窓の localStorage）。
+        "market_saved" => Some("/api/client/market/saved"),
         "contacts" => Some("/api/client/contacts"),
         "wallet" => Some("/api/client/wallet"),
         "lists" => Some("/api/lists"),
         "services" => Some("/api/platform/developer/services"),
         "boards" => Some("/api/client/boards"),
         "settings" => Some("/api/client/settings"),
+        // 成人表示の設定（オプトインと年齢確認）。本人だけ。
+        "adult" => Some("/api/client/adult"),
         // 保存容量の合計・上限・プラン（Accountが正本。読めないときは503で、0を作らない）。
         "storage" => Some("/api/client/storage"),
         "safety" => Some("/api/client/safety"),
@@ -95,6 +105,8 @@ pub fn client_path(name: &str) -> Option<&'static str> {
         "federated_feed" => Some("/api/federation/recommendations"),
         // 自分が送った他のハブの人へのフォローと、その状態（pending / accepted / rejected）。
         "remote_follows" => Some("/api/client/federation/follows"),
+        // 参加している他のハブのコミュニティと、その状態（pending / accepted / rejected / removed / banned）。
+        "remote_communities" => Some("/api/client/federation/groups"),
         // 右列・左列のスレッド／グループの順位（サーバー計算。docs/hub-groups/DESIGN.md「2. 順位」）。続きは cursor で取る。
         "thread_rankings_recommended" => Some("/api/client/thread-rankings?mode=recommended&limit=20"),
         "thread_rankings_mine" => Some("/api/client/thread-rankings?mode=mine&limit=20"),
@@ -117,6 +129,12 @@ fn detail_path(name: &str) -> Option<(&'static str, bool)> {
         "thread_post_history" => Some(("/api/client/thread-posts/{a}/history", true)),
         "article_publication" => Some(("/api/client/articles/publication/{a}", true)),
         "community_notifications" => Some(("/api/client/communities/{a}/notifications", true)),
+        // 参加した他のハブのコミュニティの中身（持ち主のハブが Announce した発言だけ）。
+        "remote_community" => Some(("/api/client/federation/groups/{a}", true)),
+        // 自分のコミュニティの「他のハブからの参加」の状態（オーナー・モデレーターだけが読める）。
+        "community_remote_participation" => Some(("/api/client/communities/{a}/remote", true)),
+        // 自動で保留された外部メンバーの書き込み（モデレーター以上だけが読める）。
+        "community_remote_held" => Some(("/api/client/communities/{a}/remote/held", true)),
         "community_invite" => Some(("/api/client/community-invites/{a}", true)),
         "music_library_page" => Some(("/api/client/music/library?offset={a}", true)),
         "research_pdfs" => Some(("/api/client/research/{a}/pdfs", true)),
@@ -126,6 +144,16 @@ fn detail_path(name: &str) -> Option<(&'static str, bool)> {
         "posts_place" => Some(("/api/client/posts?place={a}&kind={b}&cursor={c}&limit={d}", true)),
         "post_replies" => Some(("/api/client/posts/{a}/replies?cursor={b}&limit={c}", true)),
         "post_revisions" => Some(("/api/client/posts/{a}/revisions", true)),
+        // 商品レビューの読み（2026-12-03）。書く側はWebだけ（Commerceの証明をブラウザが取る）。sort は newest / helpful の語だけ。
+        "market_reviews" => Some(("/api/client/market/reviews?productId={a}&sort={b}", true)),
+        // 作品ギャラリー（docs/hub-illustration/DESIGN.md 5）。scope・タグ・フラグはここで検査して組む。R-18 は端末の資格でだけ開く。
+        "illust_list" => Some(("/api/client/illust?scope={a}&r18={b}&hideAi={c}&cursor={d}&limit={e}", true)),
+        "illust_tag" => Some(("/api/client/illust?scope=tag&tag={a}&r18={b}&hideAi={c}&cursor={d}&limit={e}", true)),
+        "illust_author" => Some(("/api/client/illust?scope=author&handle={a}&r18={b}&hideAi={c}&cursor={d}&limit={e}", true)),
+        // 自分（/me）の一覧（docs/hub-information-architecture/DESIGN.md 3）。本人の持ち物だけ。種類・状態は列挙、cursor は不透明な語。
+        "me_library" => Some(("/api/client/me/library?kind={a}&state={b}&cursor={c}", true)),
+        // 保存した検索（アカウント）。本人の条件だけ。識別子なしの固定の道。
+        "me_saved_searches" => Some(("/api/client/me/saved-searches", true)),
         "community" => Some(("/api/client/communities/{a}", true)),
         "community_access_management_page" => Some(("/api/client/communities/{a}/access-management?kind={b}&offset={c}", true)),
         "community_membership_requests" => Some(("/api/client/communities/{a}/membership-requests", true)),
@@ -228,6 +256,8 @@ fn detail_path(name: &str) -> Option<(&'static str, bool)> {
         "video_channel_page" => Some(("/api/client/videos/channels/{a}?cursor={b}", true)),
         "video_posts" => Some(("/api/client/videos/{a}/posts", true)),
         "video_posts_page" => Some(("/api/client/videos/{a}/posts?cursor={b}", true)),
+        "video_timed_comments" => Some(("/api/client/videos/{a}/timed-comments?from={b}&to={c}", true)),
+        "video_timed_comments_page" => Some(("/api/client/videos/{a}/timed-comments?from={b}&to={c}&cursor={d}", true)),
         "music_posts" => Some(("/api/client/music/works/{a}/posts", true)),
         "music_posts_page" => Some(("/api/client/music/works/{a}/posts?cursor={b}", true)),
         "saved_articles_page" => Some(("/api/client/articles/saved?after={a}", true)),
@@ -244,6 +274,8 @@ fn detail_path(name: &str) -> Option<(&'static str, bool)> {
         "video" => Some(("/api/client/videos/{a}", false)),
         "music_work" => Some(("/api/client/music/works/{a}", true)),
         "music_share_context" => Some(("/api/client/music/works/{a}/share", true)),
+        // 音楽のラジオ（2026-11-29）。公開カタログの読み取り1本。窓が渡すのは [種類, 値, 流した曲のID(カンマ区切り)] だけで、組み立ては music_radio_path。
+        "music_radio" => Some(("/api/music/radio", false)),
         "hubpedia_article" => Some(("/api/hubpedia/v1/articles/{a}", false)),
         "book" => Some(("/api/books/{a}", false)),
         "book_chapter" => Some(("/api/books/{a}/chapters/{b}", false)),
@@ -273,6 +305,33 @@ fn path_segment(raw: Option<&str>) -> Result<String, String> {
     } else {
         Err("対象の指定が正しくありません".to_owned())
     }
+}
+
+/// 音楽のラジオ（2026-11-29）。種類は seed・artist・tag の3つだけ。曲は作品の識別子の形、歌手名とタグは自由文なので
+/// 長さと制御文字だけを検べて percent-encoding でクエリに載せる。流した曲のIDは識別子の形で200件まで。
+fn music_radio_path(ids: &[String]) -> Result<String, String> {
+    let invalid = || "ラジオの指定が正しくありません".to_owned();
+    if !(2..=3).contains(&ids.len()) { return Err(invalid()); }
+    let key = match ids[0].as_str() { "seed" => "seed", "artist" => "artist", "tag" => "tag", _ => return Err(invalid()) };
+    let is_work_id = |value: &str| !value.is_empty() && value.len() <= 128 && value.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b':'));
+    let text = ids[1].trim();
+    let value = if key == "seed" {
+        if !is_work_id(text) { return Err(invalid()); }
+        text.to_owned()
+    } else {
+        let text = if key == "tag" { text.trim_start_matches(|c| c == '#' || c == '＃') } else { text };
+        let limit = if key == "tag" { 60 } else { 120 };
+        if text.is_empty() || text.chars().count() > limit || text.chars().any(|c| c.is_control()) { return Err(invalid()); }
+        text.to_owned()
+    };
+    let mut url = reqwest::Url::parse("https://hub.invalid/api/music/radio").map_err(|_| invalid())?;
+    url.query_pairs_mut().append_pair(key, &value);
+    if let Some(list) = ids.get(2) {
+        let exclude: Vec<&str> = list.split(',').filter(|id| !id.is_empty()).collect();
+        if exclude.len() > 200 || !exclude.iter().all(|id| is_work_id(id)) { return Err(invalid()); }
+        if !exclude.is_empty() { url.query_pairs_mut().append_pair("exclude", &exclude.join(",")); }
+    }
+    Ok(format!("{}?{}", url.path(), url.query().ok_or_else(invalid)?))
 }
 
 // 楽曲の識別子。公開曲は music:<uuid>、それ以外は英数字・_・- の128字まで（Hubの validMusicKey と同じ）。
@@ -416,6 +475,7 @@ fn community_content_path(template: &'static str, ids: &[String]) -> Result<Stri
 
 fn fill_path(template: &'static str, ids: &[String]) -> Result<String, String> {
     if unified_posts::is_template(template) { return unified_posts::read_path(template, ids); }
+    if template == "/api/music/radio" { return music_radio_path(ids); }
     if template.starts_with("/api/client/community-content") { return community_content_path(template, ids); }
     if template == "/api/research/discovery" && !ids.is_empty() {
         return Err("識別子の個数が不正です".to_owned());
@@ -476,6 +536,22 @@ fn fill_path(template: &'static str, ids: &[String]) -> Result<String, String> {
         let cursor=&ids[1];
         if cursor.is_empty()||cursor.len()>256||!cursor.bytes().all(|c|c.is_ascii_alphanumeric()||matches!(c,b'-'|b'_'|b'=')){return Err("ページ指定が不正です".into());}
         return Ok(format!("{path}?cursor={cursor}"));
+    }
+    if matches!(template,"/api/client/videos/{a}/timed-comments?from={b}&to={c}"|"/api/client/videos/{a}/timed-comments?from={b}&to={c}&cursor={d}") {
+        let paged=template.contains("{d}");
+        if ids.len()!=if paged{4}else{3} {return Err("動画の指定が不正です".into());}
+        let whole=|raw:&String|->Result<u64,String>{raw.parse::<u64>().ok().filter(|v|*v<=604_800_001&&v.to_string()==*raw).ok_or("再生位置が不正です".to_owned())};
+        let (from,to)=(whole(&ids[1])?,whole(&ids[2])?);
+        if to<=from||to-from>120_000 {return Err("時間の範囲が不正です".into());}
+        let mut path=format!("/api/client/videos/{}/timed-comments?from={from}&to={to}&limit=200",discussion_id(Some(&ids[0]))?);
+        if paged {
+            let cursor=&ids[3];
+            let shaped=cursor.len()<=140&&cursor.split_once('.').is_some_and(|(ms,id)|!ms.is_empty()&&ms.len()<=9&&ms.bytes().all(|b|b.is_ascii_digit())&&!id.is_empty()&&id.len()<=128&&id.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'-'|b'_')));
+            if !shaped {return Err("ページ指定が不正です".into());}
+            path.push_str("&cursor=");
+            path.push_str(cursor);
+        }
+        return Ok(path);
     }
     if matches!(template,"/api/client/videos/{a}/posts"|"/api/client/videos/{a}/posts?cursor={b}") {
         let paged=template.contains("{b}");
@@ -680,9 +756,7 @@ fn path_segment_text(raw: Option<&str>) -> Result<String, String> {
 /// （個人化が効く面は呼び出し側が添える）。失敗語は窓が状態を分けられる
 /// ように固定する。
 async fn get_json(url: reqwest::Url, assertion: Option<String>) -> Result<serde_json::Value, String> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(12))
-        .build()
+    let client = crate::anon_http::shared_client(crate::tor_net::Dest::Hub, std::time::Duration::from_secs(12), false)
         .map_err(|_| "取りに行けません".to_owned())?;
     let mut request = client.get(url);
     if let Some(assertion) = assertion {
@@ -798,9 +872,7 @@ pub async fn fetch_client(
     let assertion = crate::desktop_account::assertion_if_registered(base)
         .await?
         .ok_or_else(|| "desktop_not_connected".to_owned())?;
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(12))
-        .build()
+    let client = crate::anon_http::shared_client(crate::tor_net::Dest::Hub, std::time::Duration::from_secs(12), false)
         .map_err(|_| "取りに行けません".to_owned())?;
     let response = client
         .get(url)
@@ -1021,7 +1093,7 @@ fn research_action(action: &str, target: Option<&str>, options: Option<&serde_js
         let source=value.get("source").and_then(serde_json::Value::as_object).ok_or("参照が不正です")?;
         let source_text=|key:&str,max:usize|->Result<String,String>{source.get(key).and_then(serde_json::Value::as_str).filter(|s|!s.is_empty()&&s.encode_utf16().count()<=max&&!s.chars().any(|c|(c as u32)<=31||(c as u32)==127)).map(str::to_owned).ok_or("参照が不正です".to_owned())};
         let (project_title,subject,href)=(source_text("projectTitle",240)?,source_text("subject",240)?,source_text("href",256)?);
-        if source.get("projectId").and_then(serde_json::Value::as_str)!=Some(project.as_str()) || source.get("oid").and_then(serde_json::Value::as_str)!=Some(oid.as_str()) || href!=format!("/v2/research/{project}?commit={oid}#git"){return Err("参照が不正です".to_owned());}
+        if source.get("projectId").and_then(serde_json::Value::as_str)!=Some(project.as_str()) || source.get("oid").and_then(serde_json::Value::as_str)!=Some(oid.as_str()) || !crate::hub_network::same_wire_path(&href,&format!("/research/{project}?commit={oid}#git")){return Err("参照が不正です".to_owned());}
         if format!("{}\n\n参照Git: {project_title} / {subject}\n{oid}\n{href}",body.trim()).encode_utf16().count()>4000{return Err("参照を含む本文が長すぎます".to_owned());}
         let output=serde_json::json!({"action":"discuss_git","oid":oid,"requestId":request,"source":{"projectId":project,"projectTitle":project_title,"oid":oid,"subject":subject,"href":href},"title":title,"body":body,"boardKey":discussion_id(value.get("boardKey").and_then(serde_json::Value::as_str))?,"threadType":choice("threadType",&["question","issue","discussion"])?});
         return Ok((reqwest::Method::POST,format!("/api/client/research/{project}/git/discussion"),output));
@@ -1040,7 +1112,7 @@ fn research_action(action: &str, target: Option<&str>, options: Option<&serde_js
             let (project_title,document_title,hash,href)=(source_text("projectTitle",240)?,source_text("title",240)?,source_text("contentHash",71)?,source_text("href",1000)?);
             if source.get("projectId").and_then(serde_json::Value::as_str)!=Some(project.as_str())||source.get("documentId").and_then(serde_json::Value::as_str)!=Some(document.as_str())||source.get("version").and_then(serde_json::Value::as_u64)!=Some(version)
                 ||hash.len()!=71||!hash.starts_with("sha256:")||!hash[7..].bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b))
-                ||href!=format!("/v2/research/{project}?document={document}&version={version}"){return Err("参照が不正です".to_owned());}
+                ||!crate::hub_network::same_wire_path(&href,&format!("/research/{project}?document={document}&version={version}")){return Err("参照が不正です".to_owned());}
             let final_body=format!("{}\n\n参照: {project_title} / {document_title} · v{version}\n{hash}\n{href}",body.trim());
             if final_body.encode_utf16().count()>4000{return Err("参照を含む本文が長すぎます".to_owned());}
             serde_json::json!({"action":"discuss","documentId":document,"version":version,"requestId":request,"source":{"projectId":project,"projectTitle":project_title,"documentId":document,"title":document_title,"version":version,"contentHash":hash,"href":href},"title":title,"body":body,"boardKey":discussion_id(value.get("boardKey").and_then(serde_json::Value::as_str))?,"threadType":choice("threadType",&["question","issue","discussion"])?})
@@ -1254,6 +1326,19 @@ fn research_git_management_action(action:&str,target:Option<&str>,request_id:Opt
  }Ok((reqwest::Method::POST,format!("/api/client/research/{project}/git"),body))
 }
 
+/// 時刻つきコメント（再生位置に合わせて画面を流れる）。本文は1行120字まで、位置はミリ秒。
+fn video_timed_comment_action(target: Option<&str>, options: Option<&serde_json::Value>) -> Result<(reqwest::Method, String, serde_json::Value), String> {
+    let raw=target.ok_or("動画の指定がありません")?;
+    if raw.trim()!=raw { return Err("動画の指定が不正です".into()); }
+    let video=discussion_id(Some(raw))?;
+    let values=options.and_then(serde_json::Value::as_object).ok_or("入力が不正です")?;
+    if values.keys().any(|key|!matches!(key.as_str(),"body"|"offsetMs")){return Err("入力項目が不正です".into());}
+    let text=values.get("body").and_then(serde_json::Value::as_str).ok_or("本文が不正です")?.trim();
+    if text.is_empty()||text.chars().count()>120 {return Err("文字数を確認してください".into());}
+    let offset=values.get("offsetMs").and_then(serde_json::Value::as_u64).filter(|value|*value<=604_800_000).ok_or("再生位置が不正です")?;
+    Ok((reqwest::Method::POST,format!("/api/client/videos/{video}/timed-comments"),serde_json::json!({"body":text,"offsetMs":offset})))
+}
+
 fn video_post_action(target: Option<&str>, options: Option<&serde_json::Value>) -> Result<(reqwest::Method, String, serde_json::Value), String> {
     let raw=target.ok_or("動画の指定がありません")?;
     if raw.trim()!=raw { return Err("動画の指定が不正です".into()); }
@@ -1402,6 +1487,84 @@ fn library_action(action:&str,target:Option<&str>,options:Option<&serde_json::Va
 }
 
 
+// 保存した検索（アカウントに保存、docs/hub-information-architecture/DESIGN.md 3.1）。検索語は利用者のデータなので、
+// 形を閉じて検査し、エラー文にも載せない。窓の JSON をそのまま本文に流さない。
+fn is_saved_search_action(action: &str) -> bool {
+    matches!(action, "saved_search_save" | "saved_search_rename" | "saved_search_delete" | "saved_search_unsave" | "saved_search_import")
+}
+fn saved_search_action(action: &str, target: Option<&str>, options: Option<&serde_json::Value>) -> Result<(reqwest::Method, String, serde_json::Value), String> {
+    use serde_json::{json, Map, Value};
+    const BASE: &str = "/api/client/me/saved-searches";
+    const FILTER_KEYS: [&str; 8] = ["from", "to", "maxPrice", "currency", "language", "region", "category", "type"];
+    let invalid = || "保存した検索の入力を確認してください".to_owned();
+    let clean = |s: &str, max: usize| s.chars().count() <= max && !s.chars().any(char::is_control);
+    let name = |v: &Value| -> Result<String, String> {
+        let s = v.as_str().ok_or_else(invalid)?;
+        if s.trim().is_empty() || !clean(s, 32) { return Err(invalid()); }
+        Ok(s.to_owned())
+    };
+    let value = |v: &Value| -> Result<Value, String> {
+        let m: &Map<String, Value> = v.as_object().ok_or_else(invalid)?;
+        if m.len() != 4 || !["query", "group", "filters", "order"].iter().all(|k| m.contains_key(*k)) { return Err(invalid()); }
+        let query = m["query"].as_str().ok_or_else(invalid)?;
+        if !clean(query, 100) || query.split_whitespace().count() > 8 { return Err(invalid()); }
+        let group = m["group"].as_str().filter(|g| (1..=24).contains(&g.len()) && g.bytes().all(|c| c.is_ascii_alphabetic())).ok_or_else(invalid)?;
+        let order = m["order"].as_str().filter(|o| matches!(*o, "recommended" | "kind")).ok_or_else(invalid)?;
+        let filters = m["filters"].as_object().ok_or_else(invalid)?;
+        let mut out = Map::new();
+        for (key, item) in filters {
+            let text = item.as_str().ok_or_else(invalid)?;
+            if !FILTER_KEYS.contains(&key.as_str()) || !clean(text, 64) { return Err(invalid()); }
+            out.insert(key.clone(), Value::String(text.to_owned()));
+        }
+        if query.trim().is_empty() && out.iter().all(|(k, v)| k == "currency" || v.as_str().is_some_and(str::is_empty)) { return Err(invalid()); }
+        Ok(json!({"query": query, "group": group, "filters": out, "order": order}))
+    };
+    let id = |t: Option<&str>| -> Result<String, String> {
+        t.filter(|v| (1..=64).contains(&v.len()) && v.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'_' || c == b'-')).map(str::to_owned).ok_or_else(invalid)
+    };
+    let opts = || -> Result<&Map<String, Value>, String> { options.and_then(Value::as_object).ok_or_else(invalid) };
+    match action {
+        "saved_search_save" => {
+            if target.is_some() { return Err(invalid()); }
+            let m = opts()?;
+            if m.keys().any(|k| k != "name" && k != "value") || !m.contains_key("value") { return Err(invalid()); }
+            let mut body = Map::new();
+            if let Some(n) = m.get("name") { body.insert("name".into(), Value::String(name(n)?)); }
+            body.insert("value".into(), value(&m["value"])?);
+            Ok((reqwest::Method::POST, BASE.into(), Value::Object(body)))
+        }
+        "saved_search_unsave" => {
+            if target.is_some() { return Err(invalid()); }
+            let m = opts()?;
+            if m.len() != 1 { return Err(invalid()); }
+            Ok((reqwest::Method::DELETE, BASE.into(), json!({"value": value(m.get("value").ok_or_else(invalid)?)?})))
+        }
+        "saved_search_rename" => {
+            let m = opts()?;
+            if m.len() != 1 { return Err(invalid()); }
+            Ok((reqwest::Method::PATCH, format!("{BASE}/{}", id(target)?), json!({"name": name(m.get("name").ok_or_else(invalid)?)?})))
+        }
+        "saved_search_delete" => {
+            if options.is_some_and(|v| v.as_object().map_or(true, |m| !m.is_empty())) { return Err(invalid()); }
+            Ok((reqwest::Method::DELETE, format!("{BASE}/{}", id(target)?), json!({})))
+        }
+        "saved_search_import" => {
+            if target.is_some() { return Err(invalid()); }
+            let m = opts()?;
+            if m.len() != 1 { return Err(invalid()); }
+            let items = m.get("items").and_then(Value::as_array).filter(|a| a.len() <= 10).ok_or_else(invalid)?;
+            let mut out = Vec::new();
+            for item in items {
+                let e = item.as_object().ok_or_else(invalid)?;
+                if e.len() != 2 || !e.contains_key("name") || !e.contains_key("value") { return Err(invalid()); }
+                out.push(json!({"name": name(&e["name"])?, "value": value(&e["value"])?}));
+            }
+            Ok((reqwest::Method::POST, BASE.into(), json!({"import": out})))
+        }
+        _ => Err(invalid()),
+    }
+}
 fn is_playlist_action(action: &str) -> bool {
     matches!(action,"create_video_playlist"|"update_video_playlist"|"delete_video_playlist"|"add_video_playlist_item"|"remove_video_playlist_item"|"create_music_playlist"|"update_music_playlist"|"delete_music_playlist"|"set_music_playlist_items")
 }
@@ -1632,8 +1795,7 @@ async fn article_publication_request(base: &str, path: &str, method: reqwest::Me
         | "desktop_account_not_registered" | "desktop_account_unauthorized" | "desktop_account_key_invalid") {
         "desktop_not_connected"
     } else { ARTICLE_PUBLICATION_UNKNOWN })?.ok_or("desktop_not_connected")?;
-    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(12))
-        .redirect(reqwest::redirect::Policy::none()).build().map_err(|_| ARTICLE_PUBLICATION_UNKNOWN)?;
+    let client = crate::anon_http::shared_client(crate::tor_net::Dest::Hub, std::time::Duration::from_secs(12), true).map_err(|_| ARTICLE_PUBLICATION_UNKNOWN)?;
     let mut request = client.request(method, url).bearer_auth(assertion).header(reqwest::header::ORIGIN, origin);
     if let Some(body) = body { request = request.header(reqwest::header::CONTENT_TYPE, "application/json").body(article_publication_bytes(body)?); }
     let mut response = request.send().await.map_err(|_| ARTICLE_PUBLICATION_UNKNOWN)?;
@@ -1775,8 +1937,7 @@ async fn thread_post_control_request(base: &str, path: &str, method: reqwest::Me
     let assertion = crate::desktop_account::assertion_if_registered(base).await;
     require_article_publication_owner(base, device, expected_origin)?;
     let assertion = assertion.map_err(|_| THREAD_POST_CONTROL_UNKNOWN)?.ok_or("desktop_not_connected")?;
-    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(12))
-        .redirect(reqwest::redirect::Policy::none()).build().map_err(|_| THREAD_POST_CONTROL_UNKNOWN)?;
+    let client = crate::anon_http::shared_client(crate::tor_net::Dest::Hub, std::time::Duration::from_secs(12), true).map_err(|_| THREAD_POST_CONTROL_UNKNOWN)?;
     let url = reqwest::Url::parse(&format!("{}{}", base.trim_end_matches('/'), path)).map_err(|_| THREAD_POST_CONTROL_UNKNOWN)?;
     let mut request = client.request(method, url).bearer_auth(assertion).header(reqwest::header::ORIGIN, expected_origin);
     if let Some(body) = body { request = request.json(body); }
@@ -1791,6 +1952,29 @@ async fn thread_post_control_request(base: &str, path: &str, method: reqwest::Me
     }
     require_article_publication_owner(base, device, expected_origin)?;
     thread_post_control_receipt(&bytes, post, viewer, history, cursor, desired)
+}
+
+/// フォロー先のホストが公開ドメインか。IP の直書き（10/8・127/8・169.254/16・172.16/12・192.168/16 などを含む）、
+/// localhost・`*.localhost`・`*.local` は通さない。手元の2 Hub 試験台（AGENTS.md、127.0.0.1:3030）だけは例外。
+/// 実際に引くかどうかは連合サービスが決める（そちらも同じ範囲を断る）。
+fn remote_host_is_public(host: &str) -> bool {
+    let lower = host.to_ascii_lowercase();
+    if lower == "127.0.0.1:3030" {
+        return true;
+    }
+    let (name, port) = match lower.split_once(':') {
+        Some((name, port)) => (name, Some(port)),
+        None => (lower.as_str(), None),
+    };
+    if port.is_some_and(|port| port.is_empty() || port.len() > 5 || !port.bytes().all(|b| b.is_ascii_digit())) {
+        return false;
+    }
+    let name = name.trim_end_matches('.');
+    if name == "localhost" || name.ends_with(".localhost") || name.ends_with(".local") || name.contains("..") {
+        return false;
+    }
+    // 最後のラベルに英字がなければ IP の直書き（10進・16進の別表記も含む）として断る。
+    name.rsplit('.').next().is_some_and(|last| last.bytes().any(|b| b.is_ascii_alphabetic()) && !last.starts_with("0x"))
 }
 
 /// 他のハブの人を @名前@ハブ でフォローする。窓から来る文字列は handle だけで、
@@ -1812,6 +1996,7 @@ fn remote_follow_action(options: Option<&serde_json::Value>) -> Result<(reqwest:
                 && host.contains('.')
                 && host.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':'))
                 && !host.starts_with(['.', '-', ':'])
+                && remote_host_is_public(host)
         });
     if !valid {
         return Err("ユーザー名は @名前@ホスト の形で入力してください".to_owned());
@@ -1821,6 +2006,27 @@ fn remote_follow_action(options: Option<&serde_json::Value>) -> Result<(reqwest:
         "/api/client/federation/follows".to_owned(),
         serde_json::json!({ "handle": format!("@{handle}") }),
     ))
+}
+
+/// 並べ方の選択（2026-12-05）。窓から来た値をそのまま送らず、名前と整数だけを取り出して組み直す。
+/// 名前は固定の6つ、重みは0〜10の整数4つ（自分で調整のときだけ）。外れたら送らずに断る。
+fn ranking_choice_body(value: &serde_json::Value) -> Result<serde_json::Value, String> {
+    const INVALID: &str = "並べ方の指定が正しくありません";
+    let object = value.as_object().ok_or(INVALID)?;
+    let preset = object.get("preset").and_then(|v| v.as_str()).ok_or(INVALID)?;
+    if !matches!(preset, "recommended" | "popular" | "newest" | "discovery" | "nearby" | "custom") {
+        return Err(INVALID.to_owned());
+    }
+    if preset != "custom" {
+        return Ok(serde_json::json!({ "preset": preset }));
+    }
+    let weights = object.get("weights").and_then(|v| v.as_object()).ok_or(INVALID)?;
+    let mut out = serde_json::Map::new();
+    for key in ["recency", "reaction", "follow", "discovery"] {
+        let weight = weights.get(key).and_then(|v| v.as_u64()).filter(|n| *n <= 10).ok_or(INVALID)?;
+        out.insert(key.to_owned(), serde_json::Value::from(weight));
+    }
+    Ok(serde_json::json!({ "preset": "custom", "weights": out }))
 }
 
 fn action_request(
@@ -1841,11 +2047,25 @@ fn action_request(
         if text.is_some()||request_id.is_some() {return Err("固定の入力項目を使ってください".into());}
         return community_holding_action(target,options);
     }
+    if is_saved_search_action(action) {
+        if text.is_some() || request_id.is_some() { return Err("固定の入力項目を使ってください".into()); }
+        return saved_search_action(action, target, options);
+    }
     if is_playlist_action(action) {
         if text.is_some() || request_id.is_some() { return Err("固定の入力項目を使ってください".into()); }
         return playlist_action(action,target,options);
     }
     if unified_posts::is_action(action) { return unified_posts::action(action, target, text, request_id, options); }
+    // 成人表示の設定（オプトインと年齢確認）。送るのは2つの真偽だけ。
+    if action=="adult_set" {
+        if target.is_some()||text.is_some()||request_id.is_some() {return Err("固定の入力項目を使ってください".into());}
+        let m=options.and_then(|v|v.as_object()).ok_or_else(||"設定が正しくありません".to_owned())?;
+        if !m.keys().all(|k|k=="enabled"||k=="ageConfirmed") {return Err("設定が正しくありません".into());}
+        let enabled=m.get("enabled").and_then(|v|v.as_bool()).ok_or_else(||"設定が正しくありません".to_owned())?;
+        let mut body=serde_json::json!({"enabled":enabled});
+        if let Some(x)=m.get("ageConfirmed").filter(|x|!x.is_null()) { body["ageConfirmed"]=x.as_bool().ok_or_else(||"設定が正しくありません".to_owned())?.into(); }
+        return Ok((reqwest::Method::PUT,"/api/client/adult".into(),body));
+    }
     if action=="music_post_create" {
         if text.is_some()||request_id.is_some(){return Err("固定の入力項目を使ってください".into());}
         return music_post_action(target,options);
@@ -1857,6 +2077,10 @@ fn action_request(
     if action=="video_post_create" {
         if text.is_some()||request_id.is_some(){return Err("固定の入力項目を使ってください".into());}
         return video_post_action(target,options);
+    }
+    if action=="video_timed_comment_create" {
+        if text.is_some()||request_id.is_some(){return Err("固定の入力項目を使ってください".into());}
+        return video_timed_comment_action(target,options);
     }
     if matches!(action,"like_video"|"unlike_video") {
         if text.is_some()||request_id.is_some()||options.is_some(){return Err("固定の入力項目を使ってください".into());}
@@ -1891,6 +2115,7 @@ fn action_request(
         if target.is_some() || text.is_some() || request_id.is_some() { return Err("固定の入力項目を使ってください".to_owned()); }
         return remote_follow_action(options);
     }
+    if federation_groups::is_action(action) { return federation_groups::action(action, target, text, request_id, options); }
     if action == "community_invite_accept" { return community_invite_action(target, request_id, options); }
     if action == "community_join_complete" { return community_join_action(target, options); }
     if action.starts_with("community_access_") {return community_access_action(action,target,request_id,options);}
@@ -1953,8 +2178,15 @@ fn action_request(
             .ok_or_else(|| "指定が正しくありません".to_owned())
     };
     // txHash / challengeId 等の0xhexまたはuuid文字列。
+    // Its own length cap, not option_string's 128: a 65-byte signature is 132 characters.
     let option_loose = |key: &str, max: usize| -> Result<String, String> {
-        let value = option_string(key)?;
+        let value = options
+            .and_then(|value| value.get(key))
+            .and_then(|value| value.as_str())
+            .map(str::trim)
+            .filter(|value| !value.is_empty())
+            .map(str::to_owned)
+            .ok_or_else(|| "指定が正しくありません".to_owned())?;
         if value.len() <= max
             && value.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, 'x' | '-'))
         {
@@ -2508,6 +2740,37 @@ fn action_request(
                 },
             }),
         )),
+        // 定期購入の「引き落とし予定」通知を自分に出す。入力は無く、本文は空のオブジェクトで固定。
+        // 額・トークン・支払元・定期購入IDは Hub に届かない（窓の値を流さない）。
+        "market_subscription_notice" => {
+            if target.is_some() || text.is_some() || request_id.is_some() || options.is_some() {
+                return Err("固定の入力項目を使ってください".into());
+            }
+            Ok((reqwest::Method::POST, "/api/client/market-subscription-notice".to_owned(), serde_json::json!({})))
+        }
+        // マーケットの保存（♡）の同期。商品IDだけを流し、パスと本文は Rust が組む（窓の値は本文にならない）。
+        "market_saved_put" | "market_saved_delete" => {
+            if text.is_some() || request_id.is_some() || options.is_some() { return Err("固定の入力項目を使ってください".into()); }
+            let id = target.filter(|id| catalog_product_id(id)).ok_or("商品の指定が正しくありません")?;
+            Ok((
+                if action == "market_saved_put" { reqwest::Method::PUT } else { reqwest::Method::DELETE },
+                format!("/api/client/market/saved/{id}"),
+                serde_json::json!({}),
+            ))
+        }
+        // 端末内の保存をサインイン時に1回合流する（何度送っても同じ結果）。options は { ids: [商品ID…最大30] } だけ。
+        "market_saved_merge" => {
+            if target.is_some() || text.is_some() || request_id.is_some() { return Err("固定の入力項目を使ってください".into()); }
+            let map = options.and_then(|v| v.as_object()).ok_or("保存の指定が正しくありません")?;
+            if map.len() != 1 { return Err("保存の指定が正しくありません".into()); }
+            let ids = map.get("ids").and_then(|v| v.as_array()).filter(|ids| ids.len() <= 30).ok_or("保存の指定が正しくありません")?;
+            let mut items = Vec::with_capacity(ids.len());
+            for id in ids {
+                let id = id.as_str().filter(|id| catalog_product_id(id)).ok_or("商品の指定が正しくありません")?;
+                items.push(serde_json::json!({ "productId": id }));
+            }
+            Ok((reqwest::Method::POST, "/api/client/market/saved".to_owned(), serde_json::json!({ "items": items })))
+        }
         // フォロー切替。active は action 名で固定——窓が真偽を組み立てない。
         "follow" | "unfollow" => Ok((
             reqwest::Method::POST,
@@ -2691,6 +2954,9 @@ fn action_request(
             if let Some(show) = options.and_then(|v| v.get("showSensitive")).and_then(|v| v.as_bool()) {
                 body.insert("showSensitive".to_owned(), serde_json::Value::Bool(show));
             }
+            if let Some(choice) = options.and_then(|v| v.get("rankingChoice")) {
+                body.insert("rankingChoice".to_owned(), ranking_choice_body(choice)?);
+            }
             if body.is_empty() {
                 return Err("変更する設定がありません".to_owned());
             }
@@ -2820,20 +3086,23 @@ pub async fn post_client(
     }
     let url = reqwest::Url::parse(&format!("{}{}", base.trim_end_matches('/'), path))
         .map_err(|_| "ハブの接続先が正しくありません".to_owned())?;
-    let assertion = crate::desktop_account::assertion_if_registered(base)
-        .await?
-        .ok_or_else(|| "desktop_not_connected".to_owned())?;
-    let git_application = is_git_application_action(action);
-    let builder = reqwest::Client::builder();
-    let builder = if action=="research_pdf_scan" {
-        builder.timeout(std::time::Duration::from_secs(70)).redirect(reqwest::redirect::Policy::none())
-    } else if git_application {
-        builder.timeout(std::time::Duration::from_secs(60)).redirect(reqwest::redirect::Policy::none())
+    // 開発ビルドの端末間試験（HUB_DEV_OBJECT_NO_AUTH=1）だけ、アカウントの無い局所の Hub 代役へ assertion なしで書く。
+    let assertion = if crate::dev_p2p::object_hub_without_auth() && matches!(action, "create_post" | "edit_post" | "delete_post") {
+        "dev-no-auth".to_owned()
     } else {
-        builder.timeout(std::time::Duration::from_secs(12))
+        crate::desktop_account::assertion_if_registered(base)
+            .await?
+            .ok_or_else(|| "desktop_not_connected".to_owned())?
     };
-    let client = builder
-        .build()
+    let git_application = is_git_application_action(action);
+    let (secs, redirect_none) = if action=="research_pdf_scan" {
+        (70, true)
+    } else if git_application {
+        (60, true)
+    } else {
+        (12, false)
+    };
+    let client = crate::anon_http::shared_client(crate::tor_net::Dest::Hub, std::time::Duration::from_secs(secs), redirect_none)
         .map_err(|_| "届けられません".to_owned())?;
     let response = client
         .request(method, url)
@@ -3012,10 +3281,7 @@ async fn post_image_request(
         .text("thumbnailWidth", thumbnail_width.to_string())
         .text("thumbnailHeight", thumbnail_height.to_string())
         .text("altText", alt_text);
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(30))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
+    let client = crate::anon_http::shared_client(crate::tor_net::Dest::Hub, std::time::Duration::from_secs(30), true)
         .map_err(|_| "届けられません".to_owned())?;
     let mut request = client.post(url).bearer_auth(assertion);
     if let Some(scope)=&scope { request=request.header(reqwest::header::ORIGIN,&scope.origin).header("X-Hub-Expected-Viewer",&scope.viewer); }
@@ -3079,9 +3345,7 @@ pub async fn fetch_dm_image(
     let assertion = crate::desktop_account::assertion_if_registered(base)
         .await?
         .ok_or_else(|| "desktop_not_connected".to_owned())?;
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(30))
-        .build()
+    let client = crate::anon_http::shared_client(crate::tor_net::Dest::Hub, std::time::Duration::from_secs(30), false)
         .map_err(|_| "取りに行けません".to_owned())?;
     let response = client
         .get(url)
@@ -3123,6 +3387,62 @@ pub async fn fetch_dm_image(
         return Err("応答が大きすぎます".to_owned());
     }
     Ok((body.to_vec(), mime))
+}
+
+/// 作品の画像のバイト列。<img> は Bearer を付けられず、R-18 は端末の資格がないと 404 になるので、Rust が取りに行く。
+/// 窓が渡すのは画像の識別子と variant だけ。戻りは（バイト列, MIME）。上限は全体で 16MB。
+pub async fn fetch_illust_image(base: &str, image_id: &str, variant: &str) -> Result<(Vec<u8>, String), String> {
+    const MAX_ILLUST_BYTES: usize = 16 * 1024 * 1024;
+    let id = path_segment(Some(image_id))?;
+    let variant = if variant == "full" { "full" } else { "thumbnail" };
+    let url = reqwest::Url::parse(&format!("{}/api/media/images/{}?variant={}", base.trim_end_matches('/'), id, variant))
+        .map_err(|_| "ハブの接続先が正しくありません".to_owned())?;
+    let client = crate::anon_http::shared_client(crate::tor_net::Dest::Hub, std::time::Duration::from_secs(30), true)
+        .map_err(|_| "取りに行けません".to_owned())?;
+    // ログインしていなくても全年齢の作品は読める。資格があれば添える。
+    let assertion = crate::desktop_account::assertion_if_registered(base).await.ok().flatten();
+    let mut request = client.get(url);
+    if let Some(a) = assertion { request = request.bearer_auth(a); }
+    let response = request.send().await.map_err(|error| {
+        if error.is_timeout() { "ハブが応答しません".to_owned() } else if error.is_connect() { "ハブへ接続できません".to_owned() } else { "ハブへ届きません".to_owned() }
+    })?;
+    if response.status() == reqwest::StatusCode::NOT_FOUND { return Err("画像が見つかりません".to_owned()); }
+    if !response.status().is_success() { return Err(format!("ハブが {} を返しています", response.status().as_u16())); }
+    let mime = response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(str::to_owned).unwrap_or_else(|| "image/webp".to_owned());
+    if !matches!(mime.as_str(), "image/webp" | "image/jpeg" | "image/png") { return Err("画像ではありません".to_owned()); }
+    let body = response.bytes().await.map_err(|_| "受け取れませんでした".to_owned())?;
+    if body.len() > MAX_ILLUST_BYTES { return Err("応答が大きすぎます".to_owned()); }
+    Ok((body.to_vec(), mime))
+}
+
+pub const ILLUST_MAX_UPLOAD_BYTES: usize = 20 * 1024 * 1024;
+
+/// 作品の1枚を pending 画像として上げる。窓が作り直した JPEG/WebP のバイト列と説明だけを受け、purpose=illust を付けて送る。
+/// 形・寸法・走査の最終判定はハブ側。ここでは上限（20MB）と形の先頭符号だけを見る。ファイル名は中立の固定名。
+pub async fn post_illust_image(base: &str, image: Vec<u8>, alt_text: Option<String>) -> Result<serde_json::Value, String> {
+    if image.is_empty() || image.len() > ILLUST_MAX_UPLOAD_BYTES { return Err("画像は20MB以下にしてください".to_owned()); }
+    let mime = if image.starts_with(&[0xff, 0xd8, 0xff]) { "image/jpeg" } else if image.len() > 12 && &image[0..4] == b"RIFF" && &image[8..12] == b"WEBP" { "image/webp" } else if image.starts_with(&[0x89, b'P', b'N', b'G']) { "image/png" } else { return Err("JPEG、PNG、WebPだけ使えます".to_owned()); };
+    let alt_text = alt_text.unwrap_or_default().chars().take(300).collect::<String>();
+    let assertion = crate::desktop_account::assertion_if_registered(base).await?.ok_or_else(|| "desktop_not_connected".to_owned())?;
+    let url = reqwest::Url::parse(&format!("{}/api/client/images", base.trim_end_matches('/'))).map_err(|_| "ハブの接続先が正しくありません".to_owned())?;
+    let part = reqwest::multipart::Part::bytes(image).file_name("work").mime_str(mime).map_err(|_| "画像を作れませんでした".to_owned())?;
+    let form = reqwest::multipart::Form::new().part("image", part).text("purpose", "illust").text("altText", alt_text);
+    let client = crate::anon_http::shared_client(crate::tor_net::Dest::Hub, std::time::Duration::from_secs(120), true)
+        .map_err(|_| "届けられません".to_owned())?;
+    let response = client.post(url).bearer_auth(assertion).multipart(form).send().await.map_err(|error| {
+        if error.is_timeout() { "ハブが応答しません".to_owned() } else if error.is_connect() { "ハブへ接続できません".to_owned() } else { "ハブへ届きません".to_owned() }
+    })?;
+    if response.status() == reqwest::StatusCode::UNAUTHORIZED { return Err("desktop_not_connected".to_owned()); }
+    let success = response.status().is_success();
+    let body = response.bytes().await.map_err(|_| "受け取れませんでした".to_owned())?;
+    if body.len() > MAX_BYTES { return Err("応答が大きすぎます".to_owned()); }
+    if !success {
+        if let Ok(v) = serde_json::from_slice::<serde_json::Value>(&body) {
+            if let Some(m) = v.get("error").and_then(|e| e.as_str()) { if !m.is_empty() && m.chars().count() <= 200 { return Err(m.to_owned()); } }
+        }
+        return Err("画像を受け付けてもらえませんでした".to_owned());
+    }
+    serde_json::from_slice(&body).map_err(|_| "読めない形で返ってきました".to_owned())
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -3796,7 +4116,7 @@ fn github_response(status: u16, repository: &str, body: &[u8]) -> Result<serde_j
 async fn fetch_github_resource(url: reqwest::Url) -> Result<serde_json::Value, String> {
     let repository = url.query_pairs().find(|(key, _)| key == "repo").map(|(_, value)| value.into_owned()).ok_or(GITHUB_RESOURCE_INVALID)?;
     let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(12))
-        .redirect(reqwest::redirect::Policy::none()).no_proxy().build().map_err(|_| GITHUB_RESOURCE_UNAVAILABLE)?;
+        .redirect(reqwest::redirect::Policy::none()).no_proxy().anon(crate::tor_net::Dest::Hub).build().map_err(|_| GITHUB_RESOURCE_UNAVAILABLE)?;
     // This public branch never obtains an Account assertion, cookie or provider credential.
     let mut response = client.get(url).header(reqwest::header::ACCEPT, "application/json").send().await.map_err(|_| GITHUB_RESOURCE_UNAVAILABLE)?;
     let status = response.status().as_u16();
@@ -3830,6 +4150,12 @@ fn resource_url(
     if resource == "threads" {
         if let Some(board_key) = board_key {
             url.query_pairs_mut().append_pair("boardKey", &path_segment(Some(board_key))?);
+        }
+    }
+    if resource == "search_suggest" {
+        // q is required, at most 100 UTF-16 units and 8 words, with no control characters. It is always sent as an encoded query pair, never as a path part.
+        if query.is_empty() || query.encode_utf16().count() > 100 || query.split_whitespace().count() > 8 || query.chars().any(char::is_control) {
+            return Err("検索語は1〜100文字・8語以内で指定してください".to_owned());
         }
     }
     if matches!(resource, "music" | "threads" | "articles" | "market" | "research" | "hubpedia_catalog") {
@@ -3882,9 +4208,7 @@ pub async fn fetch_resource(
     } else {
         None
     };
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(12))
-        .build()
+    let client = crate::anon_http::shared_client(crate::tor_net::Dest::Hub, std::time::Duration::from_secs(12), false)
         .map_err(|_| "取りに行けません".to_owned())?;
     let mut request = client.get(url);
     if let Some(assertion) = assertion {
@@ -4082,9 +4406,7 @@ pub async fn fetch_feed(
     offset: u32,
     cursor: Option<&str>,
 ) -> Result<Feed, String> {
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(12))
-        .build()
+    let client = crate::anon_http::shared_client(crate::tor_net::Dest::Hub, std::time::Duration::from_secs(12), false)
         .map_err(|_| "取りに行けません".to_owned())?;
     let mut request = client.get(feed_url(base, scope, limit, offset, cursor));
     if let Some(assertion) = feed_auth(scope, crate::desktop_account::assertion_if_registered(base).await)? {
@@ -4263,6 +4585,62 @@ mod tests {
     }
 
     #[test]
+    fn ranking_choice_is_rebuilt_from_a_fixed_name_and_bounded_integers() {
+        let ok = |options: serde_json::Value| action_request("update_settings", None, None, None, Some(&options));
+        let (method, path, body) = ok(serde_json::json!({"rankingChoice": {"preset": "popular", "extra": "discard", "weights": {"recency": 99}}})).unwrap();
+        assert_eq!(method, reqwest::Method::PATCH);
+        assert_eq!(path, "/api/client/settings");
+        assert_eq!(body, serde_json::json!({"rankingChoice": {"preset": "popular"}}));
+        let (_, _, custom) = ok(serde_json::json!({"rankingChoice": {"preset": "custom", "weights": {"recency": 0, "reaction": 10, "follow": 3, "discovery": 7, "extra": 1}}})).unwrap();
+        assert_eq!(custom["rankingChoice"]["weights"], serde_json::json!({"recency": 0, "reaction": 10, "follow": 3, "discovery": 7}));
+        for bad in [
+            serde_json::json!({"preset": "random"}),
+            serde_json::json!({"preset": "custom"}),
+            serde_json::json!({"preset": "custom", "weights": {"recency": 11, "reaction": 1, "follow": 1, "discovery": 1}}),
+            serde_json::json!({"preset": "custom", "weights": {"recency": -1, "reaction": 1, "follow": 1, "discovery": 1}}),
+            serde_json::json!({"preset": "custom", "weights": {"recency": 1.5, "reaction": 1, "follow": 1, "discovery": 1}}),
+            serde_json::json!({"preset": "custom", "weights": {"recency": 1, "reaction": 1, "follow": 1}}),
+            serde_json::json!("popular"),
+            serde_json::json!(null),
+        ] {
+            assert!(ok(serde_json::json!({"rankingChoice": bad})).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn market_saved_paths_and_verbs_are_fixed_and_rust_builds_the_body() {
+        use reqwest::Method;
+        let (method, path, body) = action_request("market_saved_put", Some("prod_1-a"), None, None, None).unwrap();
+        assert_eq!((method, path.as_str(), body), (Method::PUT, "/api/client/market/saved/prod_1-a", serde_json::json!({})));
+        let (method, path, _) = action_request("market_saved_delete", Some("prod_1-a"), None, None, None).unwrap();
+        assert_eq!((method, path.as_str()), (Method::DELETE, "/api/client/market/saved/prod_1-a"));
+        // 窓の値はパスにもならない：不正なID、余計な入力は断る。
+        for bad in ["", "a/b", "../x", "a?x=1", "a#b", "a b", "あ"] {
+            assert!(action_request("market_saved_put", Some(bad), None, None, None).is_err(), "{bad}");
+            assert!(action_request("market_saved_delete", Some(bad), None, None, None).is_err(), "{bad}");
+        }
+        assert!(action_request("market_saved_put", None, None, None, None).is_err());
+        assert!(action_request("market_saved_put", Some("p1"), Some("x"), None, None).is_err());
+        assert!(action_request("market_saved_put", Some("p1"), None, None, Some(&serde_json::json!({"a": 1}))).is_err());
+        // 合流：商品IDの配列だけ。本文は Rust が組む。
+        let (method, path, body) = action_request("market_saved_merge", None, None, None, Some(&serde_json::json!({"ids": ["p1", "p2"]}))).unwrap();
+        assert_eq!((method, path.as_str()), (Method::POST, "/api/client/market/saved"));
+        assert_eq!(body, serde_json::json!({"items": [{"productId": "p1"}, {"productId": "p2"}]}));
+        let many: Vec<String> = (0..31).map(|n| format!("p{n}")).collect();
+        for bad in [
+            serde_json::json!({"ids": many}),
+            serde_json::json!({"ids": ["a/b"]}),
+            serde_json::json!({"ids": [1]}),
+            serde_json::json!({"ids": ["p1"], "extra": 1}),
+            serde_json::json!({"items": [{"productId": "p1"}]}),
+        ] {
+            assert!(action_request("market_saved_merge", None, None, None, Some(&bad)).is_err(), "{bad}");
+        }
+        assert!(action_request("market_saved_merge", Some("p1"), None, None, Some(&serde_json::json!({"ids": []}))).is_err());
+        assert!(action_request("market_saved_merge", None, None, None, None).is_err());
+    }
+
+    #[test]
     fn an_unknown_scope_becomes_all() {
         // 端末から来た文字列をそのまま問い合わせに繋げない。ハブ側でも
         // 見ているが、両側で見る。片方が緩んだときにもう片方が残る。
@@ -4333,7 +4711,7 @@ mod tests {
         assert_eq!(serde_json::to_value(&feed).unwrap()["researchUpdates"][0]["updatedAt"], "2026-10-04T00:00:00Z");
         assert_eq!(serde_json::to_value(feed).unwrap()["researchUpdates"][0]["version"], 2);
         assert_eq!(resource_path("search"), Some("/api/search"));
-        assert_eq!(resource_path("web_search"), Some("/api/search/web"));
+        assert_eq!(resource_path("web_search"), None, "the retired /api/search/web route has no mapping");
         assert_eq!(resource_path("hubpedia"), Some("/api/hubpedia/v1/search"));
         assert_eq!(resource_path("hubpedia_catalog"), Some("/api/hubpedia/v1/articles"));
         assert_eq!(resource_path("hubpedia_retrieve"), Some("/api/hubpedia/retrieve"));
@@ -4350,6 +4728,9 @@ mod tests {
         assert_eq!(resource_path("threads"), Some("/api/bbs/threads"));
         assert_eq!(resource_path("articles"), Some("/api/articles"));
         assert_eq!(resource_path("books"), Some("/api/books"));
+        assert_eq!(resource_path("music_discovery"), Some("/api/music/discovery"));
+        assert_eq!(resource_path("music_suggest"), Some("/api/music/suggest"));
+        assert_eq!(resource_path("search_suggest"), Some("/api/search/suggest"));
         assert_eq!(resource_path("world"), Some("/api/world/servers"));
         assert_eq!(resource_path("distributed_posts"), Some("/api/distributed/resources?kind=post&limit=30"));
         assert_eq!(resource_path("market_tickets"), Some("/api/market/tickets"));
@@ -4368,6 +4749,8 @@ mod tests {
         assert_eq!(ok("posts_place", &["channel:c1:ch1", "", "", ""]).unwrap(), "/api/client/posts?place=channel%3Ac1%3Ach1");
         assert_eq!(ok("posts_place", &["profile:abc_1"]).unwrap(), "/api/client/posts?place=profile%3Aabc_1");
         assert_eq!(ok("post_revisions", &["p-1"]).unwrap(), "/api/client/posts/p-1/revisions");
+        assert_eq!(ok("market_reviews", &["8dd29c17-e80a-4db1-a101-4bd919281900", "helpful"]).unwrap(), "/api/client/market/reviews?productId=8dd29c17-e80a-4db1-a101-4bd919281900&sort=helpful");
+        for bad in ["../x", "a/b", "a?b", ""] { assert!(ok("market_reviews", &[bad, "newest"]).is_err(), "{bad}"); }
         assert_eq!(ok("post_replies", &["p-1", "", "5"]).unwrap(), "/api/client/posts/p-1/replies?limit=5");
         assert!(detail_path("posts_all").is_none());
         for bad in ["timeline/../x", "timeline:x", "thread:a/b", "thread:a:b", "thread:..", "thread:a%2Fb", "thread:../x", "channel:a:b:c", "channel:c1:ch1:x", "channel:a", "profile:a b", "profile:a\nb", "profile:a.b", "Timeline", "", "thread:", "community:c1", "thread:a&x=1"] {
@@ -4386,6 +4769,8 @@ mod tests {
         assert_eq!(client_path("notifications"), Some("/api/client/notifications"));
         assert_eq!(client_path("conversations"), Some("/api/client/conversations"));
         assert_eq!(client_path("bookmarks"), Some("/api/client/bookmarks"));
+        assert_eq!(client_path("market_saved"), Some("/api/client/market/saved"));
+        assert_eq!(client_path("market/saved"), None);
         assert_eq!(client_path("federated_feed"), Some("/api/federation/recommendations"));
         assert_eq!(client_path("contacts"), Some("/api/client/contacts"));
         assert_eq!(client_path("remote_follows"), Some("/api/client/federation/follows"));
@@ -4976,6 +5361,15 @@ mod tests {
         for bad in ["", "bob", "@bob@", "@@hub.example", "bob@hub", "bob@hub.example/x", "bob@hub.example?a=1", "b ob@hub.example", "bob@evil@hub.example", "../x@hub.example"] {
             assert!(action_request("follow_remote", None, None, None, Some(&serde_json::json!({ "handle": bad }))).is_err(), "{bad}");
         }
+        // 手元・私的・リンクローカルの宛先と localhost / .local は、窓から来ても Hub へ渡さない（2 Hub 試験台の 127.0.0.1:3030 だけ例外）。
+        for private in [
+            "bob@127.0.0.1", "bob@127.0.0.2:8080", "bob@10.0.0.8", "bob@172.16.0.1", "bob@172.31.1.1", "bob@192.168.1.1", "bob@169.254.169.254",
+            "bob@localhost.", "bob@a.localhost", "bob@a.localhost:3000", "bob@printer.local", "bob@printer.local.", "bob@0x7f.0.0.1", "bob@2130706433.1",
+            "bob@127.0.0.1:3031", "bob@hub.example:", "bob@hub.example:99999x",
+        ] {
+            assert!(action_request("follow_remote", None, None, None, Some(&serde_json::json!({ "handle": private }))).is_err(), "{private}");
+        }
+        assert!(action_request("follow_remote", None, None, None, Some(&serde_json::json!({ "handle": "bob@hub.example:8443" }))).is_ok());
         assert!(action_request("follow_remote", None, None, None, None).is_err());
         assert!(action_request("follow_remote", Some("profile-1"), None, None, Some(&options)).is_err());
         assert!(action_request("follow_remote", None, Some("x"), None, Some(&options)).is_err());
@@ -5024,6 +5418,25 @@ mod community_native_tests {
         for (key,value) in [("oid",serde_json::json!("B".repeat(40))),("requestId",serde_json::json!("bad")),("title",serde_json::json!("short")),("body",serde_json::json!("x".repeat(4000))),("threadType",serde_json::json!("chat"))] {let mut changed=options.clone();changed[key]=value;assert!(action_request("research_git_discuss",Some(&project),None,None,Some(&changed)).is_err());}
         for (key,value) in [("href",serde_json::json!("https://evil.test")),("oid",serde_json::json!("c".repeat(40))),("subject",serde_json::json!("bad\nsubject")),("projectTitle",serde_json::json!("😀".repeat(121)))] {let mut changed=options.clone();changed["source"][key]=value;assert!(action_request("research_git_discuss",Some(&project),None,None,Some(&changed)).is_err());}
         assert!(research_git_oid(Some(&("a".repeat(40)+"\n"))).is_err());assert!(research_git_oid(Some(&"c".repeat(64))).is_ok());
+    }
+
+    #[test]
+    fn research_references_accept_hrefs_with_and_without_v2() {
+        let project=format!("rp_{}","a".repeat(32)); let oid="b".repeat(40);
+        for href in [format!("/v2/research/{project}?commit={oid}#git"),format!("/research/{project}?commit={oid}#git")] {
+            let options=serde_json::json!({"oid":oid,"source":{"projectId":project,"projectTitle":"Project","oid":oid,"subject":"Change","href":href},"title":"Verification title","body":"Please verify the implications of this code change.","boardKey":"general","threadType":"issue","requestId":"00000000-0000-4000-8000-000000000001"});
+            let (_,_,body)=action_request("research_git_discuss",Some(&project),None,None,Some(&options)).unwrap();
+            assert_eq!(body["source"]["href"],href);
+        }
+        for href in ["/v2/research/rp?document=doc&version=2","/research/rp?document=doc&version=2"] {
+            let source=serde_json::json!({"projectId":"rp","projectTitle":"Project","documentId":"doc","title":"Source","version":2,"contentHash":"sha256:".to_owned()+&"a".repeat(64),"href":href});
+            let options=serde_json::json!({"documentId":"doc","version":2,"requestId":OP,"source":source,"title":"題".repeat(100),"body":"本".repeat(30),"boardKey":"general","threadType":"question"});
+            let (_,_,body)=action_request("research_discuss",Some("rp"),None,None,Some(&options)).unwrap();
+            assert_eq!(body["source"]["href"],href);
+        }
+        let source=serde_json::json!({"projectId":"rp","projectTitle":"Project","documentId":"doc","title":"Source","version":2,"contentHash":"sha256:".to_owned()+&"a".repeat(64),"href":"/research/other?document=doc&version=2"});
+        let options=serde_json::json!({"documentId":"doc","version":2,"requestId":OP,"source":source,"title":"題".repeat(100),"body":"本".repeat(30),"boardKey":"general","threadType":"question"});
+        assert!(action_request("research_discuss",Some("rp"),None,None,Some(&options)).is_err());
     }
 
     #[test]
@@ -5919,6 +6332,25 @@ mod playlist_item_detail_tests {
 ", "x﻿", "x�", "x"]{assert!(!catalog_product_id(id));}
   assert!(detail_path("shopping_product").is_none());
  }
+ #[test] fn music_radio_path_is_closed_to_three_seeds_and_work_ids() {
+  let (template,viewer)=detail_path("music_radio").unwrap();assert!(!viewer);
+  let path=|ids:&[&str]|fill_path(template,&ids.iter().map(|id|id.to_string()).collect::<Vec<_>>());
+  let pairs=|path:&str|reqwest::Url::parse(&format!("https://x.invalid{path}")).unwrap().query_pairs().map(|(k,v)|(k.into_owned(),v.into_owned())).collect::<Vec<_>>();
+  assert_eq!(path(&["seed","yt-K_xTet06SUo"]).unwrap(),"/api/music/radio?seed=yt-K_xTet06SUo");
+  let work="music:00000000-0000-4000-8000-000000000000";
+  assert_eq!(pairs(&path(&["seed",work,"yt-a,yt-b"]).unwrap()),vec![("seed".to_owned(),work.to_owned()),("exclude".to_owned(),"yt-a,yt-b".to_owned())]);
+  assert_eq!(pairs(&path(&["artist","和楽器バンド (Wagakki Band)"]).unwrap()),vec![("artist".to_owned(),"和楽器バンド (Wagakki Band)".to_owned())]);
+  assert_eq!(pairs(&path(&["tag","#ギター"]).unwrap()),vec![("tag".to_owned(),"ギター".to_owned())]);
+  // 値は percent-encoding で1つの引数に収まる。区切りの文字を混ぜても別のクエリにはならない。
+  let tricky=path(&["artist","A&exclude=x#y"]).unwrap();assert_eq!(pairs(&tricky),vec![("artist".to_owned(),"A&exclude=x#y".to_owned())]);
+  assert_eq!(path(&["seed","yt-a",""]).unwrap(),"/api/music/radio?seed=yt-a");
+  let many=(0..201).map(|n|format!("id{n}")).collect::<Vec<_>>().join(",");
+  let ok200=(0..200).map(|n|format!("id{n}")).collect::<Vec<_>>().join(",");
+  assert!(path(&["seed","yt-a",&ok200]).is_ok());
+  let long_id="a".repeat(129);let long_text="あ".repeat(121);let long_tag="あ".repeat(61);
+  for bad in [vec![],vec!["seed"],vec!["other","x"],vec!["seed","../x"],vec!["seed","a/b"],vec!["seed","a?b"],vec!["seed","a b"],vec!["seed",&long_id],vec!["seed",""],vec!["artist",""],vec!["artist","a
+b"],vec!["artist",&long_text],vec!["tag","#"],vec!["tag",&long_tag],vec!["seed","yt-a",&many],vec!["seed","yt-a","ok,bad/id"],vec!["seed","yt-a","x","y"]] {assert!(path(&bad).is_err(),"{bad:?}");}
+ }
  #[test] fn metadata_path_is_closed_for_catalog_and_public_music() {
   let template=detail_path("music_work").unwrap();assert!(template.1);
   assert_eq!(fill_path(template.0,&["work_1".into()]).unwrap(),"/api/client/music/works/work_1");
@@ -6713,10 +7145,7 @@ async fn external_media_request(
             external_media_unavailable()
         }
     })?;
-    let client = reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(12))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
+    let client = crate::anon_http::shared_client(crate::tor_net::Dest::Hub, std::time::Duration::from_secs(12), true)
         .map_err(|_| external_media_unavailable())?;
     let mut request = client
         .post(url)
@@ -7676,6 +8105,26 @@ mod video_post_wire_tests {
 }
 
 #[cfg(test)]
+mod video_timed_comment_wire_tests {
+    use super::*;
+    #[test]
+    fn bounded_timed_comment_wire() {
+        let (method,path,body)=action_request("video_timed_comment_create",Some("video-1"),None,None,Some(&serde_json::json!({"body":" ここ ","offsetMs":61700}))).unwrap();
+        assert_eq!(method,reqwest::Method::POST);assert_eq!(path,"/api/client/videos/video-1/timed-comments");assert_eq!(body,serde_json::json!({"body":"ここ","offsetMs":61700}));
+        for value in [serde_json::json!({"body":"","offsetMs":1}),serde_json::json!({"body":"x"}),serde_json::json!({"body":"x","offsetMs":-1}),serde_json::json!({"body":"x","offsetMs":1.5}),serde_json::json!({"body":"x","offsetMs":604800001}),serde_json::json!({"body":"x","offsetMs":1,"inFeed":true}),serde_json::json!({"body":"a".repeat(121),"offsetMs":1}),serde_json::json!({"body":null,"offsetMs":1})] {assert!(video_timed_comment_action(Some("video"),Some(&value)).is_err());}
+        assert!(video_timed_comment_action(Some("video"),Some(&serde_json::json!({"body":"😀".repeat(120),"offsetMs":604800000}))).is_ok());
+        for target in ["../video","video?x=1","video/other"," video ",""] {assert!(video_timed_comment_action(Some(target),Some(&serde_json::json!({"body":"x","offsetMs":1}))).is_err());}
+        assert!(action_request("video_timed_comment_create",Some("video"),Some("override"),None,Some(&serde_json::json!({"body":"x","offsetMs":1}))).is_err());
+        let (template,viewer)=detail_path("video_timed_comments").unwrap();assert!(viewer);
+        assert_eq!(fill_path(template,&["video-1".into(),"0".into(),"60000".into()]).unwrap(),"/api/client/videos/video-1/timed-comments?from=0&to=60000&limit=200");
+        for ids in [vec!["video","5","5"],vec!["video","10","5"],vec!["video","0","120001"],vec!["video","-1","5"],vec!["video","01","5"],vec!["video","a","5"],vec!["../v","0","5"],vec!["video","0"],vec!["video","0","5","extra"]] {assert!(fill_path(template,&ids.iter().map(|id|id.to_string()).collect::<Vec<_>>()).is_err());}
+        let (page,viewer)=detail_path("video_timed_comments_page").unwrap();assert!(viewer);
+        assert_eq!(fill_path(page,&["video-1".into(),"0".into(),"60000".into(),"1000.c-1_a".into()]).unwrap(),"/api/client/videos/video-1/timed-comments?from=0&to=60000&limit=200&cursor=1000.c-1_a");
+        for cursor in ["","1000","1000.","x.y","1000.a&b=1","1000.a/b",".abc","1234567890.a"] {assert!(fill_path(page,&["video-1".into(),"0".into(),"60000".into(),cursor.into()]).is_err(),"{cursor}");}
+    }
+}
+
+#[cfg(test)]
 mod music_post_wire_tests {
     use super::*;
     #[test]
@@ -7797,16 +8246,51 @@ mod unified_posts {
     fn query(path: &str, pairs: &[(&str, &str)]) -> String {
         let mut url = reqwest::Url::parse("https://hub.invalid/").unwrap();
         url.set_path(path);
-        { let mut q = url.query_pairs_mut(); for (k, v) in pairs { if !v.is_empty() { q.append_pair(k, v); } } }
+        if pairs.iter().any(|(_, v)| !v.is_empty()) { let mut q = url.query_pairs_mut(); for (k, v) in pairs { if !v.is_empty() { q.append_pair(k, v); } } }
         match url.query() { Some(q) => format!("{}?{}", url.path(), q), None => url.path().to_owned() }
     }
     // 既存の "post"（/api/client/posts/{a}）は path_segment（予約投稿の ID も通る）のまま残す。
     pub(super) fn is_template(template: &str) -> bool {
-        matches!(template, "/api/client/posts?place={a}&kind={b}&cursor={c}&limit={d}" | "/api/client/posts/{a}/replies?cursor={b}&limit={c}" | "/api/client/posts/{a}/revisions")
+        matches!(template, "/api/client/posts?place={a}&kind={b}&cursor={c}&limit={d}" | "/api/client/posts/{a}/replies?cursor={b}&limit={c}" | "/api/client/posts/{a}/revisions" | "/api/client/me/library?kind={a}&state={b}&cursor={c}")
+            || ILLUST_TEMPLATES.contains(&template)
+    }
+    pub(super) const ILLUST_TEMPLATES: [&str; 3] = [
+        "/api/client/illust?scope={a}&r18={b}&hideAi={c}&cursor={d}&limit={e}",
+        "/api/client/illust?scope=tag&tag={a}&r18={b}&hideAi={c}&cursor={d}&limit={e}",
+        "/api/client/illust?scope=author&handle={a}&r18={b}&hideAi={c}&cursor={d}&limit={e}",
+    ];
+    fn flag(raw: &str) -> Result<&'static str, String> {
+        match raw { "" | "0" => Ok(""), "1" => Ok("1"), _ => err() }
+    }
+    /// 作品のタグ。URL の構造を変える文字・空白・制御文字は通さず、長さは30字まで。クエリには encode して載せる。
+    fn illust_tag(raw: &str) -> Result<String, String> {
+        let t = raw.trim().trim_start_matches(|c| c == '#' || c == '＃');
+        if t.is_empty() || t.chars().count() > 30 || t.chars().any(|c| c.is_control() || c.is_whitespace() || matches!(c, '/' | '?' | '#' | '%' | '\\' | '&' | '=')) { return err(); }
+        Ok(t.to_owned())
+    }
+    fn illust_read_path(template: &str, ids: &[String]) -> Result<String, String> {
+        let get = |i: usize| ids.get(i).map(String::as_str).unwrap_or("");
+        let first = template.contains("scope={a}");
+        if ids.is_empty() || ids.len() > 5 { return err(); }
+        let scope_or_key = get(0);
+        let (scope, tag, handle_v) = if first {
+            if !matches!(scope_or_key, "new" | "following") { return err(); }
+            (scope_or_key.to_owned(), String::new(), String::new())
+        } else if template.contains("scope=tag") {
+            ("tag".to_owned(), illust_tag(scope_or_key)?, String::new())
+        } else {
+            ("author".to_owned(), String::new(), handle(scope_or_key)?)
+        };
+        let r18 = flag(get(1))?;
+        let hide = flag(get(2))?;
+        let c = if get(3).is_empty() { String::new() } else { cursor(get(3))? };
+        let l = if get(4).is_empty() { String::new() } else { limit(get(4))? };
+        Ok(query("/api/client/illust", &[("scope", &scope), ("tag", &tag), ("handle", &handle_v), ("r18", r18), ("hideAi", hide), ("cursor", &c), ("limit", &l)]))
     }
     /// ids は呼び出し順。空文字は省略（任意項目）。
     pub(super) fn read_path(template: &str, ids: &[String]) -> Result<String, String> {
         let get = |i: usize| ids.get(i).map(String::as_str).unwrap_or("");
+        if ILLUST_TEMPLATES.contains(&template) { return illust_read_path(template, ids); }
         match template {
             "/api/client/posts?place={a}&kind={b}&cursor={c}&limit={d}" => {
                 if ids.is_empty() || ids.len() > 4 { return err(); }
@@ -7826,9 +8310,18 @@ mod unified_posts {
                 let l = if get(2).is_empty() { String::new() } else { limit(get(2))? };
                 Ok(query(&format!("/api/client/posts/{}/replies", id(get(0))?), &[("cursor", &c), ("limit", &l)]))
             }
+            "/api/client/me/library?kind={a}&state={b}&cursor={c}" => {
+                if ids.len() > 3 { return err(); }
+                let kind = if get(0).is_empty() { "" } else if ME_LIBRARY_KINDS.contains(&get(0)) { get(0) } else { return err() };
+                let state = if get(1).is_empty() { "" } else if ME_LIBRARY_STATES.contains(&get(1)) { get(1) } else { return err() };
+                let c = if get(2).is_empty() { String::new() } else { cursor(get(2))? };
+                Ok(query("/api/client/me/library", &[("kind", kind), ("state", state), ("cursor", &c)]))
+            }
             _ => err(),
         }
     }
+    pub(super) const ME_LIBRARY_KINDS: [&str; 9] = ["all", "posts", "articles", "images", "bookmarks", "lists", "searches", "drafts", "purchases"];
+    pub(super) const ME_LIBRARY_STATES: [&str; 4] = ["public", "gated", "private", "draft"];
 
     fn only(m: &Map<String, Value>, allowed: &[&str]) -> Result<(), String> {
         if m.keys().all(|k| allowed.contains(&k.as_str())) { Ok(()) } else { err() }
@@ -7908,6 +8401,34 @@ mod unified_posts {
         let a = v.as_array().filter(|a| a.len() <= 200).ok_or_else(bad)?;
         Ok(Value::Array(a.iter().map(attachment).collect::<Result<Vec<_>, _>>()?))
     }
+    /// 作品の欄（docs/hub-illustration/DESIGN.md 2）。区分・出どころ・AI の3つは必ず明示し、既定は作らない。
+    fn work(v: &Value) -> Result<Value, String> {
+        let m = v.as_object().ok_or_else(bad)?;
+        only(m, &["rating", "origin", "aiGenerated", "uncensoredAck", "coverOrdinal", "tags"])?;
+        let rating = choice(m.get("rating").ok_or_else(bad)?, &["all", "r18"])?;
+        let origin = choice(m.get("origin").ok_or_else(bad)?, &["original", "derivative"])?;
+        let ai = m.get("aiGenerated").and_then(Value::as_bool).ok_or_else(bad)?;
+        let mut out = Map::new();
+        out.insert("rating".into(), rating.clone().into());
+        out.insert("origin".into(), origin.into());
+        out.insert("aiGenerated".into(), ai.into());
+        match m.get("uncensoredAck") {
+            None | Some(Value::Null) => { if rating == "r18" { return err(); } }
+            Some(x) => {
+                let b = x.as_bool().ok_or_else(bad)?;
+                if rating == "r18" && !b { return err(); }
+                out.insert("uncensoredAck".into(), b.into());
+            }
+        }
+        if let Some(x) = m.get("coverOrdinal").filter(|x| !x.is_null()) {
+            out.insert("coverOrdinal".into(), x.as_u64().filter(|n| *n < 50).ok_or_else(bad)?.into());
+        }
+        if let Some(x) = m.get("tags").filter(|x| !x.is_null()) {
+            let a = x.as_array().filter(|a| a.len() <= 10).ok_or_else(bad)?;
+            out.insert("tags".into(), Value::Array(a.iter().map(|t| text(t, 30, 1).map(Value::from)).collect::<Result<Vec<_>, _>>()?));
+        }
+        Ok(Value::Object(out))
+    }
     fn poll_options(v: &Value) -> Result<Value, String> {
         let a = v.as_array().filter(|a| (2..=10).contains(&a.len())).ok_or_else(bad)?;
         Ok(Value::Array(a.iter().map(|x| text(x, 200, 1).map(Value::from)).collect::<Result<Vec<_>, _>>()?))
@@ -7950,7 +8471,7 @@ mod unified_posts {
             "create_post_v2" => {
                 if target.is_some() { return err(); }
                 let m = opts.ok_or_else(bad)?;
-                only(m, &["place", "title", "body", "bodyFormat", "summary", "licence", "language", "sensitive", "visibility", "scheduledAt", "draft", "replyToPostId", "quoteOfPostId", "repostOfPostId", "rating", "gateId", "attachments", "pollOptions"])?;
+                only(m, &["place", "title", "body", "bodyFormat", "summary", "licence", "language", "sensitive", "visibility", "scheduledAt", "draft", "replyToPostId", "quoteOfPostId", "repostOfPostId", "rating", "gateId", "attachments", "pollOptions", "work"])?;
                 let mut out = Map::new();
                 out.insert("requestId".into(), request_id(rid)?.into());
                 let p = m.get("place").and_then(Value::as_str).ok_or_else(bad)?;
@@ -7969,6 +8490,7 @@ mod unified_posts {
                     if !m.get("replyToPostId").is_some_and(|r| !r.is_null()) { return err(); }
                     out.insert("rating".into(), x.as_u64().filter(|n| (1..=5).contains(n)).ok_or_else(bad)?.into());
                 }
+                if let Some(x) = m.get("work").filter(|x| !x.is_null()) { out.insert("work".into(), work(x)?); }
                 finish(reqwest::Method::POST, "/api/client/posts".into(), Value::Object(out))
             }
             "edit_post_v2" => {
@@ -8032,5 +8554,151 @@ mod unified_posts {
             }
             _ => err(),
         }
+    }
+}
+#[cfg(test)]
+mod wallet_link_signature_length_tests {
+    use super::*;
+    #[test]
+    fn a_full_65_byte_signature_reaches_the_hub_and_longer_ones_do_not() {
+        let typed = serde_json::json!({ "domain": {}, "message": {} });
+        let options = |signature: String| serde_json::json!({
+            "challengeId": "c1557026-bc2f-4582-9589-0eb36d255fb5",
+            "address": "0x21808288B85747BF1Fb726B6564c54766D53B067",
+            "typedData": typed.clone(),
+            "signature": signature,
+        });
+        let sig = format!("0x{}", "ab".repeat(65));
+        assert_eq!(sig.len(), 132);
+        let (_, path, body) = action_request("wallet_link_verify", None, None, None, Some(&options(sig.clone()))).unwrap();
+        assert_eq!(path, "/api/client/wallet-link/verify");
+        assert_eq!(body["signature"], sig);
+        assert!(action_request("wallet_link_verify", None, None, None, Some(&options(format!("0x{}", "a".repeat(511))))).is_err());
+        assert!(action_request("wallet_link_verify", None, None, None, Some(&options("0xab;cd".into()))).is_err());
+        let mut long_id = options(sig);
+        long_id["challengeId"] = serde_json::json!("a".repeat(37));
+        assert!(action_request("wallet_link_verify", None, None, None, Some(&long_id)).is_err());
+    }
+
+    #[test]
+    fn search_suggest_validates_the_query_and_never_touches_the_path() {
+        let url = |q: &str| resource_url("https://hub.example", "search_suggest", q, None, None, None, None, None, None);
+        let ok = url("  あい ").unwrap();
+        assert_eq!(ok.path(), "/api/search/suggest");
+        assert_eq!(ok.query(), Some("q=%E3%81%82%E3%81%84"));
+        let slashy = url("../admin?x=1#y").unwrap();
+        assert_eq!(slashy.path(), "/api/search/suggest");
+        assert_eq!(slashy.fragment(), None);
+        assert!(!slashy.query().unwrap().contains('#'));
+        assert!(url("").is_err());
+        assert!(url("   ").is_err());
+        assert!(url(&"a".repeat(101)).is_err());
+        assert!(url("a b c d e f g h i").is_err());
+        assert!(url("a\u{0}b").is_err());
+        assert!(url(&"a".repeat(100)).is_ok());
+        let filters = DesktopSearchFilters::default();
+        assert!(resource_url("https://hub.example", "search_suggest", "a", None, None, None, None, None, Some(&filters)).is_err());
+    }}
+
+#[cfg(test)]
+mod illust_tests {
+    use super::*;
+    fn path(name: &str, ids: &[&str]) -> Result<String, String> {
+        let (template, _) = detail_path(name).ok_or("none")?;
+        fill_path(template, &ids.iter().map(|s| s.to_string()).collect::<Vec<_>>())
+    }
+    #[test]
+    fn illust_reads_are_fixed_and_bounded() {
+        assert_eq!(path("me_library", &[]).unwrap(), "/api/client/me/library");
+        assert_eq!(path("me_library", &["posts", "gated", "abc_-1"]).unwrap(), "/api/client/me/library?kind=posts&state=gated&cursor=abc_-1");
+        assert_eq!(path("me_library", &["drafts"]).unwrap(), "/api/client/me/library?kind=drafts");
+        for bad in ["everything", "../x", "posts&state=public"] { assert!(path("me_library", &[bad]).is_err(), "{bad}"); }
+        assert!(path("me_library", &["all", "secret"]).is_err());
+        assert!(path("me_library", &["all", "", "bad cursor"]).is_err());
+        assert!(path("me_library", &["all", "", "", "x"]).is_err());
+        assert_eq!(path("illust_list", &["new"]).unwrap(), "/api/client/illust?scope=new");
+        assert_eq!(path("illust_list", &["following", "1", "1", "abc-1", "24"]).unwrap(), "/api/client/illust?scope=following&r18=1&hideAi=1&cursor=abc-1&limit=24");
+        assert!(path("illust_list", &["tag"]).is_err());
+        assert!(path("illust_list", &["new", "yes"]).is_err());
+        assert!(path("illust_list", &["new", "", "", "bad cursor"]).is_err());
+        assert!(path("illust_list", &["new", "", "", "", "51"]).is_err());
+        let tag = path("illust_tag", &["#猫"]).unwrap();
+        assert!(tag.starts_with("/api/client/illust?scope=tag&tag=%E7%8C%AB"), "{tag}");
+        for bad in ["a/b", "a?b", "a#b", "a%b", "a&b", "a b", "", "あ".repeat(31).as_str()] { assert!(path("illust_tag", &[bad]).is_err(), "{bad}"); }
+        assert_eq!(path("illust_author", &["j_kamma"]).unwrap(), "/api/client/illust?scope=author&handle=j_kamma");
+        assert!(path("illust_author", &["../x"]).is_err());
+    }
+    #[test]
+    fn work_create_demands_explicit_choices() {
+        let ok = serde_json::json!({"place":"timeline","title":"t","attachments":[{"type":"image","refId":"i1","meta":{"alt":"a"}}],"work":{"rating":"all","origin":"original","aiGenerated":false,"tags":["猫"]}});
+        let (_, p, b) = action_request("create_post_v2", None, None, Some("r1"), Some(&ok)).unwrap();
+        assert_eq!(p, "/api/client/posts");
+        assert_eq!(b["work"]["rating"], "all");
+        let with = |w: serde_json::Value| { let mut o = ok.clone(); o["work"] = w; action_request("create_post_v2", None, None, Some("r1"), Some(&o)) };
+        assert!(with(serde_json::json!({"rating":"all","origin":"original"})).is_err());
+        assert!(with(serde_json::json!({"origin":"original","aiGenerated":false})).is_err());
+        assert!(with(serde_json::json!({"rating":"r18","origin":"original","aiGenerated":false})).is_err());
+        assert!(with(serde_json::json!({"rating":"r18","origin":"original","aiGenerated":false,"uncensoredAck":false})).is_err());
+        assert!(with(serde_json::json!({"rating":"r18","origin":"derivative","aiGenerated":true,"uncensoredAck":true})).is_ok());
+        assert!(with(serde_json::json!({"rating":"x","origin":"original","aiGenerated":false})).is_err());
+        assert!(with(serde_json::json!({"rating":"all","origin":"original","aiGenerated":false,"coverOrdinal":50})).is_err());
+        assert!(with(serde_json::json!({"rating":"all","origin":"original","aiGenerated":false,"tags":(0..11).map(|i| i.to_string()).collect::<Vec<_>>()})).is_err());
+        assert!(with(serde_json::json!({"rating":"all","origin":"original","aiGenerated":false,"extra":1})).is_err());
+    }
+    #[test]
+    fn saved_searches_are_fixed_closed_shapes() {
+        use serde_json::json;
+        assert_eq!(path("me_saved_searches", &[]).unwrap(), "/api/client/me/saved-searches");
+        assert_eq!(path("me_library", &["searches"]).unwrap(), "/api/client/me/library?kind=searches");
+        let ok = json!({"query":"猫 画像","group":"posts","filters":{"language":"ja"},"order":"recommended"});
+        let (m, p, b) = action_request("saved_search_save", None, None, None, Some(&json!({"name":"猫","value":ok}))).unwrap();
+        assert_eq!((m, p.as_str()), (reqwest::Method::POST, "/api/client/me/saved-searches"));
+        assert_eq!(b["value"]["query"], "猫 画像");
+        let save = |v: serde_json::Value| action_request("saved_search_save", None, None, None, Some(&json!({"value": v})));
+        // 形は閉じている：余計な項目・長すぎる語・語数・制御文字・知らない絞り込み・条件なしは断る。
+        assert!(save(json!({"query":"a","group":"all","filters":{},"order":"recommended","x":1})).is_err());
+        assert!(save(json!({"query":"a","group":"all","filters":{}})).is_err());
+        assert!(save(json!({"query":"x".repeat(101),"group":"all","filters":{},"order":"recommended"})).is_err());
+        assert!(save(json!({"query":"a b c d e f g h i","group":"all","filters":{},"order":"recommended"})).is_err());
+        assert!(save(json!({"query":"a\u{0}b","group":"all","filters":{},"order":"recommended"})).is_err());
+        assert!(save(json!({"query":"a","group":"../x","filters":{},"order":"recommended"})).is_err());
+        assert!(save(json!({"query":"a","group":"all","filters":{"secret":"1"},"order":"recommended"})).is_err());
+        assert!(save(json!({"query":"a","group":"all","filters":{},"order":"price"})).is_err());
+        assert!(save(json!({"query":"","group":"all","filters":{"currency":"JPY"},"order":"recommended"})).is_err());
+        assert!(save(json!({"query":"","group":"all","filters":{"language":"ja"},"order":"recommended"})).is_ok());
+        assert!(action_request("saved_search_save", Some("x"), None, None, Some(&json!({"value":ok}))).is_err());
+        assert!(action_request("saved_search_save", None, Some("t"), None, Some(&json!({"value":ok}))).is_err());
+        assert!(action_request("saved_search_save", None, None, None, Some(&json!({"name":"x".repeat(33),"value":ok}))).is_err());
+        // 識別子は閉じた文字だけ。パスを組み替える文字は通さない。
+        let (m, p, _) = action_request("saved_search_delete", Some("abc-1_x"), None, None, Some(&json!({}))).unwrap();
+        assert_eq!((m, p.as_str()), (reqwest::Method::DELETE, "/api/client/me/saved-searches/abc-1_x"));
+        for bad in ["", "../x", "a/b", "a?b", "a b", &"a".repeat(65)] {
+            assert!(action_request("saved_search_delete", Some(bad), None, None, Some(&json!({}))).is_err(), "{bad}");
+            assert!(action_request("saved_search_rename", Some(bad), None, None, Some(&json!({"name":"n"}))).is_err(), "{bad}");
+        }
+        assert!(action_request("saved_search_delete", None, None, None, Some(&json!({}))).is_err());
+        let (m, _, b) = action_request("saved_search_rename", Some("s1"), None, None, Some(&json!({"name":"新名"}))).unwrap();
+        assert_eq!((m, b), (reqwest::Method::PATCH, json!({"name":"新名"})));
+        assert!(action_request("saved_search_rename", Some("s1"), None, None, Some(&json!({"name":"n","extra":1}))).is_err());
+        let (m, p, b) = action_request("saved_search_unsave", None, None, None, Some(&json!({"value":ok}))).unwrap();
+        assert_eq!((m, p.as_str(), b["value"]["group"].as_str()), (reqwest::Method::DELETE, "/api/client/me/saved-searches", Some("posts")));
+        // 取り込みは10件まで、各項目は {name, value} だけ。
+        let item = json!({"name":"猫","value":ok});
+        let (_, _, b) = action_request("saved_search_import", None, None, None, Some(&json!({"items":[item.clone()]}))).unwrap();
+        assert_eq!(b["import"].as_array().unwrap().len(), 1);
+        assert!(action_request("saved_search_import", None, None, None, Some(&json!({"items":vec![item.clone(); 11]}))).is_err());
+        assert!(action_request("saved_search_import", None, None, None, Some(&json!({"items":[{"name":"n","value":ok,"x":1}]}))).is_err());
+        assert!(action_request("saved_search_import", None, None, None, Some(&json!({"items":[],"x":1}))).is_err());
+    }
+    #[test]
+    fn adult_set_sends_two_booleans_only() {
+        let (m, p, b) = action_request("adult_set", None, None, None, Some(&serde_json::json!({"enabled":true,"ageConfirmed":true}))).unwrap();
+        assert_eq!(m, reqwest::Method::PUT);
+        assert_eq!(p, "/api/client/adult");
+        assert_eq!(b, serde_json::json!({"enabled":true,"ageConfirmed":true}));
+        assert!(action_request("adult_set", None, None, None, Some(&serde_json::json!({"enabled":"yes"}))).is_err());
+        assert!(action_request("adult_set", None, None, None, Some(&serde_json::json!({"enabled":true,"x":1}))).is_err());
+        assert!(action_request("adult_set", Some("t"), None, None, Some(&serde_json::json!({"enabled":true}))).is_err());
+        assert_eq!(client_path("adult"), Some("/api/client/adult"));
     }
 }

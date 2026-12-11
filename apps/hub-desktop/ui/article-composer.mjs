@@ -1,3 +1,4 @@
+import {bindAdLabel} from './referral-ad.mjs';
 const uuid=value=>typeof value==='string'&&value.length===36&&/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/u.test(value);
 const id=value=>typeof value==='string'&&value.length<=128&&!/\p{Cc}/u.test(value)&&/^[A-Za-z0-9_-]+$/u.test(value);
 const exact=(value,keys)=>value&&typeof value==='object'&&!Array.isArray(value)&&Reflect.ownKeys(value).length===keys.length&&keys.every(key=>Object.hasOwn(value,key));
@@ -42,6 +43,7 @@ export function createArticleComposer({document,form,toggle,state,invoke,getScop
   const owner=document.createElement('div');owner.className='detail-form';owner.dataset.articleComposer='controls';form.append(owner);
   const make=(tag,text,className='')=>{const node=document.createElement(tag);node.className=className;if(text!==undefined)node.textContent=text;return node;};
   const buttons={},actions=make('div',undefined,'detail-form-row'),previewBox=make('section',undefined,'detail-form'),counts=make('p','','meta');counts.setAttribute('aria-live','polite');owner.append(counts,actions,previewBox);
+  const ad=bindAdLabel({document,field:fields.body});owner.prepend(ad.badge);
   const button=(name,label,run)=>{const node=make('button',label,'head-action');node.type='button';node.dataset.articleAction=name;node.onclick=()=>{if(alive())void Promise.resolve().then(run).catch(()=>{if(alive()){state.textContent='操作を完了できませんでした。入力と公開操作は保持しています。';paint();}});};actions.append(node);buttons[name]=node;return node;};
   const submit=form.querySelector('button[type="submit"]');if(submit){submit.textContent='公開内容を確認';submit.dataset.articleAction='preview';buttons.preview=submit;}
   const raw=()=>Object.fromEntries(Object.entries(fields).map(([name,node])=>[name,node.value]));

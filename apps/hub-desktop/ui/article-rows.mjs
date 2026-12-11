@@ -85,9 +85,9 @@ export function renderArticleHome(document, items, options = {}) {
  */
 export function articleEmptyCopy(kind, { actions = {} } = {}) {
   const copy = {
-    none: { title: '記事はまだありません', body: '最初の記事を書くと、ここに並びます。', action: actions.write ? { label: '記事を書く', run: actions.write } : null },
+    none: { title: '記事はまだありません', body: '', action: null }, // 書くのは上の段の「書く」1か所（2026-11-22）
     filtered: { title: '条件に一致する記事がありません', body: '検索語や分類を変えてみてください。', action: actions.clear ? { label: '絞り込みを解除', run: actions.clear } : null },
-    drafts: { title: '下書きはありません', body: '書きかけの記事は、ここから続きを書けます。', action: actions.write ? { label: '記事を書く', run: actions.write } : null },
+    drafts: { title: '下書きはありません', body: '', action: null },
     saved: { title: '保存した記事はありません', body: '記事を保存すると、ここにまとまります。', action: null },
     tag: { title: 'このタグの記事はまだありません', body: '別のタグか、ホームの記事を見てみてください。', action: actions.home ? { label: 'ホームへ', run: actions.home } : null },
   };
@@ -99,7 +99,8 @@ export function renderArticleEmpty(document, kind, options = {}) {
   const copy = articleEmptyCopy(kind, options);
   const box = el(document, 'div', 'ar-empty');
   box.setAttribute('role', 'status');
-  box.append(el(document, 'strong', 'ar-empty-title', copy.title), el(document, 'p', 'ar-empty-body', copy.body));
+  box.append(el(document, 'strong', 'ar-empty-title', copy.title));
+  if (copy.body) box.append(el(document, 'p', 'ar-empty-body', copy.body));
   if (copy.action) {
     const button = el(document, 'button', 'btn btn-secondary ar-empty-action', copy.action.label);
     button.type = 'button';

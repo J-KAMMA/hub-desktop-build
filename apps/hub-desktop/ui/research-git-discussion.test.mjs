@@ -152,3 +152,12 @@ test('preparation connection CTA is explicit, excludes suspended accounts, and p
   f.target.querySelector('[data-research-git-discussion-connect]').click();assert.equal(connected,1);assert.equal(f.ui.state.preview.payload,payload);close(f);
 });
 
+
+test('the prepared Git source href is accepted with and without the legacy /v2 prefix',async()=>{
+  for(const href of ['/v2/research/'+p+'?commit='+hash+'#git','/research/'+p+'?commit='+hash+'#git']) {
+    const f=await fixture({prepared:{...data,source:{...source,href}}});assert.ok(f.target.querySelector('form'),href);f.dom.window.close();
+  }
+  for(const href of ['/research/'+p+'?commit='+'c'.repeat(40)+'#git','/v2beta/research/'+p+'?commit='+hash+'#git']) {
+    const f=await fixture({prepared:{...data,source:{...source,href}}});assert.equal(f.target.querySelector('form'),null,href);f.dom.window.close();
+  }
+});

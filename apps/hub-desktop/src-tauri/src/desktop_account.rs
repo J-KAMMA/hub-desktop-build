@@ -95,11 +95,20 @@ fn account_api(hub_origin: &str) -> String {
     format!("{}/account/api/v1", hub_origin.trim_end_matches('/'))
 }
 
+/// The approval page opened in the in-app window follows the app's light/dark look and hides the Hub
+/// chrome. Only the two literal values are ever appended, and only after the local port fragment.
+pub(crate) fn approval_window_url(url: &str, theme: Option<&str>) -> String {
+    match theme {
+        Some(value @ ("light" | "dark")) if url.contains("#port=") => format!("{url}&theme={value}"),
+        _ => url.to_owned(),
+    }
+}
+/// The approval page's address without its request, so its in-app tab can be closed once the link is made.
+pub(crate) fn approval_page_prefix(hub_origin: &str) -> String {
+    format!("{}/account/desktop?", hub_origin.trim_end_matches('/'))
+}
 fn approval_url(hub_origin: &str, request_id: &str) -> String {
-    let base = format!(
-        "{}/account/desktop?request={request_id}",
-        hub_origin.trim_end_matches('/')
-    );
+    let base = format!("{}request={request_id}", approval_page_prefix(hub_origin));
     match APPROVAL_PORT.load(std::sync::atomic::Ordering::SeqCst) {
         0 => base,
         port => format!("{base}#port={port}"),
@@ -330,10 +339,7 @@ fn monotonic_ms() -> u64 {
 }
 
 fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .redirect(reqwest::redirect::Policy::none())
-        .build()
+    crate::anon_http::shared_client(crate::tor_net::Dest::Account, std::time::Duration::from_secs(15), true)
         .map_err(|_| "desktop_account_network_unavailable".into())
 }
 
@@ -371,6 +377,14 @@ async fn bounded_json_detailed<T: for<'de> Deserialize<'de>>(
         .bytes()
         .await
         .map_err(|_| "desktop_account_response_invalid")?;
+    detailed_from_parts(status, &bytes)
+}
+
+/// Same as `bounded_json_detailed`, for a reply that already arrived as status and bytes (the Tor route).
+fn detailed_from_parts<T: for<'de> Deserialize<'de>>(
+    status: StatusCode,
+    bytes: &[u8],
+) -> Result<T, String> {
     if bytes.len() > MAX_RESPONSE_BYTES {
         return Err("desktop_account_response_too_large".into());
     }
@@ -530,6 +544,15 @@ pub async fn assertion_with(
     hub_origin: &str,
     extra: serde_json::Value,
 ) -> Result<String, String> {
+    assertion_routed(hub_origin, extra, crate::tor_net::current_route()).await
+}
+
+/// `assertion_with` over a chosen route. In anonymous mode (stage "UI over Tor", 2026-12-05) every caller gets `Route::Tor`.
+pub async fn assertion_routed(
+    hub_origin: &str,
+    extra: serde_json::Value,
+    route: crate::tor_net::Route,
+) -> Result<String, String> {
     if BREAKER
         .lock()
         .map(|b| b.remaining(monotonic_ms()).is_some())
@@ -537,7 +560,7 @@ pub async fn assertion_with(
     {
         return Err(UNAVAILABLE.into());
     }
-    let result = issue_assertion(hub_origin, extra).await;
+    let result = issue_assertion(hub_origin, extra, route).await;
     if let Ok(mut breaker) = BREAKER.lock() {
         match &result {
             Ok(_) => breaker.record_success(),
@@ -556,25 +579,62 @@ pub async fn assertion_with(
     })
 }
 
+/// POST to Account. The ordinary route is the plain client. With `Route::Tor` (anonymous P2P mode) the request goes
+/// only through the Tor sender; a Tor failure is a failure, never a retry on the plain route.
+async fn account_post<T: for<'de> Deserialize<'de>>(
+    route: crate::tor_net::Route,
+    url: String,
+    body: Option<&serde_json::Value>,
+) -> Result<T, String> {
+    // One pooled client per (route, Account isolation token): over Tor the Account stream and TLS stay alive between
+    // the challenge and the assertion POST and between calls. The Tor client has no clear-net fallback.
+    let client = crate::anon_http::shared_client_via(
+        route,
+        crate::tor_net::Dest::Account,
+        std::time::Duration::from_secs(15),
+        true,
+    )
+    .map_err(|_| "desktop_account_network_unavailable")?;
+    let mut request = client.post(url);
+    if let Some(body) = body {
+        request = request.json(body);
+    }
+    let response = request
+        .send()
+        .await
+        .map_err(|_| "desktop_account_network_unavailable")?;
+    bounded_json_detailed(response).await
+}
+
 async fn issue_assertion(
     hub_origin: &str,
     extra: serde_json::Value,
+    route: crate::tor_net::Route,
 ) -> Result<String, String> {
     let stored = load()?.ok_or("desktop_account_signed_out")?;
     let device_id = stored.device_id.ok_or("desktop_account_not_registered")?;
     let key = NodeKey::from_pkcs8_pem(&stored.private_key_pkcs8)
         .map_err(|_| "desktop_account_key_invalid")?;
-    let challenge: ChallengeResponse = bounded_json(
-        client()?
-            .post(format!(
-                "{}/desktop/devices/{device_id}/challenges",
-                account_api(hub_origin),
-            ))
-            .send()
-            .await
-            .map_err(|_| "desktop_account_network_unavailable")?,
+    let challenge: ChallengeResponse = match account_post(
+        route,
+        format!(
+            "{}/desktop/devices/{device_id}/challenges",
+            account_api(hub_origin),
+        ),
+        None,
     )
-    .await?;
+    .await
+    {
+        Ok(value) => value,
+        // Account answers {error:"not_found"} only when it has no active device with this ID
+        // (revoked, or registered against another Account). Keeping the stale ID would leave the
+        // app "registered" forever with every call failing, so drop it and ask for sign-in again.
+        Err(code) if is_unknown_device(&code) => {
+            logout()?;
+            return Err("desktop_account_signed_out".into());
+        }
+        Err(code) => return Err(code),
+    };
     let message = proof_message(&device_id, &challenge.challenge_id, &challenge.challenge);
     let mut body = serde_json::json!({ "deviceId": device_id, "challengeId": challenge.challenge_id,
         "signature": key.sign(&message) });
@@ -583,13 +643,12 @@ async fn issue_assertion(
             object.insert(key.clone(), value.clone());
         }
     }
-    let response = client()?
-        .post(format!("{}/desktop/assertions", account_api(hub_origin)))
-        .json(&body)
-        .send()
-        .await
-        .map_err(|_| "desktop_account_network_unavailable")?;
-    let issued: AssertionResponse = bounded_json_detailed(response).await?;
+    let issued: AssertionResponse = account_post(
+        route,
+        format!("{}/desktop/assertions", account_api(hub_origin)),
+        Some(&body),
+    )
+    .await?;
     if issued.assertion.len() > 4096 || issued.assertion.split('.').count() != 3 {
         return Err("desktop_account_response_invalid".into());
     }
@@ -612,8 +671,17 @@ pub fn scoped_auth_error(code: &str) -> String {
 }
 
 pub async fn assertion_if_registered(hub_origin: &str) -> Result<Option<String>, String> {
+    assertion_if_registered_via(hub_origin, crate::tor_net::current_route()).await
+}
+
+pub async fn assertion_if_registered_via(
+    hub_origin: &str,
+    route: crate::tor_net::Route,
+) -> Result<Option<String>, String> {
     match load()? {
-        Some(stored) if stored.device_id.is_some() => assertion(hub_origin).await.map(Some),
+        Some(stored) if stored.device_id.is_some() => {
+            assertion_routed(hub_origin, serde_json::json!({}), route).await.map(Some)
+        }
         _ => Ok(None),
     }
 }
@@ -625,6 +693,10 @@ pub fn logout() -> Result<(), String> {
     }
 }
 
+fn is_unknown_device(code: &str) -> bool {
+    code == "not_found"
+}
+
 pub fn proof_message(device_id: &str, challenge_id: &str, challenge: &str) -> String {
     format!("jkamma-desktop-proof-v1\n{device_id}\n{challenge_id}\n{challenge}")
 }
@@ -632,6 +704,15 @@ pub fn proof_message(device_id: &str, challenge_id: &str, challenge: &str) -> St
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_account_not_found_forgets_the_device() {
+        assert!(is_unknown_device("not_found"));
+        for code in ["desktop_account_request_failed", "desktop_account_unavailable",
+            "desktop_account_unauthorized", "device_proof_rejected", "desktop_account_network_unavailable"] {
+            assert!(!is_unknown_device(code), "{code}");
+        }
+    }
 
     #[test]
     fn scoped_auth_error_separates_unenrolled_from_unavailable() {
@@ -759,6 +840,16 @@ mod tests {
         assert_eq!(web_origin("file:///c:/x"), None);
     }
 
+    #[test]
+    fn approval_window_url_adds_only_a_known_theme_after_the_port() {
+        let with_port = "https://hub.example/account/desktop?request=r#port=50123";
+        assert_eq!(approval_window_url(with_port, Some("light")), format!("{with_port}&theme=light"));
+        assert_eq!(approval_window_url(with_port, Some("dark")), format!("{with_port}&theme=dark"));
+        assert_eq!(approval_window_url(with_port, Some("dark&x=1")), with_port);
+        assert_eq!(approval_window_url(with_port, None), with_port);
+        let without_port = "https://hub.example/account/desktop?request=r";
+        assert_eq!(approval_window_url(without_port, Some("light")), without_port);
+    }
     #[test]
     fn account_paths_cannot_be_supplied_by_the_window() {
         assert_eq!(

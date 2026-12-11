@@ -28,10 +28,7 @@
 #hub-shell #view-videos .vh-skeleton-line { width: 92%; height: 14px; }
 #hub-shell #view-videos .vh-skeleton-line.is-short { width: 58%; }
 
-/* 空の状態：16 の余白、題20/800、本文15の淡色（最大360）、副ボタンは36で1つまで。丸い絵柄は置かない。 */
-#hub-shell #view-videos .vt-empty { display: grid; justify-items: start; gap: var(--ds-space-2); grid-column: 1 / -1; box-sizing: border-box; padding: var(--ds-space-4); border: 0; background: transparent; box-shadow: none; text-align: left; }
-#hub-shell #view-videos .vt-empty-title { margin: 0; font-size: var(--ds-type-title-size); line-height: var(--ds-type-title-leading); font-weight: var(--ds-weight-heavy); font-feature-settings: "palt"; }
-#hub-shell #view-videos .vt-empty-body { max-width: 360px; margin: 0; color: var(--muted); font-size: var(--ds-type-body-size); line-height: var(--ds-type-body-leading); }
+/* 空の状態：共通の .state-panel（記号と題）。副ボタンは36で1つまで。 */
 #hub-shell #view-videos .vt-empty-action { height: 36px; min-height: 0; margin-top: var(--ds-space-2); padding: 0 var(--ds-space-4); border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: transparent; color: var(--text); font-size: var(--ds-type-body-size); font-weight: var(--ds-weight-strong); cursor: pointer; }
 #hub-shell #view-videos .vt-empty-action:hover { background: var(--interactive-hover); }
 #hub-shell #view-videos .vt-empty-action:focus-visible { outline: 2px solid var(--emphasis); outline-offset: 2px; }

@@ -97,6 +97,15 @@ export function decorateProjectPage(root, data, state = {}) {
   // 札は説明の次、中身の前。説明（先頭の p）が無ければ最初に置く。
   const first = root.querySelector(':scope > .research-summary');
   if (first) first.after(head, tabs); else root.prepend(head, tabs);
+  // プロジェクトの名前。詳細の題（#detail-title）は読み上げ専用で見えないので、開いても名前がどこにも出ていなかった（2026-11-12）。
+  // 見える形で先頭に置く。読み上げは #detail-title が受け持つので、こちらは読み上げから外す。札には振らない（常に見せる）。
+  if (typeof project.title === 'string' && project.title.trim() && !root.querySelector(':scope > .research-project-name')) {
+    const name = document.createElement('p');
+    name.className = 'research-project-name';
+    name.setAttribute('aria-hidden', 'true');
+    name.textContent = project.title;
+    root.prepend(name);
+  }
   // 文書の行（文書・コード の直下のボタン）に行の印を付ける。
   for (const node of root.querySelectorAll(':scope > button')) node.classList.add('research-doc-row');
   select(state.tab);

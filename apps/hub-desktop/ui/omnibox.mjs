@@ -25,6 +25,28 @@ const KIND_LABELS = Object.freeze({
 const TITLE_KEYS = ['title', 'name', 'displayName', 'display_name', 'handle', 'slug', 'summary', 'body'];
 const clip = value => { const text = value.replace(/\s+/gu, ' ').trim(); return text.length > 60 ? text.slice(0, 59) + '…' : text; };
 
+const SUGGEST_LABELS = Object.freeze({ tag: 'タグ', person: '人', community: 'コミュニティ', thread: 'スレッド', article: '記事', hubpedia: 'Hubpedia' });
+const SUGGEST_ICONS = Object.freeze({ tag: '#', person: '@', community: '◎', thread: '≡', article: '▤', hubpedia: '◆' });
+export const SUGGEST_MAX_CHARS = 40;
+
+/** The typed text as /api/search/suggest takes it: no control characters, at most 40 characters, null when empty. */
+export function suggestQueryText(typed) {
+  const text = [...String(typed ?? '').replace(/[\u0000-\u001f\u007f-\u009f]/gu, ' ').trim()].slice(0, SUGGEST_MAX_CHARS).join('').trim();
+  return text || null;
+}
+
+/** Rows from a /api/search/suggest body. Only same-site relative paths survive; the label is the whole row text. */
+export function suggestRows(body, limit = 8) {
+  const items = Array.isArray(body?.items) ? body.items : [];
+  const out = [];
+  for (const item of items) {
+    if (out.length >= limit) break;
+    if (!item || typeof item !== 'object' || !Object.hasOwn(SUGGEST_LABELS, item.kind)) continue;
+    if (typeof item.label !== 'string' || !item.label.trim() || typeof item.href !== 'string' || !/^\/(?!\/)[^\s\\]*$/u.test(item.href)) continue;
+    out.push({ kind: 'suggest', group: item.kind, title: clip(item.label), detail: SUGGEST_LABELS[item.kind], icon: SUGGEST_ICONS[item.kind], href: item.href });
+  }
+  return out;
+}
 /** Up to N mixed-kind rows from a Hub search body. Kinds are taken in turn so no kind crowds out the rest. */
 export function hubResultRows(body, limit = 5) {
   if (!body || typeof body !== 'object' || Array.isArray(body)) return [];
@@ -71,7 +93,7 @@ export function omniboxRows(text, { engine = DEFAULT_WEB_SEARCH_ENGINE, pages = 
     const label = webSearchLabel(engine);
     const web = url ? { kind: 'web', url, title: '「' + query + '」を' + label + 'で探す', detail: 'Web検索 · ' + label } : null;
     rows.push(...(hubFirst ? [hub, web] : [web, hub]).filter(Boolean));
-    rows.push(...hubResults.slice(0, 5));
+    rows.push(...hubResults.slice(0, 8));
   }
   const lower = query.toLocaleLowerCase(), seen = new Set(rows.map(row => row.url).filter(Boolean));
   for (const page of pages) {
@@ -83,7 +105,7 @@ export function omniboxRows(text, { engine = DEFAULT_WEB_SEARCH_ENGINE, pages = 
   return rows;
 }
 
-export function createOmnibox({ document, window, form, input, getEngine = () => DEFAULT_WEB_SEARCH_ENGINE, hubFirst = () => true, loadPages = async () => [], searchHub = null, debounceMs = 250, onHubSearch, onOpen, onOpenResult = null }) {
+export function createOmnibox({ document, window, form, input, getEngine = () => DEFAULT_WEB_SEARCH_ENGINE, hubFirst = () => true, loadPages = async () => [], searchHub = null, searchSuggest = null, debounceMs = 250, onHubSearch, onOpen, onOpenResult = null, onOpenSuggest = null }) {
   if (!document || !form || !input || typeof onHubSearch !== 'function' || typeof onOpen !== 'function') throw Error('omnibox_invalid');
   const list = document.createElement('div');
   list.id = 'toolbar-suggestions'; list.className = 'omnibox-suggestions'; list.setAttribute('role', 'listbox'); list.setAttribute('aria-label', '検索とアドレスの候補'); list.hidden = true;
@@ -114,7 +136,8 @@ export function createOmnibox({ document, window, form, input, getEngine = () =>
     hide();
     // A Hub result opens the item itself when the shell knows how; otherwise it falls back to searching its title.
     if (row.kind === 'result' && typeof onOpenResult === 'function' && onOpenResult(row.group, row.record) === true) return;
-    if (row.kind === 'hub' || row.kind === 'result') void Promise.resolve(onHubSearch(row.query));
+    if (row.kind === 'suggest' && typeof onOpenSuggest === 'function') { void Promise.resolve(onOpenSuggest(row.href, row.title)).catch(() => {}); return; }
+    if (row.kind === 'hub' || row.kind === 'result' || row.kind === 'suggest') void Promise.resolve(onHubSearch(row.query));
     else void Promise.resolve(onOpen(row.url));
   }
   function render() {
@@ -126,6 +149,7 @@ export function createOmnibox({ document, window, form, input, getEngine = () =>
     rows.forEach((row, i) => {
       const node = document.createElement('button'); node.type = 'button'; node.id = `toolbar-suggestion-${i}`; node.className = 'omnibox-row'; node.setAttribute('role', 'option'); node.dataset.kind = row.kind;
       const title = document.createElement('strong'); title.textContent = row.title;
+      if (row.kind === 'suggest') { const icon = document.createElement('span'); icon.className = 'omnibox-icon'; icon.setAttribute('aria-hidden', 'true'); icon.textContent = row.icon; node.setAttribute('aria-label', row.detail + ' ' + row.title); node.append(icon, title); node.onmousedown = event => event.preventDefault(); node.onclick = () => activate(row); list.append(node); return; }
       const detail = document.createElement('small'); detail.textContent = row.detail;
       if (row.kind === 'result') { node.setAttribute('aria-label', row.detail + ' ' + row.title); detail.className = 'omnibox-kind'; }
       node.append(title, detail);
@@ -140,7 +164,7 @@ export function createOmnibox({ document, window, form, input, getEngine = () =>
   }
   /* Hub results: debounced, one request in flight, stale answers dropped. Addresses never search Hub. */
   function scheduleHub() {
-    if (typeof searchHub !== 'function') return;
+    if (typeof searchHub !== 'function' && typeof searchSuggest !== 'function') return;
     const typed = input.value.trim();
     cancelHub();
     if (!typed || omniboxAddress(typed, getEngine())) { hubResults = []; hubFor = ''; return; }
@@ -151,7 +175,10 @@ export function createOmnibox({ document, window, form, input, getEngine = () =>
       const controller = typeof AbortController === 'function' ? new AbortController() : null;
       hubAbort = controller;
       let found = [];
-      try { found = hubResultRows(await searchHub(typed, controller?.signal), 5); } catch { found = []; }
+      try {
+        if (typeof searchSuggest === 'function') { const q = suggestQueryText(typed); found = q ? suggestRows(await searchSuggest(q, controller?.signal), 8) : []; }
+        else found = hubResultRows(await searchHub(typed, controller?.signal), 5);
+      } catch { found = []; }
       if (generation !== hubGeneration || input.value.trim() !== typed) return;
       hubAbort = null; hubResults = found; hubFor = typed;
       if (!list.hidden) render();

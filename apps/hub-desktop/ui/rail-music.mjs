@@ -5,6 +5,7 @@
 // navigate・enterBrowser など）を一切受け取らないし、呼ばない。再生の実体（音声の再生待ち・YouTube の
 // 埋め込み枠）は app.js の共有エンジンを deps 経由で使い、YouTube の枠は右列の置き場（ytHost）に置く。
 import { createArtwork, youtubeSource } from './music-youtube.mjs';
+import { radioButton } from './music-radio.mjs';
 import { railAvatar, railRow } from './rail-panels.mjs';
 import { musicMenuButton } from './music-track-menu.mjs';
 import { openLicenseLabel, licenseDeedUrl } from './content-license.mjs';
@@ -36,13 +37,14 @@ export const railTrackOf = (work) => (typeof work?.id === 'string' && HUB_TRACK.
  *  isHubOriginalWork(work)
  *  playTrack(track, queue) / enqueue(track)       共有の再生エンジン
  *  player: {state(), subscribe(fn), toggle(), prev(), next(), seek(seconds)}   共有の音声エンジンの状態（任意。あれば一覧の先頭に再生カード）
+ *          任意で mode() / toggleShuffle() / cycleRepeat() / subscribeMode(fn)（シャッフル・リピート）、volume() / setVolume(v)、remove(id)（次に再生から外す）
  *  youtube: {play(work, panel), stop(), isPlaying(workId), active(), subscribe(fn)}   共有の YouTube 枠
  *  collection({host, kind, name, artist, actions, isCurrent})   アーティスト／アルバムの頁
  *  library({host, actions, isCurrent}) / playlists({host, actions, isCurrent})
  *  posts({host, work, isCurrent}) / report({host, work, isCurrent, open}) / download(work)   作品の下に出すポスト・報告・ダウンロード
  *  nav: {visit(route)}                            右列の戻る・進む履歴に積む
  */
-export function createRailMusic({ document, host, ytHost, deps, hubAsset = null }) {
+export function createRailMusic({ document, host, ytHost, topHost = null, deps, hubAsset = null }) {
   let route = { type: 'list' };
   let disposeRoute = null;
   let unsubscribe = null;
@@ -99,7 +101,7 @@ export function createRailMusic({ document, host, ytHost, deps, hubAsset = null 
     const track = railTrackOf(work) ?? (work.kind === 'track' ? work : null);
     const open = track
       ? () => void deps.playTrack(track, queue.map((entry) => railTrackOf(entry) ?? entry))
-      : () => { if (youtubeSource(work)) { if (deps.youtube.play(work, ytHost)) lastYoutube = work; } else go({ type: 'work', work, autoplay: true }); };
+      : () => { if (youtubeSource(work)) { if (deps.youtube.play(work, ytHost, queue)) lastYoutube = work; } else go({ type: 'work', work, autoplay: true }); };
     const art = createArtwork(document, work, { hubAsset, className: 'mw-art rail-music-art' });
     item.append(railRow(document, { title: work.title || '楽曲', text: work.artist || '', avatar: art, onOpen: open }));
     const more = musicMenuButton(document, track && !HUB_TRACK.test(String(work.id ?? '')) ? { ...track, id: `music:${track.id}` } : work, { className: 'rail-music-detail' });
@@ -111,7 +113,6 @@ export function createRailMusic({ document, host, ytHost, deps, hubAsset = null 
 
   function sections(tracks, works, { limit = PREVIEW, moreRoute = null } = {}) {
     const hubWorks = works.filter((work) => deps.isHubOriginalWork(work));
-    const external = works.filter((work) => !deps.isHubOriginalWork(work));
     const hub = [...tracks.map(trackItem), ...hubWorks];
     const out = [];
     const hubQueue = hub;
@@ -119,11 +120,7 @@ export function createRailMusic({ document, host, ytHost, deps, hubAsset = null 
       out.push(heading('Hub Music', moreRoute && hub.length > limit ? () => go({ ...moreRoute, section: 'hub' }) : null),
         ...hub.slice(0, limit).map((work) => itemRow(work, hubQueue)));
     }
-    if (external.length) {
-      out.push(heading('YouTube Music', moreRoute && external.length > limit ? () => go({ ...moreRoute, section: 'external' }) : null),
-        ...external.slice(0, limit).map((work) => itemRow(work, [])));
-    }
-    return { nodes: out, empty: !hub.length && !external.length, hub, external };
+    return { nodes: out, empty: !hub.length, hub };
   }
 
   const SVG = 'http://www.w3.org/2000/svg';
@@ -131,6 +128,11 @@ export function createRailMusic({ document, host, ytHost, deps, hubAsset = null 
     prev: ['M6 5h2v14H6zM20 5v14L9 12z', true], next: ['M16 5h2v14h-2zM4 5v14l11-7z', true],
     play: ['M8 5v14l11-7z', true], pause: ['M7 5h4v14H7zM13 5h4v14h-4z', true],
     queue: ['M4 7h11M4 12h11M4 17h7M18 13v7l4-3.5z', false],
+    shuffle: ['M3 7h4l9 10h5M3 17h4l3-3.3M13 9.3 16 7h5M18 4l3 3-3 3M18 14l3 3-3 3', false],
+    repeat: ['M4 11V9a2 2 0 0 1 2-2h13M16 4l3 3-3 3M20 13v2a2 2 0 0 1-2 2H5M8 20l-3-3 3-3', false],
+    repeatOne: ['M4 11V9a2 2 0 0 1 2-2h13M16 4l3 3-3 3M20 13v2a2 2 0 0 1-2 2H5M8 20l-3-3 3-3M11.5 10.5l1-.5v4', false],
+    volume: ['M4 9h3l5-4v14l-5-4H4zM16 9a4 4 0 0 1 0 6M18.5 6.5a7.5 7.5 0 0 1 0 11', false],
+    mute: ['M4 9h3l5-4v14l-5-4H4zM16 9.5l5 5M21 9.5l-5 5', false],
   };
   function icon(name) {
     const svg = document.createElementNS(SVG, 'svg');
@@ -173,19 +175,60 @@ export function createRailMusic({ document, host, ytHost, deps, hubAsset = null 
     const bar = el(document, 'input', 'rp-bar');
     bar.type = 'range'; bar.min = '0'; bar.max = '100'; bar.step = '1'; bar.value = '0'; bar.setAttribute('aria-label', '再生位置');
     seek.append(cur, bar, total);
-    const prev = roundButton('prev', '前の曲', () => player.prev());
+    const prev = roundButton('prev', '前の曲', () => { if (current?.kind === 'youtube') deps.youtube.prev?.(); else player.prev(); });
     const toggle = roundButton('play', '再生', () => {}, 'rp-play');
-    const next = roundButton('next', '次の曲', () => player.next());
+    const next = roundButton('next', '次の曲', () => { if (current?.kind === 'youtube') deps.youtube.next?.(); else player.next(); });
     const queueBtn = roundButton('queue', '次に再生', () => { queueOpen = !queueOpen; queueBtn.setAttribute('aria-pressed', String(queueOpen)); onQueueToggle(); });
     queueBtn.setAttribute('aria-pressed', String(queueOpen));
+    // シャッフル・リピートは共有エンジンの値（下の再生バー・小窓と同じ）。押すたびにエンジンが変わり、描き直しは購読で届く。
+    const hasMode = typeof player.mode === 'function';
+    const shuffleBtn = hasMode ? roundButton('shuffle', 'シャッフル', () => { player.toggleShuffle(); paintMode(); }, 'rp-mode') : null;
+    const repeatBtn = hasMode ? roundButton('repeat', 'リピート', () => { player.cycleRepeat(); paintMode(); }, 'rp-mode') : null;
     const controls = el(document, 'div', 'rp-controls');
-    controls.append(prev, toggle, next, queueBtn);
-    card.append(art, meta, seek, controls);
+    controls.append(...[shuffleBtn, prev, toggle, next, repeatBtn].filter(Boolean));
+    const extras = el(document, 'div', 'rp-extras');
+    let volumeBar = null, muteBtn = null, lastVolume = 0.8;
+    if (typeof player.volume === 'function') {
+      muteBtn = roundButton('volume', 'ミュート', () => {
+        const value = player.volume();
+        if (value > 0) { lastVolume = value; player.setVolume(0); } else player.setVolume(lastVolume > 0 ? lastVolume : 0.8);
+        paintMode();
+      }, 'rp-mute');
+      volumeBar = el(document, 'input', 'rp-bar rp-volume');
+      volumeBar.type = 'range'; volumeBar.min = '0'; volumeBar.max = '100'; volumeBar.step = '1'; volumeBar.setAttribute('aria-label', '音量');
+      volumeBar.addEventListener('input', () => { player.setVolume(Number(volumeBar.value) / 100); paintMode(); });
+      extras.append(muteBtn, volumeBar);
+    }
+    extras.append(queueBtn);
+    card.append(art, meta, seek, controls, extras);
+    function paintMode() {
+      if (hasMode) {
+        const mode = player.mode();
+        shuffleBtn.setAttribute('aria-pressed', String(mode.shuffle === true));
+        shuffleBtn.setAttribute('aria-label', mode.shuffle ? 'シャッフルをオフ' : 'シャッフル'); shuffleBtn.title = shuffleBtn.getAttribute('aria-label');
+        const repeat = mode.repeat === 'all' || mode.repeat === 'one' ? mode.repeat : 'off';
+        repeatBtn.dataset.repeat = repeat;
+        repeatBtn.setAttribute('aria-pressed', String(repeat !== 'off'));
+        if (repeatBtn.dataset.icon !== repeat) { setIcon(repeatBtn, repeat === 'one' ? 'repeatOne' : 'repeat'); repeatBtn.dataset.icon = repeat; }
+        const label = repeat === 'all' ? 'すべてリピート' : repeat === 'one' ? '1曲リピート' : 'リピート';
+        repeatBtn.setAttribute('aria-label', label); repeatBtn.title = label;
+      }
+      if (volumeBar) {
+        const value = Math.round(Math.min(1, Math.max(0, Number(player.volume()) || 0)) * 100);
+        if (document.activeElement !== volumeBar) volumeBar.value = String(value);
+        volumeBar.style.setProperty('--rp-fill', `${value}%`);
+        const muted = value === 0;
+        if (muteBtn.dataset.icon !== String(muted)) { setIcon(muteBtn, muted ? 'mute' : 'volume'); muteBtn.dataset.icon = String(muted); }
+        muteBtn.setAttribute('aria-label', muted ? 'ミュートを解除' : 'ミュート'); muteBtn.title = muteBtn.getAttribute('aria-label');
+      }
+    }
+    paintMode();
+    const stopMode = typeof player.subscribeMode === 'function' ? player.subscribeMode(paintMode) : null;
     let dragging = false, shownKey = null, shownArtist = '', current = null;
     bar.addEventListener('pointerdown', () => { dragging = true; });
     bar.addEventListener('pointerup', () => { dragging = false; });
     bar.addEventListener('input', () => { cur.textContent = clock(Number(bar.value)); });
-    bar.addEventListener('change', () => { dragging = false; if (!bar.disabled) player.seek(Number(bar.value)); });
+    bar.addEventListener('change', () => { dragging = false; if (bar.disabled) return; if (current?.kind === 'youtube') deps.youtube.seek?.(Number(bar.value)); else player.seek(Number(bar.value)); });
     artist.onclick = () => { if (shownArtist) go({ type: 'artist', name: shownArtist.slice(0, 128) }); };
     toggle.onclick = () => {
       if (current?.kind === 'youtube') deps.youtube.stop();
@@ -218,11 +261,13 @@ export function createRailMusic({ document, host, ytHost, deps, hubAsset = null 
       setIcon(toggle, playing ? 'pause' : 'play');
       toggle.setAttribute('aria-label', kind === 'youtube' ? '再生を閉じる' : playing ? '一時停止' : '再生');
       toggle.disabled = !work;
-      prev.disabled = kind !== 'engine' || !state.hasPrev;
-      next.disabled = kind !== 'engine' || !state.hasNext;
-      seek.hidden = kind === 'youtube';
-      bar.disabled = kind !== 'engine' || !(state.duration > 0);
-      if (kind === 'engine') {
+      prev.disabled = kind === 'youtube' ? deps.youtube.hasPrev?.() !== true : kind !== 'engine' || !state.hasPrev;
+      next.disabled = kind === 'youtube' ? deps.youtube.hasNext?.() !== true : kind !== 'engine' || !state.hasNext;
+      const yt = kind === 'youtube' ? deps.youtube.position?.() ?? null : null;
+      if (yt) state = { ...(state ?? {}), currentTime: yt.time, duration: yt.duration };
+      seek.hidden = kind === 'youtube' && !(yt?.duration > 0);
+      bar.disabled = (kind !== 'engine' && !yt) || !(state?.duration > 0);
+      if (kind === 'engine' || (yt && yt.duration > 0)) {
         bar.max = String(state.duration > 0 ? state.duration : 100);
         if (!dragging) { bar.value = String(Math.min(state.currentTime, state.duration || 100)); cur.textContent = clock(state.currentTime); }
         total.textContent = clock(state.duration);
@@ -230,7 +275,7 @@ export function createRailMusic({ document, host, ytHost, deps, hubAsset = null 
       } else { bar.value = '0'; cur.textContent = '0:00'; total.textContent = '0:00'; bar.style.setProperty('--rp-fill', '0%'); }
       return state;
     }
-    return { card, update };
+    return { card, update, dispose: () => stopMode?.() };
   }
 
   function showList() {
@@ -259,13 +304,25 @@ export function createRailMusic({ document, host, ytHost, deps, hubAsset = null 
       if (sig === queueSeen) return;
       queueSeen = sig;
       queueSlot.hidden = !queueOpen || !list.length;
-      queueSlot.replaceChildren(...(queueOpen && list.length ? [heading('次に再生'), ...list.map((t) => itemRow(trackItem(t), state.queue))] : []));
+      queueSlot.replaceChildren(...(queueOpen && list.length ? [heading('次に再生'), ...list.map((t) => queueRow(t, state.queue))] : []));
+    };
+    // 次に再生の行：押すとその曲へ飛ぶ。× で待ち行列から外す。
+    const queueRow = (t, queue) => {
+      const row = itemRow(trackItem(t), queue);
+      if (typeof deps.player.remove === 'function') {
+        const label = `${t.title || '楽曲'}を次に再生から外す`;
+        const remove = button(document, '×', () => { deps.player.remove(t.id); queueSeen = null; sync(); }, 'rail-music-dequeue', label);
+        remove.title = '外す';
+        row.append(remove);
+      }
+      return row;
     };
     const view = playerCard(hubFirst, () => { queueSeen = null; sync(); });
     function sync() { const state = view.update(); paintQueue(state); markCurrent(state); }
-    host.replaceChildren(view.card, searchForm(), quick, queueSlot, ...rest);
+    if (topHost) { topHost.replaceChildren(searchForm(), quick); host.replaceChildren(view.card, queueSlot, ...rest); }
+    else host.replaceChildren(view.card, searchForm(), quick, queueSlot, ...rest);
     const stopPlayer = deps.player.subscribe(sync), stopYoutube = deps.youtube.subscribe(sync);
-    unsubscribe = () => { stopPlayer?.(); stopYoutube?.(); syncPlayer = null; };
+    unsubscribe = () => { stopPlayer?.(); stopYoutube?.(); view.dispose(); syncPlayer = null; };
     syncPlayer = sync;
     sync();
   }
@@ -293,10 +350,10 @@ export function createRailMusic({ document, host, ytHost, deps, hubAsset = null 
   function showAll(r) {
     const data = r.result ?? { tracks: deps.getTracks(), works: deps.getWorks() };
     const body = sections(data.tracks, data.works, { limit: 200 });
-    const list = r.section === 'external' ? body.external : body.hub;
-    const title = r.section === 'external' ? 'YouTube Music' : 'Hub Music';
+    const list = body.hub;
+    const title = 'Hub Music';
     host.replaceChildren(el(document, 'h3', 'rail-music-page-title', title + (r.query ? ` · 「${r.query}」` : '')),
-      ...list.slice(0, 200).map((work) => itemRow(work, r.section === 'external' ? [] : list)));
+      ...list.slice(0, 200).map((work) => itemRow(work, list)));
   }
 
   function showCollection(r) {
@@ -307,9 +364,11 @@ export function createRailMusic({ document, host, ytHost, deps, hubAsset = null 
       actions: {
         playTracks: (tracks, start) => { const index = tracks.findIndex((track) => track.id === start.id); const from = index >= 200 ? index : 0; void deps.playTrack(start, tracks.slice(from, from + 200)); },
         playWork: (work) => go({ type: 'work', work, autoplay: true }),
+        ...(typeof deps.playList === 'function' ? { playList: (works, start) => void deps.playList(works, start) } : {}),
         enqueue: (track) => deps.enqueue(track),
         openArtist: (name) => { const value = String(name ?? '').trim(); if (value) go({ type: 'artist', name: value.slice(0, 128) }); },
         openAlbum: (name, artist = '') => { const value = String(name ?? '').trim(); if (value) go({ type: 'album', name: value.slice(0, 128), artist: String(artist ?? '').trim() }); },
+        startRadio: (seed) => deps.radio?.(seed),
       } });
     disposeRoute = () => handle?.destroy?.();
   }
@@ -359,6 +418,8 @@ export function createRailMusic({ document, host, ytHost, deps, hubAsset = null 
     const paint = () => {
       if (mine !== turn) return;
       actions.replaceChildren();
+      // ラジオ（2026-11-29）：この曲から似た曲を続けて流す。公開曲も YouTube の曲も。
+      const radio = typeof deps.radio === 'function' && typeof work.id === 'string' && work.id ? radioButton(document, { className: 'rail-music-chip rail-music-radio', ariaLabel: `${work.title || '曲'}のラジオを始める`, onClick: () => deps.radio({ kind: 'seed', id: work.id }) }) : null;
       if (track) {
         actions.append(button(document, '▶ 再生', () => void deps.playTrack(track, [track]), 'rail-music-chip is-primary'),
           button(document, '次に再生', () => deps.enqueue(track), 'rail-music-chip'));
@@ -368,6 +429,7 @@ export function createRailMusic({ document, host, ytHost, deps, hubAsset = null 
           ? button(document, '再生を閉じる', () => deps.youtube.stop(), 'rail-music-chip')
           : button(document, '▶ YouTubeで再生', () => { if (!deps.youtube.play(work, ytHost)) status.textContent = '再生を始められませんでした。'; }, 'rail-music-chip is-primary'));
       } else status.textContent = 'この作品は右列で再生できる提供元がありません。';
+      if (radio) actions.append(radio);
     };
     page.append(actions, status);
     // 公開曲のライセンスとダウンロード（許可は Music の設定。押すと Hub の作品頁をブラウザで開く）。
@@ -404,6 +466,7 @@ export function createRailMusic({ document, host, ytHost, deps, hubAsset = null 
 
   function show(next) {
     reset();
+    topHost?.replaceChildren();
     route = next ?? { type: 'list' };
     switch (route.type) {
       case 'search': void showSearch(route); break;

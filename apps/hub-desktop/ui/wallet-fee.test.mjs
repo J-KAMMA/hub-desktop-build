@@ -6,7 +6,7 @@ import {ACCOUNT_UNAVAILABLE_TEXT,isAccountUnavailable} from './account-error.mjs
 const source=(await readFile(new URL('./app.js',import.meta.url),'utf8')).replace(/\r\n/g,'\n');
 const extract=(from,to)=>{const start=source.indexOf(from),end=source.indexOf(to,start);assert.ok(start>=0&&end>start);return source.slice(start,end);};
 const calls=[];
-const ctx=vm.createContext({Error,ACCOUNT_UNAVAILABLE_TEXT,isAccountUnavailable,markAccountFault:()=>{},invoke:(...args)=>{calls.push(args);throw Error('unexpected IPC');},wallet_confirm_respond:()=>{throw Error('unexpected approval');},wallet_send_contract:()=>{throw Error('unexpected signing');}});
+const ctx=vm.createContext({Error,ACCOUNT_UNAVAILABLE_TEXT,isAccountUnavailable,markAccountFault:()=>{},invoke:(...args)=>{calls.push(args);throw Error('unexpected IPC');},wallet_send_contract:()=>{throw Error('unexpected signing');}});
 vm.runInContext(extract('function shopPaymentError(error) {','function renderCartReview()')+extract('const ERROR_TEXT = {','function setBadge('),ctx);
 const format=(name,error)=>{ctx.input=error;return vm.runInContext(`${name}(input)`,ctx);};
 const codes=['wallet_fee_unavailable','wallet_fee_expired','wallet_fee_stale'];

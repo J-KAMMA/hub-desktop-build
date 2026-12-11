@@ -11,10 +11,10 @@ const slot = () => new JSDOM('<span id="rail-profile-avatar"></span>').window.do
 const resolve = (img, url) => { img.src = 'https://hub.example' + url; };
 
 test('rail profile item has an avatar slot, keeps its label, and no longer uses the person glyph', () => {
-  const button = html.match(/<button[^>]*icon-nav-item[^>]*data-view="profile"[^>]*>[\s\S]*?<\/button>/)[0];
+  const button = html.match(/<button[^>]*icon-nav-item[^>]*data-view="me"[^>]*>[\s\S]*?<\/button>/)[0];
   assert.match(button, /id="rail-profile-avatar"/);
-  assert.match(button, /aria-label="プロフィール"/);
-  assert.match(button, /title="プロフィール"/);
+  assert.match(button, /aria-label="自分"/);
+  assert.match(button, /title="自分"/);
   assert.doesNotMatch(button, /<svg/);
 });
 

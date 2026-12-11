@@ -39,7 +39,7 @@ export function opencodeEnv(paths, config) {
   });
 }
 
-const HUB_TOOL = /^hub_[a-z]+$/;
+const HUB_TOOL = /^hub_[a-z_]+$/;
 
 /** One `opencode run`. `sink` receives normalized engine events; resolves {ok, reason}. */
 export function runOpencode({ program, jail, paths, prompt, connection, token, mcp, sink }) {

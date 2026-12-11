@@ -1,5 +1,6 @@
 import { navigationTarget, SEARCH_ENGINES } from './browser-navigation.mjs';
 import { greeting } from './newtab-model.mjs';
+import { getWebSearchEngine } from './web-search.mjs';
 
 const $ = (selector) => document.querySelector(selector);
 const invoke = (...args) => window.__TAURI__.core.invoke(...args);
@@ -12,8 +13,7 @@ $('#newtab-form').onsubmit = async (event) => {
   event.preventDefault();
   const value = input.value.trim();
   if (!value) return;
-  let engine = 'google';
-  try { engine = localStorage.getItem('hub.browser.searchEngine') || engine; } catch { /* preference is optional */ }
+  const engine = getWebSearchEngine(window.localStorage);
   let target;
   try { target = navigationTarget(value, engine); }
   catch { say('Webアドレスを確認してください。'); return; }
@@ -29,9 +29,8 @@ $('#newtab-form').onsubmit = async (event) => {
 input.focus();
 
 // 検索エンジンは今の設定のまま（外へ聞かない。確定したときだけ送る）。
-let searchEngine = 'google';
-try { searchEngine = localStorage.getItem('hub.browser.searchEngine') || searchEngine; } catch { /* optional */ }
-const provider = SEARCH_ENGINES[searchEngine] ?? SEARCH_ENGINES.google;
+// アドレス欄と同じ設定（hub.desktop.webSearchEngine、既定 DuckDuckGo）を読む。
+const provider = SEARCH_ENGINES[getWebSearchEngine(window.localStorage)];
 $('#newtab-form label span').textContent = provider.label;
 input.placeholder = `${provider.label}で検索、またはアドレスを入力`;
 $('#newtab-search-note').textContent = `検索を確定すると${provider.label}へ送信します。入力中の文字は送信しません。`;
@@ -59,7 +58,7 @@ async function renderStats() {
   try {
     const stats = await invoke('browser_newtab_stats');
     const count = Number.isSafeInteger(stats?.blockedCount) && stats.blockedCount >= 0 ? stats.blockedCount : null;
-    if (count === null || stats.enabled !== true) { footer.hidden = true; return; }
+    if (!count || stats.enabled !== true) { footer.hidden = true; return; }
     $('#newtab-stat-blocked').textContent = count.toLocaleString('ja-JP');
     footer.hidden = footer.dataset.enabled === 'false';
   } catch { footer.hidden = true; }

@@ -13,7 +13,7 @@ function hubOrigin(value) {
 }
 function recipient(value) {
   const url = new URL(value.trim()); hubOrigin(url.origin);
-  if (url.username || url.password || url.search || url.hash || /[\x00-\x20\x7f\\]/.test(value) || !/^\/v2\/research\/rp_[a-f0-9]{32}$/.test(url.pathname)) throw Error('宛先は受信先Hubの完全なプロジェクトURLを入力してください。');
+  if (url.username || url.password || url.search || url.hash || /[\x00-\x20\x7f\\]/.test(value) || !/^(?:\/v2)?\/research\/rp_[a-f0-9]{32}$/.test(url.pathname)) throw Error('宛先は受信先Hubの完全なプロジェクトURLを入力してください。');
   return url.href;
 }
 

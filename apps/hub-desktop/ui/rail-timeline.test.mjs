@@ -54,23 +54,24 @@ const communities=[
  {id:'c3',name:'秘密',visibility:'private',memberCount:5000},
  {id:'c4',name:'参加済み',visibility:'public',memberCount:10,lastMessageAt:iso(1)},
  {id:'c5',name:'可視性なし',memberCount:7000}];
-const conversations={currentProfileId:'me',profiles:[{id:'me',displayName:'私'},{id:'u1',displayName:'A'},{id:'u2',displayName:'B'},{id:'u3',displayName:'C'}],
- conversations:[{id:'dm1',participantIds:['me','u1'],lastMessageAt:iso(0.2),unreadCountByProfileId:{me:0}},
-  {id:'g1',participantIds:['me','u1','u2','u3'],lastMessageAt:iso(0.1),unreadCountByProfileId:{me:3}}]};
-const models=tl.groupModels({communities,memberships:[{communityId:'c4',status:'active'},{communityId:'c1',status:'left'}],conversations});
+const deviceGroups=[{gref:'gr-aaaaaaaa',name:'A、B、C',kind:'group',admin:true,owner:true,people:4,devices:6,lastText:'',lastAt:NOW-0.1*86400000,unread:3,leaving:false},
+  {gref:'gr-bbbbbbbb',name:'配信',kind:'channel',admin:false,owner:false,people:9,devices:9,lastText:'',lastAt:NOW-5*86400000,unread:0,leaving:false},
+  {gref:'gr-cccccccc',name:'抜け中',kind:'group',admin:false,owner:false,people:2,devices:2,lastText:'',lastAt:1,unread:0,leaving:true}];
+const models=tl.groupModels({communities,memberships:[{communityId:'c4',status:'active'},{communityId:'c1',status:'left'}],deviceGroups});
 
-test('groups: private groups come only from 3+ person conversations and never reach おすすめ or 人気',()=>{
+test('groups: private groups come only from the device groups (dm_group_list), skip leaving ones, and never reach おすすめ or 人気',()=>{
  const priv=models.filter(m=>m.kind==='private');
- assert.deepEqual(priv.map(m=>m.id),['g1']);
- assert.equal(priv[0].title,'A、B、C');assert.equal(priv[0].unread,3);
+ assert.deepEqual(priv.map(m=>m.id),['gr-aaaaaaaa','gr-bbbbbbbb']);
+ assert.equal(priv[0].title,'A、B、C');assert.equal(priv[0].unread,3);assert.equal(priv[0].owner,true);
+ assert.equal(priv[1].channel,true);assert.equal(priv[1].owner,false);
  for(const sort of ['recommended','popular']){
   const ranked=tl.rankGroups(models,sort,{terms:['写真']});
   assert.ok(ranked.every(m=>m.kind==='public'&&m.visibility==='public'&&!m.joined),sort);
-  assert.ok(!ranked.some(m=>['c3','c5','g1','c4'].includes(m.id)),`${sort} excludes private, unknown-visibility and joined`);
+  assert.ok(!ranked.some(m=>['c3','c5','gr-aaaaaaaa','gr-bbbbbbbb','c4'].includes(m.id)),`${sort} excludes private, unknown-visibility and joined`);
  }
  assert.equal(tl.rankGroups(models,'recommended',{terms:['写真']})[0].id,'c1','interest wins');
  assert.equal(tl.rankGroups(models,'popular')[0].id,'c2','members stand in for activity');
- assert.deepEqual(tl.rankGroups(models,'joined').map(m=>m.id),['g1','c4'],'joined = public member + private, newest first');
+ assert.deepEqual(tl.rankGroups(models,'joined').map(m=>m.id),['gr-aaaaaaaa','c4','gr-bbbbbbbb'],'joined = public member + device groups, newest first');
  const heated=tl.groupModels({communities:[{id:'x',name:'x',visibility:'public',memberCount:1,recentMessageCount:99},{id:'y',name:'y',visibility:'public',memberCount:500}]});
  assert.equal(tl.rankGroups(heated,'popular')[0].id,'x','server activity count is preferred when present');
 });
@@ -86,7 +87,8 @@ function build(t,{signedIn=true,feed=null,observe=null,calls=[],rank=null}={}){
   }
   if(name==='hub_resource'&&args.resource==='threads')return {threads:[{id:'t1',title:'旅の話',postCount:4,updatedAt:iso(1),boardKey:'b'},{id:'t2',title:'x',postCount:1,updatedAt:iso(3),authorProfileId:'me'}],hasMore:false};
   if(name==='hub_resource'&&args.resource==='communities')return {communities,memberships:[{communityId:'c4',status:'active'}]};
-  if(name==='hub_client'&&args.name==='conversations')return conversations;
+  if(name==='dm_group_list')return deviceGroups;
+  if(name==='hub_client'&&args.name==='conversations')throw new Error('410 dm_moved_to_device');
   if(name==='hub_client'&&/_rankings_/.test(args.name)&&rank)return rank(args);
   if(name==='hub_detail'&&args.name==='sidebar')return {followedTags:['旅'],channels:[]};
   throw new Error('unexpected '+name);};
@@ -208,12 +210,13 @@ test('signed in: groups use community rankings; 参加中 also lists private gro
  assert.deepEqual(ctx.opened.at(-1),['group','public','c1']);
  ctx.document.querySelector('[data-rail-subtab="joined"]').click();await flush();
  const rows=[...ctx.document.querySelectorAll('.rail-tl-list .post')];
- assert.equal(rows.length,3,'two communities + the 3-person chat');
+ assert.equal(rows.length,4,'two communities + the two device groups');
  assert.ok(rows.some(r=>r.classList.contains('rail-tl-group--private')),'private chat is merged in');
- assert.equal(ctx.document.querySelectorAll('.rail-tl-lock').length,2,'a private community and a private chat show the lock');
+ assert.equal(ctx.document.querySelectorAll('.rail-tl-lock').length,3,'a private community and the device groups show the lock');
  ctx.document.querySelector('[data-rail-subtab="popular"]').click();await flush();
  assert.equal(asked.at(-1),'community_rankings_popular');
- assert.equal(ctx.calls.filter(c=>c[0]==='hub_client'&&c[1].name==='conversations').length,1,'conversations are read only for 参加中');
+ assert.equal(ctx.calls.filter(c=>c[0]==='hub_client'&&c[1].name==='conversations').length,0,'the server conversations (410) are never read');
+ assert.equal(ctx.calls.filter(c=>c[0]==='dm_group_list').length,1,'device groups are read only for 参加中');
 });
 
 test('noSignals shows an icon with a few words, not an explanation',async t=>{

@@ -6,7 +6,7 @@ const node = (document, tag, text, className = '') => {
   if (text !== undefined) element.textContent = text;
   return element;
 };
-const emptyState = () => ({status: '招待を作るか、届いた招待リンクを貼り付けて接続します。', code: '', ready: false, verified: false, remoteVerified: false});
+const emptyState = () => ({status: '', code: '', ready: false, verified: false, remoteVerified: false});
 function destination(value) {
   if (typeof value !== 'string' || value.length > 4096 || /[\x00-\x20\x7f\\]/.test(value)) throw Error('招待先のURLを確認してください。');
   const url = new URL(value);
@@ -141,12 +141,12 @@ export function initP2PTransfer(target, {invoke, sendFile, invitationUrl, onRece
     const children = [node(document, 'h4', ai ? 'スマホとつなぐ' : '端末間でファイルを送受信'), notice(state.status)];
     if (error) children.push(notice(error, true));
     if (!limitValid) children.push(notice('ファイル上限は1バイト〜16MiBで設定してください。', true));
-    children.push(node(document, 'p', ai ? '依頼と返答は端末間だけで送り、サーバーへ保存しません。接続開始時にGoogleのSTUNを使い、接続相手へIPアドレスが伝わる場合があります。招待リンクはスマホで開き、両方の画面の確認番号が同じことを確かめてください。' : 'ファイルは端末間で送り、サーバーへ保存しません。接続開始時にGoogleのSTUNを使い、接続相手へIPアドレスが伝わる場合があります。', 'meta'));
+    children.push(node(document, 'p', ai ? '接続相手へIPアドレスが伝わる場合があります。両方の画面の確認番号が同じことを確かめてください。' : 'ファイルは端末間で送り、サーバーへ保存しません。接続開始時にGoogleのSTUNを使い、接続相手へIPアドレスが伝わる場合があります。', 'meta'));
     if (!role) {
       relaySelect.disabled = busy || !initialized; linkInput.disabled = busy || !initialized;
       const relayLabel = node(document, 'label', '接続サービス'); relayLabel.append(relaySelect); children.push(relayLabel);
-      children.push(node(document, 'p', `現在のHub: ${origin || '確認中…'} · テスト中継は接続元が制限されています。つながらない場合は両方のHubが許可された中継で招待を作り直してください。`, 'meta'));
-      const settings = node(document, 'details', undefined, 'detail-form'); settings.append(node(document, 'summary', '直接つながらない場合のTURN設定'), node(document, 'p', '利用可能なTURN中継を両端末に設定して、新しい招待で接続します。認証情報はこの画面のメモリだけに保持します。', 'meta'));
+      children.push(node(document, 'p', `現在のHub: ${origin || '確認中…'}`, 'meta'));
+      const settings = node(document, 'details', undefined, 'detail-form'); settings.append(node(document, 'summary', '直接つながらない場合のTURN設定'), node(document, 'p', '認証情報はこの画面のメモリだけに保持します。', 'meta'));
       for (const [labelText, input] of [['TURN URL', turnUrl], ['TURN 利用者名', turnUser], ['TURN 認証情報', turnSecret], ['TURN 中継のみ使う', turnOnly]]) { input.disabled = busy; const label = node(document, 'label', labelText); label.append(input); settings.append(label); }
       children.push(settings);
       children.push(button('接続の招待を作る', () => run(() => start()), busy || !initialized || !origin || !limitValid));

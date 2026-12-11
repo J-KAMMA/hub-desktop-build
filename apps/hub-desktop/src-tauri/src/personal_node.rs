@@ -1,3 +1,4 @@
+use crate::anon_http::AnonRoute as _;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use rand::RngCore;
 use serde::{Deserialize, Serialize};
@@ -20,6 +21,8 @@ pub struct PersonalNodeService {
     /// ファイルにも書かれる。混ぜた時点で、出すつもりのないものが出る。
     key: Option<Arc<crate::node_identity::NodeKey>>,
     encryption_key: Option<Arc<crate::content_e2ee::NodeEncryptionKey>>,
+    /// 根鍵の耐量子の相棒（ML-DSA-65）。同じ端末の保管庫に置く。根鍵が無い端末では持たない。
+    pq_key: Option<Arc<crate::pq_identity::PqKey>>,
     append_lock: Arc<Mutex<()>>,
     artifact_lock: Arc<Mutex<()>>,
     delivery_lock: Arc<Mutex<()>>,
@@ -102,10 +105,24 @@ impl PersonalNodeService {
             state
         };
         purge_stale_node_files(&state.storage_path);
+        let key = load_or_create_key();
+        crate::pq_identity::init_pins(app_data_dir.join("pq-pins.json"));
+        // 既存の根鍵だけを持つ利用者には、次の起動でここで ML-DSA 鍵ができる。根鍵が無ければ何も作らない。
+        let (pq_key, pq_created) = match if key.is_some() { load_or_create_pq_key() } else { None } {
+            Some((pq, created)) => (Some(pq), created),
+            None => (None, String::new()),
+        };
+        if let (Some(key), Some(pq)) = (&key, &pq_key) {
+            if let Some(did) = crate::portable_identity::did_key_from_jwk(&key.public_jwk()) {
+                // 自分の PQ 鍵は公開済みとして固定する。以後、自分の名で PQ proof の無い物は（鍵を作った日以降は）通らない。
+                crate::pq_identity::observe(&did, &pq.public_bytes(), &pq_created);
+            }
+        }
         Ok(Self {
             path,
             state: Arc::new(RwLock::new(state)),
-            key: load_or_create_key(),
+            key,
+            pq_key,
             encryption_key: load_or_create_encryption_key(),
             append_lock: Arc::new(Mutex::new(())),
             artifact_lock: Arc::new(Mutex::new(())),
@@ -137,6 +154,20 @@ impl PersonalNodeService {
     /// 秘密鍵は渡さない。署名の依頼を受けるだけ。
     pub fn sign_bytes(&self, message: &[u8]) -> Option<[u8; 64]> {
         self.key.as_ref().map(|key| key.sign_bytes(message))
+    }
+
+    /// 耐量子の相棒の鍵。ある端末の長期署名はすべて、P-256 と ML-DSA-65 の両方が付く。
+    pub fn pq_key(&self) -> Option<Arc<crate::pq_identity::PqKey>> {
+        self.pq_key.clone()
+    }
+
+    /// 長期署名の文書に署名する（Data Integrity）。PQ 鍵があればハイブリッド、無ければ従来どおり P-256 だけ。
+    /// 根鍵があって PQ 鍵だけ無い（保管庫が読めない）ときは、格下げの物を作らないよう、自分の公開済みの鍵と食い違う署名にならず None を返す。
+    pub fn sign_document(&self, did: &str, statement: serde_json::Value, issued: &str) -> Option<serde_json::Value> {
+        if self.pq_key.is_none() && crate::pq_identity::is_published(did) {
+            return None;
+        }
+        crate::portable_identity::sign_document_hybrid(&|data| self.sign_bytes(data), self.pq_key.as_deref(), did, statement, issued)
     }
 
     /// 原本の置き場。設定で保管先を変えられるので、その都度開く。
@@ -187,7 +218,7 @@ impl PersonalNodeService {
             .redirect(reqwest::redirect::Policy::none())
             .resolve(&host, addresses[0])
             .timeout(std::time::Duration::from_secs(8))
-            .build()
+            .anon(crate::tor_net::Dest::Hub).build()
             .map_err(|_| "ピア接続を準備できません")?;
         let identity = client
             .get(format!("{origin}/p2p/v1/identity"))
@@ -1095,7 +1126,7 @@ async fn public_peer_client(node_url: &str) -> Result<(reqwest::Client, String),
         .redirect(reqwest::redirect::Policy::none())
         .resolve(&host, addresses[0])
         .timeout(std::time::Duration::from_secs(10))
-        .build()
+        .anon(crate::tor_net::Dest::Hub).build()
         .map_err(|_| "ピア接続を準備できません")?;
     Ok((client, origin))
 }
@@ -1188,7 +1219,7 @@ mod tests {
         fn new()->Self {
             let root=std::env::temp_dir().join(format!("hub-node-settings-{}",uuid::Uuid::new_v4()));
             let state=NodeState::new(&root); let path=root.join("personal-node.json"); save_atomic(&path,&state).unwrap();
-            let node=PersonalNodeService {path,state:Arc::new(RwLock::new(state)),key:None,encryption_key:None,
+            let node=PersonalNodeService {path,state:Arc::new(RwLock::new(state)),key:None,pq_key:None,encryption_key:None,
                 append_lock:Arc::new(Mutex::new(())),artifact_lock:Arc::new(Mutex::new(())),delivery_lock:Arc::new(Mutex::new(()))};
             Self {node,root}
         }
@@ -1342,6 +1373,62 @@ fn load_or_create_key_pem(
     Some(pem)
 }
 
+/// 耐量子の鍵（ML-DSA-65）の保管。根鍵と同じ保管庫の保護（OS の資格情報ストアで暗号化）を使い、平文でディスクに置かない。
+/// 記録は `mldsa65-seed:<種 base64url>:<作った日時>`。種は 32 バイトだけで、公開鍵と署名鍵はここから決まる。
+const PQ_KEY_ID: &str = "6e6f6465-7071-4000-8000-6b6579000001";
+const PQ_PREFIX: &str = "mldsa65-seed:";
+
+fn parse_pq_record(record: &str) -> Option<(crate::pq_identity::PqKey, String)> {
+    let rest = record.strip_prefix(PQ_PREFIX)?;
+    let (seed, created) = rest.split_once(':')?;
+    let key = crate::pq_identity::PqKey::from_seed(&URL_SAFE_NO_PAD.decode(seed).ok()?)?;
+    chrono::DateTime::parse_from_rfc3339(created).ok()?;
+    Some((key, created.to_owned()))
+}
+
+pub(crate) fn pq_record_for(key: &crate::pq_identity::PqKey, created: &str) -> String {
+    format!("{PQ_PREFIX}{}:{created}", URL_SAFE_NO_PAD.encode(key.seed()))
+}
+
+/// 書き出し用。無ければ作らずに None。
+pub(crate) fn read_pq_record() -> Option<String> {
+    let _lock = crate::checkpoint::CheckpointStore::lock_named_wait("node-pq-identity").ok()?;
+    let store = crate::checkpoint::CheckpointStore::with_existing_key("node-pq-identity", "checkpoint-key-v1").ok()?;
+    store.load_optional_bounded::<StoredKey>(PQ_KEY_ID, MAX_KEY_RECORD).ok().flatten().map(|found| found.pkcs8_pem).filter(|r| parse_pq_record(r).is_some())
+}
+
+/// 取り込み用。前の記録は消さず退避する。`None` なら今の PQ 記録を退避して、次の起動で新しく作らせる（鍵の持ち主が変わるため）。
+pub(crate) fn replace_pq_record(record: Option<&str>) -> Result<(), String> {
+    let _lock = crate::checkpoint::CheckpointStore::lock_named_wait("node-pq-identity")?;
+    let store = crate::checkpoint::CheckpointStore::named("node-pq-identity")?;
+    match store.load_optional_bounded::<StoredKey>(PQ_KEY_ID, MAX_KEY_RECORD) {
+        Ok(Some(found)) if Some(found.pkcs8_pem.as_str()) == record => return Ok(()),
+        Ok(None) => {}
+        Ok(Some(_)) | Err(_) => store.set_aside(PQ_KEY_ID)?,
+    }
+    if let Some(record) = record {
+        parse_pq_record(record).ok_or("node_key_invalid")?;
+        store.save(PQ_KEY_ID, &StoredKey { pkcs8_pem: record.to_owned() })?;
+    }
+    Ok(())
+}
+
+fn load_or_create_pq_key() -> Option<(Arc<crate::pq_identity::PqKey>, String)> {
+    let _lock = crate::checkpoint::CheckpointStore::lock_named_wait("node-pq-identity").ok()?;
+    let store = crate::checkpoint::CheckpointStore::named("node-pq-identity").ok()?;
+    let record = load_or_create_key_pem(
+        &store,
+        PQ_KEY_ID,
+        |record| parse_pq_record(record).is_some(),
+        || {
+            let key = crate::pq_identity::PqKey::create();
+            let created = chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+            Some(pq_record_for(&key, &created))
+        },
+    )?;
+    parse_pq_record(&record).map(|(key, created)| (Arc::new(key), created))
+}
+
 fn load_or_create_encryption_key() -> Option<Arc<crate::content_e2ee::NodeEncryptionKey>> {
     const KEY_ID: &str = ENCRYPTION_KEY_ID;
     // 作成と読み取りを1つずつ通す。同時に作ると別々の鍵が上書きし合う。
@@ -1365,6 +1452,24 @@ mod key_record_tests {
     fn store(dir: &std::path::Path, key: u8) -> CheckpointStore { CheckpointStore::test(dir.to_path_buf(), [key; 32]) }
     fn created(name: &'static str) -> impl FnOnce() -> Option<String> { move || Some(name.to_owned()) }
     fn ok(pem: &str) -> bool { pem.starts_with("pem-") }
+
+    #[test]
+    fn the_ml_dsa_key_is_created_once_kept_in_the_same_store_and_restored_from_its_record() {
+        let dir = std::env::temp_dir().join(format!("hub-pq-key-{}", uuid::Uuid::new_v4()));
+        let s = store(&dir, 3);
+        let valid = |record: &str| super::parse_pq_record(record).is_some();
+        let make = || { let k = crate::pq_identity::PqKey::create(); Some(super::pq_record_for(&k, "2026-12-03T00:00:00.000Z")) };
+        let first = load_or_create_key_pem(&s, super::PQ_KEY_ID, valid, make).unwrap();
+        let again = load_or_create_key_pem(&s, super::PQ_KEY_ID, valid, make).unwrap();
+        assert_eq!(first, again, "restart keeps the same ML-DSA key");
+        assert!(!std::fs::read_dir(&dir).unwrap().filter_map(Result::ok).any(|e| std::fs::read_to_string(e.path()).is_ok_and(|t| t.contains("mldsa65-seed"))), "never stored in plain text");
+        let (key, created) = super::parse_pq_record(&first).unwrap();
+        assert_eq!(created, "2026-12-03T00:00:00.000Z");
+        assert_eq!(super::parse_pq_record(&super::pq_record_for(&key, &created)).unwrap().0.public_bytes(), key.public_bytes());
+        assert!(super::parse_pq_record("mldsa65-seed:AAAA:2026-12-03T00:00:00.000Z").is_none());
+        assert!(super::parse_pq_record("pem-a").is_none());
+        std::fs::remove_dir_all(dir).ok();
+    }
 
     #[test]
     fn creates_once_then_keeps_the_same_key() {
@@ -1541,7 +1646,7 @@ mod public_reply_tests {
             fs::create_dir_all(&root).unwrap();
             let service = PersonalNodeService {
                 path: root.join("node.json"), state: Arc::new(RwLock::new(NodeState::new(&root))),
-                key: key.then(|| Arc::new(crate::node_identity::NodeKey::create())), encryption_key: None,
+                key: key.then(|| Arc::new(crate::node_identity::NodeKey::create())), encryption_key: None, pq_key: None,
                 append_lock: Arc::new(Mutex::new(())), artifact_lock: Arc::new(Mutex::new(())), delivery_lock: Arc::new(Mutex::new(())),
             };
             Self { root, service }
@@ -1846,7 +1951,7 @@ mod confirmed_sync_tests {
             let mut state=NodeState::new(&root); state.device_name="Synthetic node".into(); state.hub_url="https://node.example".into();
             state.last_sync_at=Some(3); state.last_sync_confirmed=false;
             let node=PersonalNodeService { path:root.join("node.json"),state:Arc::new(RwLock::new(state)),
-                key:Some(Arc::new(crate::node_identity::NodeKey::create())),encryption_key:None,
+                key:Some(Arc::new(crate::node_identity::NodeKey::create())),encryption_key:None,pq_key:None,
                 append_lock:Arc::new(Mutex::new(())),artifact_lock:Arc::new(Mutex::new(())),delivery_lock:Arc::new(Mutex::new(())) };
             let peers=node.peer_store().await.unwrap();
             for url in ["https://one.example","https://two.example"] {

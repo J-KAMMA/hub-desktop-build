@@ -19,7 +19,7 @@ export function profileShareUrl(origin, handle) {
   try {
     const base = new URL(origin);
     if (base.protocol !== "https:" && base.protocol !== "http:") return null;
-    return new URL(`/v2/profile/${encodeURIComponent(handle)}`, base.origin).href;
+    return new URL(`/profile/${encodeURIComponent(handle)}`, base.origin).href;
   } catch { return null; }
 }
 
@@ -89,8 +89,8 @@ export const PROFILE_WORK_KINDS = [
   { key: "market", label: "マーケット", detail: "profile_kind", create: "出品する" },
   { key: "code", label: "コード", detail: "profile_code", create: "" },
 ];
-// タブの並び：投稿・返信・記事・動画・音楽・研究・マーケット、そのあとにその他。
-export const PROFILE_TAB_ORDER = ["posts", "replies", "articles", "videos", "music", "research", "market", "media", "threads", "code", "communities"];
+// 種類の並び（Webの左の列と同じ）：投稿・返信・メディア・スレッド・コミュニティ・記事・動画・音楽・研究・マーケット・コード。
+export const PROFILE_TAB_ORDER = ["posts", "replies", "media", "threads", "communities", "articles", "videos", "music", "research", "market", "code"];
 const KIND_KEYS = PROFILE_WORK_KINDS.filter((kind) => kind.detail === "profile_kind").map((kind) => kind.key);
 const CURSOR = /^[A-Za-z0-9_-]{1,400}$/;
 const MARKET_SOURCES = new Set(["listing", "game", "product", "classified", "work"]);
@@ -236,14 +236,12 @@ export function renderProfileActions(doc, data, deps = {}) {
  */
 export function createProfileBody(doc, data, deps) {
   const root = el(doc, "div", "profile-body");
-  const tablist = el(doc, "div", "profile-tabs");
-  tablist.setAttribute("role", "tablist");
-  tablist.setAttribute("aria-label", "プロフィールの中身");
-  // 中身の切り替えは左の列の木にある。本文には同じ選択を重ねて置かない（行は木から tab.click() で動く）。
-  tablist.hidden = true;
+  // 中身の種類の切り替えは左の列の木（profile-tree.mjs）にある。本文には札の帯を置かない。
   const panel = el(doc, "div", "profile-panel");
-  panel.setAttribute("role", "tabpanel");
-  root.append(tablist, panel);
+  panel.setAttribute("role", "region");
+  panel.setAttribute("aria-label", "プロフィールの中身");
+  root.append(panel);
+  let onChange = null;
   const content = profileContent(data);
   const handle = typeof data?.profile?.handle === "string" && HANDLE.test(data.profile.handle) ? data.profile.handle : null;
   const self = Boolean(data?.isCurrentUser);
@@ -255,7 +253,6 @@ export function createProfileBody(doc, data, deps) {
   if (canLoad) for (const kind of PROFILE_WORK_KINDS) if (present.has(kind.key)) tabs.push({ key: kind.key, label: kind.label });
   const byOrder = (a, b) => PROFILE_TAB_ORDER.indexOf(a.key) - PROFILE_TAB_ORDER.indexOf(b.key);
   tabs.sort(byOrder);
-  const buttons = new Map();
   const empty = (title, body) => deps.emptyState("user", title, body);
 
   const card = (title, meta, onOpen) => {
@@ -343,40 +340,14 @@ export function createProfileBody(doc, data, deps) {
   };
   for (const kind of PROFILE_WORK_KINDS) renderers[kind.key] = () => workNodes(kind.key);
   const select = (key) => {
-    for (const [name, button] of buttons) {
-      const on = name === key;
-      button.setAttribute("aria-selected", on ? "true" : "false");
-      button.tabIndex = on ? 0 : -1;
-      button.classList.toggle("on", on);
-    }
     panel.dataset.tab = key;
     // 種類別のタブは初めて開いたときに1ページ読む（コードは先に読み済み）。
     if (KIND_KEYS.includes(key)) { const state = workState(key); if (!state.loaded && !state.loading && !state.error) void loadWork(key, null); }
     panel.replaceChildren(...renderers[key]());
+    onChange?.(key);
   };
-  const addTab = (tab, before = null) => {
-    const button = el(doc, "button", "profile-tab");
-    button.type = "button";
-    button.setAttribute("role", "tab");
-    button.setAttribute("aria-selected", "false");
-    button.tabIndex = -1;
-    button.dataset.tab = tab.key;
-    button.append(doc.createTextNode(tab.label));
-    if (tab.key !== "posts" && tab.count !== undefined) button.append(el(doc, "span", "profile-tab-count", count(tab.count)));
-    button.onclick = () => select(tab.key);
-    button.onkeydown = (event) => {
-      if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
-      const keys = tabs.map((t) => t.key);
-      const next = keys[(keys.indexOf(tab.key) + (event.key === "ArrowRight" ? 1 : keys.length - 1)) % keys.length];
-      select(next);
-      buttons.get(next)?.focus();
-    };
-    buttons.set(tab.key, button);
-    tablist.insertBefore(button, before);
-  };
-  for (const tab of tabs) addTab(tab);
   select("posts");
-  // コードだけは公開の一覧を先に1回確かめ、1件以上返ったときだけタブを足す。順は PROFILE_TAB_ORDER で固定（届いた順にしない）。
+  // コードだけは公開の一覧を先に1回確かめ、1件以上返ったときだけ種類を足す。順は PROFILE_TAB_ORDER で固定（届いた順にしない）。
   const code = PROFILE_WORK_KINDS.find((kind) => kind.key === "code");
   const ready = canLoad
     ? (async () => {
@@ -386,15 +357,13 @@ export function createProfileBody(doc, data, deps) {
       Object.assign(workState("code"), { items: page.items, nextCursor: page.nextCursor, loaded: true });
       tabs.push({ key: "code", label: code.label });
       tabs.sort(byOrder);
-      const after = tabs[tabs.findIndex((t) => t.key === "code") + 1];
-      addTab({ key: "code", label: code.label }, after ? buttons.get(after.key) ?? null : null);
+      onChange?.(panel.dataset.tab);
     })()
     : Promise.resolve();
 
   const showConnections = (kind) => {
     const people = profilePeople(kind === "followers" ? data?.followers : data?.followingProfiles);
     const total = Number(kind === "followers" ? data?.followerCount : data?.followingCount);
-    for (const button of buttons.values()) { button.setAttribute("aria-selected", "false"); button.classList.remove("on"); }
     panel.dataset.tab = kind;
     const head = el(doc, "div", "profile-connections-head");
     const back = el(doc, "button", "head-action", "戻る");
@@ -416,5 +385,6 @@ export function createProfileBody(doc, data, deps) {
     panel.replaceChildren(...nodes);
     back.focus?.();
   };
-  return { root, select, showConnections, ready };
+  // tabs()：左の列の木が読む種類の一覧（投稿は常に、種類別は中身がある/本人のとき）。active()：いま開いている種類かつながり。
+  return { root, select, showConnections, ready, tabs: () => tabs.map((tab) => ({ ...tab })), active: () => panel.dataset.tab ?? "posts", set onChange(fn) { onChange = typeof fn === "function" ? fn : null; } };
 }

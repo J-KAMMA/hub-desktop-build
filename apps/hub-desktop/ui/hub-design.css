@@ -619,6 +619,8 @@
 .omnibox-suggestions .omnibox-row[aria-selected="true"], .omnibox-suggestions .omnibox-row:hover { background: var(--interactive); }
 .omnibox-suggestions .omnibox-row strong { overflow: hidden; font-size: var(--type-subhead); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
 .omnibox-suggestions .omnibox-row small.omnibox-kind { color: var(--muted); }
+.omnibox-suggestions .omnibox-row[data-kind="suggest"] { grid-template-columns: var(--space-5, 20px) minmax(0, 1fr); align-items: center; column-gap: var(--space-2); }
+.omnibox-suggestions .omnibox-icon { color: var(--muted); text-align: center; font-size: var(--type-subhead); }
 .omnibox-suggestions .omnibox-row small { overflow: hidden; color: var(--muted); font-size:var(--type-caption); text-overflow: ellipsis; white-space: nowrap; }
 #hub-shell .app-toolbar #toolbar-search-form { max-width: none; min-width: 0; flex: none; }
 #hub-shell.browser-active #view-browser #browser-navigation { padding: 0; margin: 0; }

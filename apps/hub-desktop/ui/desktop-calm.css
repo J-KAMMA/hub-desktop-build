@@ -80,6 +80,17 @@ html:is([data-template="paper"], [data-template="charcoal"]) #hub-shell.rail-exp
   width: 100%;
 }
 
+/* ブラウザの権限の「許可」: 主ボタンと同じ弁柄色の面（ほかのテンプレートでは browser-finish.css の線のまま）。 */
+html:is([data-template="paper"], [data-template="charcoal"]) #hub-shell #view-browser .browser-permission-actions > .browser-permission-allow:not(#_) {
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--action-text);
+}
+html:is([data-template="paper"], [data-template="charcoal"]) #hub-shell #view-browser .browser-permission-actions > .browser-permission-allow:not(#_):hover:not(:disabled) {
+  border-color: var(--action-hover);
+  background: var(--action-hover);
+}
+
 /* 投稿の行を分ける線は、列の端まで引かず、淡くする。 */
 html:is([data-template="paper"], [data-template="charcoal"]) #hub-shell #view-feed article.post:not(#_) {
   border-bottom-color: color-mix(in srgb, var(--line) 55%, transparent);
@@ -137,3 +148,17 @@ html:is([data-template="paper"], [data-template="charcoal"]) #hub-shell #rail-wa
 html:is([data-template="paper"], [data-template="charcoal"]) #hub-shell #rail-wallet .wallet-history-refresh:not(#_):not(#_):not(#_):not(#_) { color: var(--muted); font-size: var(--type-caption); font-weight: var(--weight-regular); }
 html:is([data-template="paper"], [data-template="charcoal"]) #hub-shell #rail-wallet .wallet-history .state-panel.is-compact:not(#_) { padding: var(--space-6) 0 0; border: 0; background: transparent; text-align: center; }
 html:is([data-template="paper"], [data-template="charcoal"]) #hub-shell #rail-wallet .wallet-history .state-panel.is-compact .state-body:not(#_) { color: var(--muted); }
+
+/* 右の列も、左の一覧・中央と同じ地と境目にそろえる（2026-11-27 所有者「右側の色が変になるから直して」）。 */
+html:is([data-template="paper"], [data-template="charcoal"]) #hub-shell .rail:not(#_):not(#_) { border-left-color: var(--hairline); background: var(--bg); }
+html:is([data-template="paper"], [data-template="charcoal"]) #hub-shell .rail .piw-history-search:not(#_):not(#_):not(#_) { border-color: transparent; border-radius: var(--ds-radius-pill); background: var(--interactive); }
+html:is([data-template="paper"], [data-template="charcoal"]) #hub-shell .rail .piw-history-search:focus-visible:not(#_):not(#_):not(#_) { border-color: var(--line-strong); outline: none; }
+html:is([data-template="paper"], [data-template="charcoal"]) #hub-shell .rail .piw-composer:not(#_):not(#_) { border-color: var(--line); background: var(--bg); }
+html:is([data-template="paper"], [data-template="charcoal"]) #hub-shell .rail .piw-composer:focus-within:not(#_):not(#_) { border-color: var(--line-strong); }
+
+/* 面どうしの段差をそろえる（2026-11-27 所有者「右列に限らず色の調整をしてほしい」）。
+   列の境目は --hairline（2026-11-30 所有者「境界線がくっきりしすぎている」）、それ以外の境目は --line、いま開いている所は --selected、入力欄の地は --interactive の1つずつに。 */
+html:is([data-template="paper"], [data-template="charcoal"]) #hub-shell :is(.icon-rail, .sidebar):not(#_):not(#_) { border-right-color: var(--hairline); }
+html:is([data-template="paper"], [data-template="charcoal"]) #hub-shell :is(.icon-rail .nav-item, .sidebar .sidebar-context-item, .rail-marks .rail-mark)[aria-current]:not(#_):not(#_):not(#_),
+html:is([data-template="paper"], [data-template="charcoal"]) #hub-shell :is(.icon-rail .nav-item, .sidebar .sidebar-context-item, .rail-marks .rail-mark).on:not(#_):not(#_):not(#_) { background: var(--selected); }
+html:is([data-template="paper"], [data-template="charcoal"]) #hub-shell #toolbar-search-form:not(#_):not(#_) { background: var(--interactive); }

@@ -30,7 +30,7 @@ test('project Git entry opens native history and keeps separate Web repository s
   const buttons=[...dom.window.document.querySelectorAll('button')];
   buttons.find(n=>n.textContent==='変更履歴と差分を見る').click();
   buttons.find(n=>n.textContent==='Gitの設定をWebで開く').click();
-  assert.deepEqual(calls,[['native',p],['web',`/v2/research/${p}#git`]]);
+  assert.deepEqual(calls,[['native',p],['web',`/research/${p}#git`]]);
   dom.window.close();
 });
 

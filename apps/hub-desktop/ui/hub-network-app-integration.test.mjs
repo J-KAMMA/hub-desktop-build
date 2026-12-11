@@ -39,7 +39,7 @@ test('actual app startup isolates remote Hub authorization failures and actor in
         const paths={post:'/v2/posts/same',research:'/v2/research/same'};
         return {protocol:'hub.catalog.v1',kind:args.kind,items:[{id:'same',path:paths[args.kind],title:(args.origin===a?'A':'B')+' public '+args.kind,summary:'Public metadata',updatedAt:stamp}]};
       }
-      if (name==='open_external') return {synthetic:true};
+      if (name==='browser_open_hub') return {synthetic:true};
       if (name==='commerce_catalog') return {products:[],paymentAssets:[],paymentsEnabled:false,nextCursor:null};
       if (name==='hub_resource') return {resources:[]};
       if (name==='hub_client') {if((args.name==='me'||args.name==='me_summary')) return {profile:{id:'viewer',handle:'fixture',displayName:'Fixture'}}; if(args.name==='federated_feed') return {items:[]}; throw Error('synthetic_unavailable');}
@@ -75,22 +75,22 @@ test('actual app startup isolates remote Hub authorization failures and actor in
     assert.equal(await feed().filter({hasText:'B public post'}).getAttribute('data-hub-origin'),b);
     assert.equal(await feed().filter({hasText:'A public post'}).count(),0);
     await feed().filter({hasText:'B public post'}).getByRole('button',{name:'元のHubで開く ↗',exact:true}).click();
-    assert.equal(await page.evaluate(() => window.fixture.calls.filter(c=>c.name==='open_external').at(-1)?.args.url),b+'/v2/posts/same');
+    assert.equal(await page.evaluate(() => window.fixture.calls.filter(c=>c.name==='browser_open_hub').at(-1)?.args.url),b+'/v2/posts/same');
     await goMarket();
     await page.waitForFunction(() => [...document.querySelectorAll('#view-research .hub-network-feedback')].some(n=>n.textContent.includes('a.synthetic.invalid は接続できません')));
     const bCard=market().filter({hasText:'B public research'});
     assert.equal(await bCard.count(),1);
     assert.equal(await bCard.getAttribute('data-hub-origin'),b);
     await bCard.getByRole('button',{name:'元のHubで開く ↗',exact:true}).click();
-    const canonical=await page.evaluate(() => window.fixture.calls.filter(c=>c.name==='open_external').at(-1)?.args.url);
+    const canonical=await page.evaluate(() => window.fixture.calls.filter(c=>c.name==='browser_open_hub').at(-1)?.args.url);
     assert.equal(canonical,b+'/v2/research/same');
     const outcome=await page.evaluate(async a => {
-      const f=window.fixture,start=f.calls.filter(c=>c.name==='open_external').length;
+      const f=window.fixture,start=f.calls.filter(c=>c.name==='browser_open_hub').length;
       f.oldOpen?.onclick();await f.oldShare?.onclick();
       const stale=document.querySelector(`#view-research [data-hub-origin="${a}"]`);
       stale?.querySelector('button')?.onclick();
       await [...stale?.querySelectorAll('button')??[]].find(n=>n.textContent==='投稿で紹介')?.onclick();
-      return {opens:f.calls.filter(c=>c.name==='open_external').slice(start).map(c=>c.args.url),sharePreview:document.querySelector('#composer [aria-label="投稿で紹介"]')?.hidden===false,staleVisible:!!stale};
+      return {opens:f.calls.filter(c=>c.name==='browser_open_hub').slice(start).map(c=>c.args.url),sharePreview:document.querySelector('#composer [aria-label="投稿で紹介"]')?.hidden===false,staleVisible:!!stale};
     },a);
     assert.deepEqual(outcome.opens,[],`Failed Hub card opened: ${JSON.stringify(outcome)}`);
     assert.equal(outcome.sharePreview,false,`Failed Hub card shared: ${JSON.stringify(outcome)}`);
@@ -99,7 +99,7 @@ test('actual app startup isolates remote Hub authorization failures and actor in
   await t.test('main Hub actor-change invalidates every old source card',async()=>{
     await page.evaluate(() => {window.fixture.actorChanged=true;window.fixture.actor={state:'signed_out'};window.dispatchEvent(new Event('hub-account-changed'));});
     await page.waitForFunction(() => document.querySelectorAll('.hub-network-card').length===0);
-    const calls=await page.evaluate(async()=>{const f=window.fixture,start=f.calls.filter(c=>c.name==='open_external').length;f.oldOpen?.onclick();await f.oldShare?.onclick();return f.calls.filter(c=>c.name==='open_external').slice(start);});
+    const calls=await page.evaluate(async()=>{const f=window.fixture,start=f.calls.filter(c=>c.name==='browser_open_hub').length;f.oldOpen?.onclick();await f.oldShare?.onclick();return f.calls.filter(c=>c.name==='browser_open_hub').slice(start);});
     assert.deepEqual(calls,[]);
   });
   assert.deepEqual(pageErrors,[]);

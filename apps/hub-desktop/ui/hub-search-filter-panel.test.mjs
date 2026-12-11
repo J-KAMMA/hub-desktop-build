@@ -15,7 +15,7 @@ function fixture(t) {
 }
 test('starts compact and empty with accessible labels and all supported choices', t => {
   const f = fixture(t); assert.equal(f.panel.element.tagName, 'DETAILS'); assert.equal(f.panel.element.open, false); assert.deepEqual(f.panel.value(), empty());
-  assert.equal(f.field('language').options.length, 12); assert.equal(f.field('type').options.length, 13);
+  assert.equal(f.field('language').options.length, 12); assert.equal(f.field('type').options.length, 12);
   assert.deepEqual([...f.field('currency').options].map(option => option.value), ['JPY', 'USD', 'EUR']);
   for (const name of ['from', 'to', 'maxPrice', 'currency', 'language', 'region', 'category', 'type', 'order']) assert.ok(f.field(name).getAttribute('aria-label'));
   assert.equal(f.field('from').maxLength, 10); assert.equal(f.field('to').maxLength, 10); assert.equal(f.field('region').maxLength, 80); assert.equal(f.field('category').maxLength, 80);
@@ -41,11 +41,11 @@ test('invalid price precision, dates, range and metadata block Apply while prese
 test('correcting a rejected draft clears the error and permits zero-price searches', t => {
   const f = fixture(t); f.input('maxPrice', '1.2'); f.button('条件を適用').click(); assert.equal(f.applied.length, 0);
   f.input('maxPrice', '0'); assert.equal(f.panel.element.querySelector('[role="alert"]').hidden, true);
-  f.button('条件を適用').click(); assert.equal(f.applied.length, 1); assert.equal(f.applied[0].filters.maxPrice, '0'); assert.match(f.panel.element.querySelector('summary').textContent, /設定あり/);
+  f.button('条件を適用').click(); assert.equal(f.applied.length, 1); assert.equal(f.applied[0].filters.maxPrice, '0'); assert.match(f.panel.element.querySelector('summary').textContent, /絞り込み中/);
 });
 test('Clear resets every condition and ordering before one change and one empty apply', t => {
   const f = fixture(t); f.panel.setValue({ filters: { from: '2026-10-01', to: '2026-10-06', maxPrice: '0', currency: 'EUR', language: 'ja', region: 'tokyo', category: 'books', type: 'threads' }, order: 'kind' });
-  f.button('条件を解除').click(); assert.deepEqual(f.panel.value(), empty()); assert.deepEqual(f.applied, [empty()]); assert.equal(f.changes, 1); assert.equal(f.panel.element.querySelector('summary').textContent, '検索条件');
+  f.button('条件を解除').click(); assert.deepEqual(f.panel.value(), empty()); assert.deepEqual(f.applied, [empty()]); assert.equal(f.changes, 1); assert.equal(f.panel.element.querySelector('summary').textContent, '絞り込み');
 });
 test('programmatic reset notifies only change; history replay defaults to silent and can explicitly notify', t => {
   const f = fixture(t); f.panel.setValue({ filters: { language: 'ja' }, order: 'kind' }); assert.equal(f.changes, 0); assert.equal(f.applied.length, 0);

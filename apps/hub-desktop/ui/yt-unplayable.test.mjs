@@ -51,7 +51,7 @@ test('one filter hides remembered YouTube items in every list and leaves Hub ite
   const works = [work('w1', BAD), work('w2', OK), hubWork];
   assert.deepEqual(filterWorks(works, store), [works[1], hubWork]);
   assert.deepEqual(filterResource({ videos, works, cursor: 'x' }, store), { videos: [videos[1], hubVideo], works: [works[1], hubWork], cursor: 'x' });
-  const shelves = buildShelves({ recommended: works, recent: [{ kind: 'work', work: works[0] }] });
+  const shelves = buildShelves({ recommended: works, recent: [{ kind: 'work', work: works[0] }, { kind: 'work', work: works[1] }] });
   assert.ok(shelves.every(sh => sh.entries.every(e => e.kind !== 'work' || e.work.id !== 'w1')));
   assert.ok(shelves.some(sh => sh.entries.some(e => e.work && e.work.id === 'w2')));
   assert.deepEqual(normalizeEntries(works).map(e => e.key), ['w2', hubWork.id]);

@@ -16,6 +16,7 @@ use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
+use crate::tor_net::{BoxFut, Dest, Method, Route, Sender, WireReply, WireRequest};
 use crate::media_manifest::{
     evaluate_explicit_repin, evaluate_keyset, normalize_origin, origin_key, parse_stored_manifest,
     track_uuid, verify_manifest, verify_tombstone, KeySet, Manifest, PinOutcome, Tombstone,
@@ -81,10 +82,15 @@ impl std::fmt::Display for MediaError {
 pub struct MediaP2pSettings {
     /// 他の端末から受け取る。
     pub receive_from_peers: bool,
+    /// 公開投稿を端末どうしで受け渡す（hub-object-v1）。音楽の受け取り・配布とは別の任意参加で、既定オフ。
+    pub posts: bool,
     /// この端末から配る（シード）。
     pub seed: bool,
     /// 中継（TURN）のみで接続する。
     pub relay_only: bool,
+    /// 匿名モード（docs/hub-p2p-anonymous/DESIGN.md）。オンの間、P2P に関わる通信は全部 Tor を通り、普通の接続・WebRTC・TURN へは落ちない。
+    /// 段階1は受け取りだけなので、オンの間は配布（seed）を保存しない。
+    pub anonymous: bool,
     /// 自 Hub 以外で、この端末が扱ってよい origin。
     pub allowed_origins: Vec<String>,
     pub upload_kib_per_sec: u32,
@@ -95,8 +101,10 @@ impl Default for MediaP2pSettings {
     fn default() -> Self {
         Self {
             receive_from_peers: false,
+            posts: false,
             seed: false,
             relay_only: true,
+            anonymous: false,
             allowed_origins: Vec::new(),
             upload_kib_per_sec: 512,
             cache_limit_mib: DEFAULT_CACHE_MIB,
@@ -119,7 +127,20 @@ impl MediaP2pSettings {
             return Err("settings_origin");
         }
         self.allowed_origins = origins;
+        if self.anonymous {
+            self.seed = false;
+        }
         Ok(self)
+    }
+
+    /// この設定で通信が通る経路。段階「UI over Tor」（2026-12-05）から、匿名モードがオンなら P2P がすべてオフでも
+    /// 画面の要求（Hub・Commerce・Account など）が Tor を通るので Tor を求める。オフなら Arti を作らない。
+    pub fn route(&self) -> Route {
+        if self.anonymous {
+            Route::Tor
+        } else {
+            Route::Clear
+        }
     }
 
     /// 群れの Worker へつないでよいか。両方オフなら偽。
@@ -147,37 +168,49 @@ pub trait MediaSource: Sync {
     ) -> impl Future<Output = Result<Reply, &'static str>> + Send;
 }
 
+/// 元 Hub の Music への読み取り。匿名モードでは `route` が Tor で、失敗しても普通の経路には落ちない。
 pub struct HttpSource {
-    client: reqwest::Client,
+    sender: Arc<dyn Sender>,
+    route: Route,
 }
 
 impl HttpSource {
     pub fn new() -> Check<Self> {
-        let client = reqwest::Client::builder()
-            .redirect(reqwest::redirect::Policy::none())
-            .timeout(std::time::Duration::from_secs(30))
-            .build()
-            .map_err(|_| "media_client")?;
-        Ok(Self { client })
+        Ok(Self { sender: Arc::new(GlobalSender), route: Route::Clear })
+    }
+
+    /// 設定の経路で読む（匿名モードなら Tor）。
+    pub fn for_cache(cache: &MediaCache) -> Check<Self> {
+        Ok(Self { sender: Arc::new(GlobalSender), route: cache.route() })
+    }
+
+    pub fn with_sender(sender: Arc<dyn Sender>, route: Route) -> Self {
+        Self { sender, route }
+    }
+}
+
+/// アプリの送り口（`tor_net::router()`）。
+pub struct GlobalSender;
+
+impl Sender for GlobalSender {
+    fn send<'a>(&'a self, route: Route, req: WireRequest) -> BoxFut<'a, Check<WireReply>> {
+        crate::tor_net::sender().send(route, req)
     }
 }
 
 impl MediaSource for HttpSource {
     async fn get(&self, url: &str, range: Option<(u64, u64)>, max_bytes: usize) -> Result<Reply, &'static str> {
-        let mut request = self.client.get(url);
+        let mut headers = Vec::new();
         if let Some((start, end)) = range {
-            request = request.header(reqwest::header::RANGE, format!("bytes={start}-{end}"));
+            headers.push(("range".to_owned(), format!("bytes={start}-{end}")));
         }
-        let response = request.send().await.map_err(|_| "media_network")?;
-        if response.content_length().unwrap_or(0) > max_bytes as u64 {
-            return Err("media_response_too_large");
-        }
-        let status = response.status().as_u16();
-        let body = response.bytes().await.map_err(|_| "media_network")?;
-        if body.len() > max_bytes {
-            return Err("media_response_too_large");
-        }
-        Ok(Reply { status, body: body.to_vec() })
+        let request = WireRequest { method: Method::Get, url: url.to_owned(), headers, body: Vec::new(), timeout: std::time::Duration::from_secs(30), max_reply: max_bytes, dest: Dest::Music };
+        let reply = self.sender.send(self.route, request).await.map_err(|code| match code {
+            "reply_too_large" => "media_response_too_large",
+            _ if self.route == Route::Tor => "media_anonymous_unavailable",
+            _ => "media_network",
+        })?;
+        Ok(Reply { status: reply.status, body: reply.body })
     }
 }
 
@@ -208,7 +241,15 @@ struct Index {
 }
 
 static INDEX_LOCK: Mutex<()> = Mutex::new(());
-static GLOBAL_LOG: OnceLock<Arc<Mutex<Vec<String>>>> = OnceLock::new();
+/// メディア層が送った要求の記録。`route` は、その要求が出た時の設定が選んだ経路。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NetEntry {
+    pub url: String,
+    pub route: Route,
+}
+
+type NetLog = Arc<Mutex<Vec<NetEntry>>>;
+static GLOBAL_LOG: OnceLock<NetLog> = OnceLock::new();
 
 fn lock() -> MutexGuard<'static, ()> {
     INDEX_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -238,7 +279,7 @@ pub(crate) fn write_atomic(path: &Path, bytes: &[u8]) -> Check<()> {
 #[derive(Clone)]
 pub struct MediaCache {
     root: PathBuf,
-    log: Arc<Mutex<Vec<String>>>,
+    log: NetLog,
 }
 
 impl MediaCache {
@@ -248,7 +289,7 @@ impl MediaCache {
         Self::open_with_log(storage_path, log)
     }
 
-    pub(crate) fn open_with_log(storage_path: &str, log: Arc<Mutex<Vec<String>>>) -> Check<Self> {
+    pub(crate) fn open_with_log(storage_path: &str, log: NetLog) -> Check<Self> {
         let root = PathBuf::from(storage_path).join("media-cache");
         std::fs::create_dir_all(root.join("tracks")).map_err(|_| "cache_unavailable")?;
         std::fs::create_dir_all(root.join("keysets")).map_err(|_| "cache_unavailable")?;
@@ -274,17 +315,37 @@ impl MediaCache {
         if log.len() >= NET_LOG_CAP {
             log.remove(0);
         }
-        log.push(url.to_owned());
+        let route = self.route();
+        log.push(NetEntry { url: url.to_owned(), route });
     }
 
     /// これまでにメディア層が送った要求の宛先（URL）。
     pub fn net_log(&self) -> Vec<String> {
+        self.log.lock().unwrap_or_else(|p| p.into_inner()).iter().map(|e| e.url.clone()).collect()
+    }
+
+    /// 宛先と経路（Clear か Tor）。匿名モードの試験が使う。
+    pub fn net_route_log(&self) -> Vec<NetEntry> {
         self.log.lock().unwrap_or_else(|p| p.into_inner()).clone()
+    }
+
+    /// この端末の設定が選ぶ経路。
+    pub fn route(&self) -> Route {
+        self.settings().route()
     }
 
     /// 群れの Worker へつなぐ前に必ず通す。両方オフなら何も記録せず拒否する。
     pub fn tracker_connect(&self, url: &str) -> Check<()> {
         if !self.settings().tracker_allowed() {
+            return Err("p2p_disabled");
+        }
+        self.log_request(url);
+        Ok(())
+    }
+
+    /// 投稿の受け渡し（hub-object-v1）の群れの Worker への関門。`posts` がオフなら何も出さない。音楽の設定には依らない。
+    pub fn tracker_connect_posts(&self, url: &str) -> Check<()> {
+        if !self.settings().posts {
             return Err("p2p_disabled");
         }
         self.log_request(url);
@@ -926,7 +987,7 @@ pub(crate) async fn command_audio(storage_path: &str, own_origin: &str, origin: 
         return Err(MediaError::Refused("media_track_id").to_string());
     }
     let cache = MediaCache::open(storage_path).map_err(|e| MediaError::Unavailable(e).to_string())?;
-    let source = HttpSource::new().map_err(|e| MediaError::Unavailable(e).to_string())?;
+    let source = HttpSource::for_cache(&cache).map_err(|e| MediaError::Unavailable(e).to_string())?;
     media_audio(&source, &cache, own_origin, origin, track_id, Utc::now())
         .await
         .map_err(|e| e.to_string())
@@ -937,7 +998,18 @@ pub(crate) fn command_settings_get(storage_path: &str) -> Result<MediaP2pSetting
 }
 
 pub(crate) fn command_settings_set(storage_path: &str, settings: MediaP2pSettings) -> Result<MediaP2pSettings, String> {
-    MediaCache::open(storage_path).map_err(String::from)?.set_settings(settings).map_err(String::from)
+    let cache = MediaCache::open(storage_path).map_err(String::from)?;
+    // 「Tor を求めている」印は、保存の前後どちらでも普通の経路に落ちない順に書く：
+    // 求めるときは先に印、やめるときは保存が済んでから印を消す。
+    let next = settings.clone().sanitized().map_err(String::from)?;
+    if next.route() == Route::Tor {
+        crate::tor_net::set_anonymous_requested(true).map_err(String::from)?;
+    }
+    let saved = cache.set_settings(settings).map_err(String::from)?;
+    if saved.route() == Route::Clear {
+        crate::tor_net::set_anonymous_requested(false).map_err(String::from)?;
+    }
+    Ok(saved)
 }
 
 pub(crate) fn command_clear(storage_path: &str) -> Result<(), String> {
@@ -946,7 +1018,7 @@ pub(crate) fn command_clear(storage_path: &str) -> Result<(), String> {
 
 pub(crate) async fn command_maintain(storage_path: &str) -> Result<MaintainReport, String> {
     let cache = MediaCache::open(storage_path).map_err(String::from)?;
-    let source = HttpSource::new().map_err(String::from)?;
+    let source = HttpSource::for_cache(&cache).map_err(String::from)?;
     Ok(maintain(&source, &cache, Utc::now()).await)
 }
 
@@ -956,7 +1028,7 @@ pub(crate) async fn command_attestation(storage_path: &str, origin: &str, track_
         return Err("media_unavailable:track_id".into());
     }
     let cache = MediaCache::open(storage_path).map_err(String::from)?;
-    let source = HttpSource::new().map_err(String::from)?;
+    let source = HttpSource::for_cache(&cache).map_err(String::from)?;
     let now = Utc::now();
     let url = format!("{origin}/music/api/p2p/v1/tracks/{track_id}/attestation");
     let reply = get(&source, &cache, &url, None, MAX_JSON_BYTES)
@@ -979,7 +1051,7 @@ pub(crate) async fn command_attestation(storage_path: &str, origin: &str, track_
 
 /// 試験用の口: メディア層が今まで送った要求の宛先。
 pub(crate) fn command_net_log() -> Vec<String> {
-    GLOBAL_LOG.get().map(|log| log.lock().unwrap_or_else(|p| p.into_inner()).clone()).unwrap_or_default()
+    GLOBAL_LOG.get().map(|log| log.lock().unwrap_or_else(|p| p.into_inner()).iter().map(|e| e.url.clone()).collect()).unwrap_or_default()
 }
 
 /// 使用量と曲数（設定画面の表示用）。

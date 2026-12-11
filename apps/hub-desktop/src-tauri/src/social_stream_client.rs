@@ -556,10 +556,7 @@ pub(super) async fn read(
     if before.registered != assertion.is_some() {
         return Err(DENIED.into());
     }
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(12))
-        .build()
+    let client = crate::anon_http::shared_client(crate::tor_net::Dest::Hub, Duration::from_secs(12), true)
         .map_err(|_| UNAVAILABLE)?;
     let mut request = client.get(url).header("X-Hub-Client", "desktop");
     if let Some(assertion) = assertion {

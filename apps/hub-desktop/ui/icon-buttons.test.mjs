@@ -11,7 +11,7 @@ const css = read('icon-buttons.css');
 const html = read('index.html');
 
 // 寸法を揃える対象。足すときはここと icon-buttons.css の両方へ。
-const TARGETS = ['.window-control', '.app-toolbar .toolbar-button', '.rb-button', '.rail-activity-actions .btn-icon', '.uc-tool[aria-label="閉じる"]', '.uc-tool[data-ja-label="閉じる"]', '.yt-dock-close', '.media-lightbox-close', '.community-composer-panel-close', '#browser-find-close'];
+const TARGETS = ['.app-toolbar .toolbar-button', '.rb-button', '.rail-activity-actions .btn-icon', '.uc-tool[aria-label="閉じる"]', '.uc-tool[data-ja-label="閉じる"]', '.yt-dock-close', '.media-lightbox-close', '.community-composer-panel-close', '#browser-find-close'];
 const SIZED = ['width', 'min-width', 'height', 'min-height'];
 const specificity = (selector) => (selector.match(/#[\w-]+|:not\(#_\)/g) ?? []).length;
 const rules = (text) => [...text.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}@]+)\{([^{}]*)\}/g)].map((m) => ({ selectors: m[1].split(',').map((s) => s.trim()), body: m[2] }));
@@ -53,10 +53,11 @@ test('no other rule can resize a target: every competing size rule is weaker tha
   }
 });
 
-test('the window controls fit three boxes, two gaps and a margin, and keep the danger hover', () => {
+test('the window controls fit three caption boxes and keep the caption-red close hover', () => {
   const shell = read('desktop-shell.css');
-  assert.match(shell, /--window-controls-w:\s*calc\(var\(--icon-btn\) \* 3 \+ var\(--icon-btn-gap\) \* 2 \+ var\(--space-2\)\)/);
-  assert.match(css, /\.window-control\.window-control-close:hover\s*\{[^}]*background:\s*var\(--danger\)/);
+  // The caption buttons are Windows 11 style now (46px flush, no gap): see caption-buttons.test.mjs. They are no longer icon-buttons.css targets.
+  assert.match(shell, /--window-controls-w:\s*calc\(var\(--caption-btn-w\) \* 3\)/);
+  assert.match(shell, /window-control-close:hover\s*\{[^}]*background:\s*var\(--caption-close-bg\)/);
 });
 
 test('only a × with no neighbouring button gets the 44px hit extender', () => {
@@ -70,5 +71,5 @@ test('every window control and toolbar button in index.html is covered by a targ
   for (const cls of ['window-control', 'toolbar-button', 'rb-button']) {
     assert.ok(html.includes(`class="${cls}`) || html.includes(` ${cls} `) || html.includes(` ${cls}"`), cls);
   }
-  assert.ok(TARGETS.some((t) => t.includes('.window-control')) && TARGETS.some((t) => t.includes('.toolbar-button')) && TARGETS.some((t) => t.includes('.rb-button')));
+  assert.ok(TARGETS.some((t) => t.includes('.toolbar-button')) && TARGETS.some((t) => t.includes('.rb-button')));
 });

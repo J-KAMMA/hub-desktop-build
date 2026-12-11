@@ -51,7 +51,7 @@ test('every control that existed before the redesign is still in the settings sc
   for(const id of ['settings-identity','settings-appearance','settings-cache','settings-media-p2p','settings-state','settings-notifications','settings-dm','settings-muted','settings-sensitive','settings-save','settings-ai','settings-browser','settings-about'])one(`#${id}`);
   for(const key of ['state','copy','login','logout'])one(`[data-account="${key}"]`);
   for(const view of ['profile','wallet','node'])one(`[data-open-view="${view}"]`);
-  assert.deepEqual([...d.querySelectorAll('#settings-dm option')].map(o=>o.value),['mutuals','following','nobody']);
+  assert.ok(d.querySelector('#settings-dm #settings-dm-control'),'the native DM panel host');
   assert.equal(d.querySelector('#settings-muted').maxLength,4000);
   // 外観
   for(const [name,values] of [['textSize',['normal','large','xlarge']],['density',['normal','roomy']]])
@@ -65,8 +65,8 @@ test('every control that existed before the redesign is still in the settings sc
   one('#settings-browser input[type=checkbox]');
   // 詳細
   const identityButtons=[...d.querySelectorAll('#settings-identity button')].map(b=>b.textContent);
-  for(const label of ['引っ越し宣言を作る','登録文を作る'])assert.ok(identityButtons.includes(label),label);
-  assert.equal(d.querySelectorAll('#settings-identity input[type=url]').length,3);
+  for(const label of ['書き出す','取り込む','引っ越す','根鍵を公開','旧ハブなしで移転','鍵を替える文を作る'])assert.ok(identityButtons.includes(label),label);
+  assert.equal(d.querySelectorAll('#settings-identity input[type=url]').length,2);
   assert.equal(d.querySelector('#settings-identity input[aria-label^="公開している根鍵"]')!==null,true);
   // AIの接続
   assert.ok([...d.querySelectorAll('#settings-ai button')].some(b=>b.textContent==='＋ 接続を追加'));
@@ -173,7 +173,7 @@ test('wiring: both save buttons send the same full settings, and the search is c
   assert.match(app,/for \(const save of settingsSaves\(\)\) save\.onclick = saveSettings/);
   assert.match(app,/createSettingsSearch\(\{ document, input: settingsSearchInput/);
   assert.match(app,/update_settings/);
-  for(const key of ['notifications','directMessages','mutedTerms','showSensitive'])assert.match(app,new RegExp(`${key}`));
+  for(const key of ['notifications','mutedTerms','showSensitive'])assert.match(app,new RegExp(`${key}`));
   assert.ok(html.includes('id="settings-save-safety"'));
 });
 

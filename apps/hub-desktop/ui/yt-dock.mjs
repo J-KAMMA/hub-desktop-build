@@ -35,9 +35,13 @@ export function createYouTubeDock({ document, invoke = async () => {}, stage = (
   const back = document.createElement('button'); back.type = 'button'; back.className = 'yt-dock-back'; back.textContent = '詳細へ'; back.title = '再生していた画面に戻る';
   const close = document.createElement('button'); close.type = 'button'; close.className = 'yt-dock-close'; close.textContent = '×'; close.title = '再生を閉じる'; close.setAttribute('aria-label', '再生を閉じる');
   const toggle = document.createElement('button'); toggle.type = 'button'; toggle.className = 'yt-dock-toggle'; toggle.textContent = '▶'; toggle.title = '再生'; toggle.setAttribute('aria-label', '再生');
-  head.append(text, toggle, back, close);
+  // ラジオ（2026-11-29）の「次の曲」。局の再生のときだけ出す。
+  const skip = document.createElement('button'); skip.type = 'button'; skip.className = 'yt-dock-skip'; skip.textContent = '›|'; skip.title = '次の曲'; skip.setAttribute('aria-label', '次の曲'); skip.hidden = true;
+  head.append(text, toggle, skip, back, close);
   const body = document.createElement('div'); body.className = 'yt-dock-body';
-  host.append(head, body);
+  // 流れるコメント（video-danmaku.mjs）の重ね先。本体の iframe とは別の要素で、Hub が描くだけ。小窓では隠す。
+  const overlay = document.createElement('div'); overlay.className = 'yt-dock-overlay'; overlay.setAttribute('aria-hidden', 'true');
+  host.append(head, body, overlay);
   document.body.append(host);
 
   let waitFrames = 0, current = null, slot = null, mini = false, position = readPosition(storage), sentHole = '';
@@ -51,7 +55,7 @@ export function createYouTubeDock({ document, invoke = async () => {}, stage = (
 
   // 埋め込みの再生状態は enablejsapi の postMessage で受け取る。dock の iframe 以外と、YouTube 以外の送り元は無視する。
   const frameWindow = () => body.querySelector('iframe')?.contentWindow ?? null;
-  const command = func => { try { frameWindow()?.postMessage(JSON.stringify({ event: 'command', func, args: [] }), YT_ORIGIN); } catch { /* 送れなくても枠は壊さない */ } };
+  const command = (func, args = []) => { try { frameWindow()?.postMessage(JSON.stringify({ event: 'command', func, args }), YT_ORIGIN); } catch { /* 送れなくても枠は壊さない */ } };
   const pause = () => { command('pauseVideo'); if (current?.playingNow) { current.playingNow = false; notify(); } };
   const listen = () => {
     const win = frameWindow(), key = current?.key;
@@ -86,8 +90,20 @@ export function createYouTubeDock({ document, invoke = async () => {}, stage = (
     if (data && data.event === 'onError' && isUnplayableCode(data.info)) { fail(current.id); return; }
     if (data && data.event === 'onError' && isTransientCode(data.info)) { fail(current.id, false); return; }
     if (!data || (data.event !== 'infoDelivery' && data.event !== 'onStateChange')) return;
+    // 再生位置（右列のシークバー用）。秒が変わったときだけ知らせる。
+    if (data.event === 'infoDelivery' && data.info && typeof data.info === 'object') {
+      const t = Number(data.info.currentTime), d = Number(data.info.duration);
+      let moved = false;
+      if (Number.isFinite(d) && d > 0 && d !== current.duration) { current.duration = d; moved = true; }
+      if (Number.isFinite(t) && t >= 0) { if (Math.floor(t) !== Math.floor(current.time ?? -1)) moved = true; current.time = t; }
+      if (moved) notify();
+    }
     const code = data.event === 'onStateChange' ? data.info : data.info?.playerState;
     if (!Number.isInteger(code)) return;
+    // 終わったら、列の再生は次へ進む。同じ終わりを2度数えない（onStateChange と infoDelivery の両方で届く）。
+    if (code === 0) {
+      if (current.ended !== true) { current.ended = true; try { current.onEnded?.(); } catch { /* 次へ進めなくても止まるだけ */ } }
+    } else if (code === 1) current.ended = false;
     const playing = code === 1;
     if (playing === (current.playingNow === true)) return;
     current.playingNow = playing;
@@ -190,17 +206,25 @@ export function createYouTubeDock({ document, invoke = async () => {}, stage = (
     if (!current) return false;
     body.querySelector('iframe')?.setAttribute('src', 'about:blank');
     window.clearTimeout(noteTimer);
-    body.replaceChildren(); current = null; mini = false; attachSlot(null);
+    body.replaceChildren(); current = null; mini = false; attachSlot(null); skip.hidden = true;
     layout(); notify(); return true;
   }
   close.onclick = () => stop();
   toggle.onclick = () => { if (current?.playingNow) pause(); else { command('playVideo'); } };
   back.onclick = () => { const open = current?.onOpen; if (typeof open === 'function') open(); };
+  skip.onclick = () => { const next = current?.onNext; if (typeof next === 'function') next(); };
 
   return {
     element: host,
+    /** 再生中の位置と長さ（秒）。分からなければ 0。 */
+    /** 流れるコメントの重ね先。key の動画が再生枠にあるときだけ。 */
+    overlayHost: (key) => (current && current.key === key ? overlay : null),
+    /** 再生位置（ミリ秒）と再生中か。enablejsapi が知らせた currentTime による。 */
+    clock: (key) => (current && current.key === key ? { ms: Math.max(0, Math.round((current.time ?? 0) * 1000)), playing: current.playingNow === true } : null),
+    position: (key) => (current && current.key === key ? { time: current.time ?? 0, duration: current.duration ?? 0 } : null),
+    seek(key, seconds) { if (!current || current.key !== key || !Number.isFinite(seconds) || seconds < 0) return false; command('seekTo', [seconds, true]); current.time = seconds; notify(); return true; },
     /** key が同じものが再生中なら iframe はそのままで、置き場だけ付け替える（小窓から戻ったとき）。 */
-    play({ key, id, title: name = 'YouTube', subtitle: sub = '', slot: target, onOpen = null, autoplay = true, quiet = false, onUnplayable = null, muted = false, loop = false }) {
+    play({ key, id, title: name = 'YouTube', subtitle: sub = '', slot: target, onOpen = null, autoplay = true, quiet = false, onUnplayable = null, muted = false, loop = false, onEnded = null, onNext = null }) {
       // 再生できないと分かっている動画は枠を作らない。列の再生なら黙って次へ、単独なら断る。
       if (unplayableStore().has(id)) { try { onUnplayable?.(id); } catch { /* 無視 */ } return false; }
       if (current?.key !== key) {
@@ -208,10 +232,11 @@ export function createYouTubeDock({ document, invoke = async () => {}, stage = (
         if (!player) return false;
         body.querySelector('iframe')?.setAttribute('src', 'about:blank');
         body.replaceChildren(player);
-        current = { key, id, playingNow: false };
+        current = { key, id, playingNow: false, ended: false };
         player.querySelector('iframe')?.addEventListener('load', listen);
       }
-      current.onOpen = onOpen; current.quiet = quiet; current.onUnplayable = onUnplayable;
+      current.onOpen = onOpen; current.quiet = quiet; current.onUnplayable = onUnplayable; current.onEnded = onEnded; current.onNext = onNext;
+      skip.hidden = typeof onNext !== 'function';
       title.textContent = name; subtitle.textContent = sub;
       mini = false; attachSlot(target); layout(); notify(); return true;
     },

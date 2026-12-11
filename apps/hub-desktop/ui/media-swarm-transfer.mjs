@@ -12,6 +12,7 @@ const REASONS=['busy','missing','revoked','rate'];
 // SDP の検査: sha-256 の指紋がちょうど1つ、m=application があり、m=audio / m=video が無い、48,000字以下。
 export function mediaFingerprint(sdp){
   if(typeof sdp!=='string'||sdp.length>SDP_MAX)throw Error('接続情報が大きすぎます。');
+  if(/^m=(?!application )/m.test(sdp))throw Error('音声の接続以外の接続情報は使えません。'); // m=application 以外の節は全部不可
   return fingerprint(sdp);
 }
 export function mediaChannelOptions(){return {label:MEDIA_LABEL,options:{ordered:true}};}
@@ -54,7 +55,7 @@ export class MediaSwarmProtocol {
     const m=JSON.parse(text);
     if(!this.helloSeen){
       if(m.type!=='hello'||m.v!==1||m.swarm!==this.swarm||m.revision!==this.revision||m.manifestSha256!==this.digest)throw Error();
-      this.helloSeen=true;return;
+      this.helloSeen=true;this.onReady?.();return;
     }
     switch(m.type){
       case 'request':return void this.onRequest(m);

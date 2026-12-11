@@ -1,4 +1,5 @@
 import {createNodePostDetails} from "./node-post-detail.mjs";
+import {bindAdLabel} from "./referral-ad.mjs";
 
 export function createNodePostComposer({document,invoke,form,textarea,post,note,getAccount,hasImages,audience,scheduledAt,manage}) {
   const node=(tag,text,className='')=>{const e=document.createElement(tag);e.textContent=text??'';e.className=className;return e;};
@@ -8,7 +9,8 @@ export function createNodePostComposer({document,invoke,form,textarea,post,note,
   const options=node('details',null,'detail-form'),summary=node('summary','配信先を選ぶ'),peers=node('div'),reload=node('button','登録済みの配信先を更新','head-action'),settings=node('button','ノード・配信先の設定','head-action');
   reload.type=settings.type='button';settings.onclick=manage;options.append(summary,node('p','鍵を確認済みのP2P対応Hub・ノードに配信できます。選択しなければこの端末だけに原本を保存します。','meta'),reload,peers,settings);
   const preview=node('section',null,'card detail-form');preview.hidden=true;
-  form.querySelector('.composer-body')?.prepend(label,options,preview);
+  const ad=bindAdLabel({document,field:textarea});
+  form.querySelector('.composer-body')?.prepend(label,options,ad.badge,preview);
   const originals=node('section',null,'detail-form');originals.id='node-public-posts';originals.setAttribute('aria-label','この端末の公開原本');document.querySelector('#feed-list')?.before(originals);
   const details=createNodePostDetails({document,invoke});
   let busy=false,current=null,peerRevision=0,postRead=0;

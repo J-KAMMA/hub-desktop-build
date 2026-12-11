@@ -84,6 +84,6 @@ test('app.js wiring: only a real press opens the popover; code-driven clicks sti
   assert.match(app, /createNotificationPopover\(\{/);
   assert.match(html, /href="\.\/notification-popover\.css"/);
   const rail = html.match(/<nav class="icon-rail"[\s\S]*?<\/nav>/)[0];
-  const order = [...rail.matchAll(/data-view="([^"]+)"/g)].map((m) => m[1]).slice(0, 5);
-  assert.deepEqual(order, ['feed', 'notifications', 'messages', 'videos', 'music']);
+  const order = [...rail.matchAll(/data-view="([^"]+)"/g)].map((m) => m[1]).slice(0, 7);
+  assert.deepEqual(order, ['feed', 'search', 'notifications', 'messages', 'videos', 'music', 'market']);
 });

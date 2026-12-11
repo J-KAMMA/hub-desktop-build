@@ -18,10 +18,18 @@ mod gemini;
 mod http;
 mod openai;
 mod remote;
+pub(crate) mod usage;
 pub(crate) mod store;
 pub mod pi;
 mod proxy;
 pub(crate) mod market;
+pub(crate) mod market_channel;
+pub(crate) mod market_model;
+pub(crate) mod market_direct;
+#[cfg(test)]
+mod market_live;
+pub(crate) mod market_plan;
+pub(crate) mod market_mine;
 
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -150,7 +158,15 @@ fn chat_request(plan: &Plan, model: &str, messages: &[ChatMessage], stream: bool
     match plan.kind {
         Kind::Anthropic => (anthropic::chat_url(&plan.base), anthropic::chat_body(model, messages, stream, max_tokens)),
         Kind::Google => (gemini::chat_url(&plan.base, model, stream), gemini::chat_body(messages, max_tokens)),
-        Kind::Openai | Kind::OpenaiCompatible => (openai::chat_url(&plan.base), openai::chat_body(model, messages, stream, max_tokens)),
+        Kind::Openai | Kind::OpenaiCompatible => {
+            let mut body = openai::chat_body(model, messages, stream, max_tokens);
+            // Only the official endpoint is known to accept this; compatible servers count the request with 0 tokens
+            // unless they report usage on their own.
+            if stream && plan.kind == Kind::Openai {
+                body["stream_options"] = json!({"include_usage": true});
+            }
+            (openai::chat_url(&plan.base), body)
+        }
     }
 }
 
@@ -204,13 +220,21 @@ async fn probe(connection: &Connection) -> Result<usize, &'static str> {
     }
 }
 
-async fn stream_api(plan: &Plan, model: &str, messages: &[ChatMessage], mut emit: impl FnMut(Value)) -> Result<(), &'static str> {
+async fn stream_api(plan: &Plan, model: &str, messages: &[ChatMessage], source: &str, emit: impl FnMut(Value)) -> Result<(), &'static str> {
+    let mut tally = usage::Tally::default();
+    let result = stream_api_inner(plan, model, messages, &mut tally, emit).await;
+    usage::record(source, plan.kind, model, &tally);
+    result
+}
+
+async fn stream_api_inner(plan: &Plan, model: &str, messages: &[ChatMessage], tally: &mut usage::Tally, mut emit: impl FnMut(Value)) -> Result<(), &'static str> {
     let (url, body) = chat_request(plan, model, messages, true, None);
     let request = authorize(plan, client(&plan.base, None)?.post(url).json(&body))?;
     let mut response = request.send().await.map_err(|e| send_error(&e))?;
     if !response.status().is_success() {
         return Err(failure(response).await);
     }
+    tally.counted = true;
     let (mut sse, mut pending, mut total, mut flushed) = (http::SseBuffer::default(), String::new(), 0usize, Instant::now());
     let mut flush = |pending: &mut String, force: bool, flushed: &mut Instant| {
         if !pending.is_empty() && (force || flushed.elapsed() >= Duration::from_millis(30)) {
@@ -226,6 +250,7 @@ async fn stream_api(plan: &Plan, model: &str, messages: &[ChatMessage], mut emit
         };
         let Some(chunk) = chunk else { break };
         for data in sse.push(&chunk)? {
+            tally.absorb(usage::parse(plan.kind, &data));
             match parse_event(plan.kind, &data) {
                 Event::Text(text) => {
                     total += text.len();
@@ -308,11 +333,13 @@ pub(crate) async fn complete_once(
     let (url, mut body) = chat_request(&plan, model, &messages, true, Some(max_tokens));
     with_system(plan.kind, &mut body, system);
     let request = authorize(&plan, client(&plan.base, None)?.post(url).json(&body))?;
+    let tally = std::sync::Mutex::new(usage::Tally::default());
     let run = async {
         let mut response = request.send().await.map_err(|e| send_error(&e))?;
         if !response.status().is_success() {
             return Err(failure(response).await);
         }
+        tally.lock().unwrap_or_else(|e| e.into_inner()).counted = true;
         let (mut sse, mut out, mut done) = (http::SseBuffer::default(), String::new(), false);
         while !done {
             let chunk = match response.chunk().await {
@@ -321,6 +348,7 @@ pub(crate) async fn complete_once(
             };
             let Some(chunk) = chunk else { break };
             for data in sse.push(&chunk)? {
+                tally.lock().unwrap_or_else(|e| e.into_inner()).absorb(usage::parse(plan.kind, &data));
                 match parse_event(plan.kind, &data) {
                     Event::Text(t) => {
                         out.push_str(&t);
@@ -336,7 +364,9 @@ pub(crate) async fn complete_once(
         }
         Ok(out)
     };
-    tokio::time::timeout(timeout, run).await.map_err(|_| "byok_timeout")?
+    let result = tokio::time::timeout(timeout, run).await.map_err(|_| "byok_timeout");
+    usage::record("translate", plan.kind, model, &tally.lock().unwrap_or_else(|e| e.into_inner()));
+    result?
 }
 
 // ------------------------------------------------------------------ commands
@@ -473,9 +503,9 @@ enum Target {
     Cli(String, Option<String>),
 }
 
-async fn drive(target: Target, messages: &[ChatMessage], emit: &impl Fn(Value)) -> Result<(), &'static str> {
+async fn drive(target: Target, messages: &[ChatMessage], source: &str, emit: &impl Fn(Value)) -> Result<(), &'static str> {
     match target {
-        Target::Api(plan, model) => stream_api(&plan, &model, messages, |p| emit(p)).await,
+        Target::Api(plan, model) => stream_api(&plan, &model, messages, source, |p| emit(p)).await,
         Target::Cli(id, model) => cli::run(&id, model.as_deref(), messages, |t| emit(json!({"type": "delta", "text": t}))).await,
     }
 }
@@ -524,7 +554,7 @@ pub async fn byok_chat_start(window: tauri::Webview, app: tauri::AppHandle, inpu
     let (task_app, task_label, task_id) = (app, label, request_id.clone());
     let handle = tauri::async_runtime::spawn(async move {
         let emit = |payload: Value| announce(&task_app, &task_label, &task_id, payload);
-        let result = drive(target, &messages, &emit).await;
+        let result = drive(target, &messages, "chat", &emit).await;
         match result {
             Ok(()) => emit(json!({"type": "done"})),
             Err(code) => emit(json!({"type": "error", "code": code})),
@@ -701,7 +731,7 @@ pub async fn byok_remote_run(window: tauri::Webview, app: tauri::AppHandle, inpu
             }
         };
         let result = tokio::select! {
-            r = drive(target, &messages, &emit) => r,
+            r = drive(target, &messages, "phone", &emit) => r,
             _ = over.notified() => Err("byok_response_too_large"),
             _ = tokio::time::sleep(remote::MAX_RUN) => Err("byok_timeout"),
         };
@@ -735,6 +765,14 @@ pub fn byok_remote_stop_all(window: tauri::Webview, app: tauri::AppHandle) -> Re
     main_only(&window)?;
     stop_remote_runs(&app, window.label());
     Ok(())
+}
+
+/// This month's counted API usage (own keys, outside pi work), per source and model.
+#[tauri::command]
+pub fn byok_usage_month(window: tauri::Webview) -> Result<Value, String> {
+    main_only(&window)?;
+    let path = usage::default_path().ok_or_else(|| text("byok_store_unavailable"))?;
+    Ok(usage::month_json(&path, &usage::current_month()))
 }
 
 /// For the desktop indicator: which phone runs are going, by connection name only.

@@ -3,6 +3,8 @@
 // 起動時の適用は appearance-early.js（最初の描画の前）が同じ規則で行う。ここは画面の操作と保存を持つ。
 export const APPEARANCE_KEY = 'hub.desktop.appearance';
 export const TEMPLATE_KEY = 'hub.desktop.template';
+// 前回 Windows に聞いた明暗（'1' = ダーク）。appearance-early.js が最初の描画で使う。
+export const OS_DARK_KEY = 'hub.desktop.os-dark';
 
 // カラーテンプレート。scheme は data-theme（明暗）。色の値は tokens.css の [data-template] にだけある。
 // paper / charcoal は 2026-11-10 の既定（暖かい生成りと暖かい炭色、所有者の決定）。
@@ -105,14 +107,30 @@ export function applyAppearance(root, prefs, prefersDark) {
  * 設定画面の「外観」節。選ぶとすぐ反映して保存する。
  * host に選択肢を描く。storage / media は注入できる（検査用）。
  */
-export function createAppearanceSettings({ document, storage, media = null }) {
+export function createAppearanceSettings({ document, storage, media = null, osDark = null }) {
   const root = document.documentElement;
   let prefs = loadAppearance(storage);
   const darkQuery = media ?? (typeof globalThis.matchMedia === 'function' ? globalThis.matchMedia('(prefers-color-scheme: dark)') : null);
-  const prefersDark = () => darkQuery?.matches === true;
+  // osDark（Windows に直接聞く）の答えがあればそれを使う。WebView2 の prefers-color-scheme は暗い Windows でも明るいと答えることがある。
+  let known = null;
+  try { const cached = storage?.getItem(OS_DARK_KEY); if (cached === '1' || cached === '0') known = cached === '1'; } catch { /* 読めなければ media */ }
+  const prefersDark = () => known ?? darkQuery?.matches === true;
   const apply = () => applyAppearance(root, prefs, prefersDark());
   apply();
-  darkQuery?.addEventListener?.('change', () => { if (prefs.template === DEVICE_TEMPLATE) apply(); });
+  darkQuery?.addEventListener?.('change', () => { if (prefs.template === DEVICE_TEMPLATE && known === null) apply(); });
+  const askOs = () => {
+    if (typeof osDark !== 'function') return Promise.resolve();
+    return Promise.resolve().then(osDark).then((value) => {
+      if (typeof value !== 'boolean') return;
+      try { storage?.setItem(OS_DARK_KEY, value ? '1' : '0'); } catch { /* 保存できなくても今回は効く */ }
+      if (value === known) return;
+      known = value;
+      if (prefs.template === DEVICE_TEMPLATE) apply();
+    }).catch(() => {});
+  };
+  void askOs();
+  // Windows の明暗を途中で変えたら、窓に戻ったときに合わせる。
+  document.defaultView?.addEventListener?.('focus', () => void askOs());
 
   const make = (tag, text, className) => {
     const node = document.createElement(tag);
@@ -126,15 +144,16 @@ export function createAppearanceSettings({ document, storage, media = null }) {
     node.dataset.setting = label;
     if (extra.keywords) node.dataset.keywords = extra.keywords;
     const text = make('span', undefined, 'setting-text');
-    text.append(make('span', label, 'setting-label'), make('span', desc, 'setting-desc'));
+    text.append(make('span', label, 'setting-label'));
+    if (desc) text.append(make('span', desc, 'setting-desc'));
     const wrap = make('span', undefined, 'setting-control');
     wrap.append(control);
     node.append(text, wrap);
     return node;
   };
   const groups = [
-    ['textSize', '文字の大きさ', '一覧・詳細・設定の文字を大きくします。サイドバー・ブラウザ・AIは変わりません。', 'フォント サイズ 拡大'],
-    ['density', '表示の余白', '「ゆったり」は余白とボタンを広げます。', '密度 余白 ゆったり'],
+    ['textSize', '文字の大きさ', '', 'フォント サイズ 拡大'],
+    ['density', '表示の余白', '', '密度 余白 ゆったり'],
   ];
   // カラーテンプレート: 「端末に合わせる」（既定）と見本ボタン 2 つで 1 つだけ選ぶ。見本の中は data-template で、そのテンプレートの色になる。
   const swatches = new Map();
@@ -166,11 +185,11 @@ export function createAppearanceSettings({ document, storage, media = null }) {
     swatches.set(entry.id, button);
     picker.append(button);
   }
-  element.append(row('カラーテンプレート', '画面全体の色を 1 つ選びます。「端末に合わせる」はWindowsの明るさに従います。', picker, { className: 'appearance-group appearance-template', keywords: 'テンプレート 配色 テーマ 色 ペーパー チャコール ライト ダーク 端末に合わせる 暗い 明るい 生成り 炭 ゴールド 金' }));
+  element.append(row('カラーテンプレート', '', picker, { className: 'appearance-group appearance-template', keywords: 'テンプレート 配色 テーマ 色 ペーパー チャコール ライト ダーク 端末に合わせる 暗い 明るい 生成り 炭 ゴールド 金' }));
   const crisp = document.createElement('input');
   crisp.type = 'checkbox';
   crisp.addEventListener('change', () => { prefs = { ...prefs, crisp: crisp.checked }; commit(); });
-  element.append(row('くっきり表示', 'どのテンプレートでも、文字と線のコントラストを強めます。色合いは変わりません。', crisp, { className: 'appearance-crisp', keywords: 'くっきり コントラスト 見やすい 高コントラスト 文字 線' }));
+  element.append(row('くっきり表示', '', crisp, { className: 'appearance-crisp', keywords: 'くっきり コントラスト 見やすい 高コントラスト 文字 線' }));
   const radios = new Map();
   for (const [key, label, hint, keywords] of groups) {
     const field = make('fieldset', undefined, 'appearance-choices');
@@ -189,11 +208,11 @@ export function createAppearanceSettings({ document, storage, media = null }) {
   const motion = document.createElement('input');
   motion.type = 'checkbox';
   motion.addEventListener('change', () => { prefs = { ...prefs, reduceMotion: motion.checked }; commit(); });
-  element.append(row('動きを減らす', '画面の動きや点滅を止めます。パソコンで「アニメーションを減らす」がオンなら常に減らします。', motion, { className: 'appearance-motion', keywords: 'アニメーション 点滅 モーション' }));
+  element.append(row('動きを減らす', '', motion, { className: 'appearance-motion', keywords: 'アニメーション 点滅 モーション' }));
   const trans = document.createElement('input');
   trans.type = 'checkbox';
   trans.addEventListener('change', () => { prefs = { ...prefs, reduceTransparency: trans.checked }; commit(); });
-  element.append(row('透けやぼかしをやめる', '半透明の面とぼかしをやめて、ふつうの色にします。パソコンで透明効果がオフなら常にやめます。', trans, { className: 'appearance-transparency', keywords: '透明度 透明 ぼかし 半透明 Mica' }));
+  element.append(row('透けやぼかしをやめる', '', trans, { className: 'appearance-transparency', keywords: '透明度 透明 ぼかし 半透明 Mica' }));
   const state = make('p', '', 'meta');
   state.setAttribute('role', 'status');
   element.append(state);

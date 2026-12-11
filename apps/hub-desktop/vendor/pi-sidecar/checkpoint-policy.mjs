@@ -6,9 +6,9 @@
 // closes it with an explicit error so the model never assumes the outcome.
 
 // Hub tools whose execution can change files, run commands, send requests or
-// propose a purchase. Reads, searches, listings and the state-only todo are not.
+// propose a purchase. Reads, searches, listings, hub_feed and the state-only hub_todo are not; hub_browser (it clicks and types) and hub_draft are.
 // `hub_fs_write` is the thin engine's native write/edit/mkdir (2026-10-18); its `hub_fs` reads are not.
-export const SIDE_EFFECT_TOOLS = Object.freeze(new Set(["hub_write", "hub_edit", "hub_exec", "hub_test", "hub_http", "hub_pay", "hub_fs_write"]));
+export const SIDE_EFFECT_TOOLS = Object.freeze(new Set(["hub_write", "hub_edit", "hub_exec", "hub_test", "hub_http", "hub_pay", "hub_fs_write", "market_call", "shop_buy", "p2p_buy", "p2p_list", "p2p_withdraw", "p2p_act", "p2p_deliver", "p2p_request_delivery", "hub_browser", "hub_draft"]));
 export const isSideEffectTool = (name) => typeof name === "string" && SIDE_EFFECT_TOOLS.has(name);
 
 export const UNKNOWN_OUTCOME_TEXT = "outcome unknown: the app stopped before this action's result was recorded; re-read affected files (hub_read) before relying on them; do not assume it succeeded or failed";

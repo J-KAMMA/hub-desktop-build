@@ -1,0 +1,98 @@
+/* ウォレットの中央画面（2026-11-28）。並びは MetaMask の流れ：上の帯 → 大きな残高 → 丸いボタン → 連携カード → タブ。
+   色は意味の名前だけを使う。狐・名前・配色は借りない。:not(#_) は先に読まれる wallet の古い指定より強くするため。 */
+#hub-shell #view-wallet .wallet-home:not(#_) { position: relative; display: grid; border: 0; background: transparent; gap: var(--space-4); max-width: 560px; margin: 0 auto; padding: var(--space-4) var(--space-5) var(--space-5); }
+#hub-shell #view-wallet .wallet-home .wallet-icon:not(#_) { display: inline-flex; align-items: center; justify-content: center; width: 20px; height: 20px; }
+#hub-shell #view-wallet .wallet-home .wallet-icon .ic:not(#_) { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#hub-shell #view-wallet .wallet-icon .ic circle:not(#_) { fill: currentColor; stroke: none; }
+#hub-shell #view-wallet .wallet-icon-button:not(#_) { display: inline-flex; align-items: center; justify-content: center; width: var(--control-h); height: var(--control-h); min-width: 0; padding: 0; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--muted); cursor: pointer; }
+#hub-shell #view-wallet .wallet-icon-button:hover:not(#_) { background: var(--interactive-hover); color: var(--text); }
+
+/* 上の帯：網（左）・口座（中央）・「…」（右） */
+#hub-shell #view-wallet .wallet-home-bar:not(#_) { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: var(--space-2); }
+#hub-shell #view-wallet .wallet-home-bar > .wallet-network-pill:not(#_) { justify-self: start; max-width: 100%; }
+#hub-shell #view-wallet .wallet-home-bar > .wallet-icon-button:not(#_) { justify-self: end; }
+#hub-shell #view-wallet .wallet-home-account:not(#_) { display: inline-flex; align-items: center; gap: var(--space-1); min-width: 0; }
+#hub-shell #view-wallet .wallet-account-pill:not(#_) { display: inline-flex; align-items: center; gap: var(--space-2); min-width: 0; min-height: var(--control-h-lg); padding: 0 var(--space-3) 0 var(--space-1); border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--interactive); color: var(--text); font: inherit; cursor: pointer; }
+#hub-shell #view-wallet .wallet-account-pill:hover:not(#_) { background: var(--interactive-hover); }
+#hub-shell #view-wallet .wallet-account-pill:focus-visible:not(#_),
+#hub-shell #view-wallet .wallet-home :is(.wallet-round, .wallet-tab, .wallet-link-card, .wallet-menu-row, .wallet-icon-button):focus-visible:not(#_) { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+#hub-shell #view-wallet .wallet-account-avatar:not(#_) { width: 28px; height: 28px; flex: none; border-radius: 50%; }
+#hub-shell #view-wallet .wallet-account-names:not(#_) { display: grid; min-width: 0; text-align: start; line-height: 1.2; }
+#hub-shell #view-wallet .wallet-account-name:not(#_) { font-size: var(--type-subhead); font-weight: var(--weight-bold); }
+#hub-shell #view-wallet .wallet-account-address:not(#_) { color: var(--muted); font-size: var(--type-caption); }
+#hub-shell #view-wallet .wallet-linked-mark:not(#_) { width: 18px; height: 18px; border-radius: 50%; background: var(--positive-bg); color: var(--positive-text); }
+#hub-shell #view-wallet .wallet-linked-mark .ic:not(#_) { width: 12px; height: 12px; }
+
+/* 札から開く一覧 */
+#hub-shell #view-wallet .wallet-popover:not(#_) { position: absolute; z-index: 5; top: calc(var(--space-4) + var(--control-h-lg) + var(--space-2)); display: grid; gap: var(--space-1); min-width: 260px; max-width: calc(100% - 2 * var(--space-4)); padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); box-shadow: var(--shadow-sm); }
+#hub-shell #view-wallet .wallet-popover[hidden]:not(#_) { display: none; }
+#hub-shell #view-wallet .wallet-account-menu:not(#_) { left: 50%; transform: translateX(-50%); }
+#hub-shell #view-wallet .wallet-more-menu:not(#_) { right: var(--space-4); }
+#hub-shell #view-wallet .wallet-menu-row:not(#_) { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: var(--row-h); padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; font-size: var(--type-subhead); text-align: start; }
+#hub-shell #view-wallet button.wallet-menu-row:not(#_) { cursor: pointer; }
+#hub-shell #view-wallet button.wallet-menu-row:hover:not(#_) { background: var(--interactive-hover); }
+#hub-shell #view-wallet .wallet-menu-row.is-current:not(#_) { background: var(--interactive); }
+#hub-shell #view-wallet .wallet-menu-row > .wallet-icon:not(#_) { color: var(--muted); }
+#hub-shell #view-wallet .wallet-menu-label:not(#_) { flex: 1; min-width: 0; }
+#hub-shell #view-wallet .wallet-menu-check:not(#_) { margin-inline-start: auto; color: var(--emphasis); }
+
+/* 網の一覧（札の下に出る） */
+#hub-shell #view-wallet .wallet-home > .wallet-network-picker:not(#_) { margin: 0; }
+#hub-shell #view-wallet .wallet-home > .wallet-network-picker > .wallet-network-chooser:not(#_) { max-width: 320px; }
+#hub-shell #view-wallet .wallet-home .wallet-network:not(#_) { margin: 0; padding: 0; background: transparent; color: var(--muted); font-weight: var(--weight-regular); }
+
+/* 中央：大きな残高 */
+#hub-shell #view-wallet .wallet-hero:not(#_) { display: grid; justify-items: center; gap: var(--space-1); padding: var(--space-4) 0 0; text-align: center; }
+#hub-shell #view-wallet .wallet-home .wallet-balance-row:not(#_) { display: flex; align-items: baseline; justify-content: center; gap: var(--space-2); }
+#hub-shell #view-wallet .wallet-home .wallet-balance:not(#_) { font-size: calc(var(--type-display) * 1.5); font-weight: var(--weight-regular); line-height: 1.05; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#hub-shell #view-wallet .wallet-home .wallet-balance.is-unavailable:not(#_) { font-size: var(--type-headline); }
+#hub-shell #view-wallet .wallet-home .wallet-unit:not(#_) { color: var(--muted); font-size: var(--type-headline); }
+#hub-shell #view-wallet .wallet-home .wallet-balance-state:not(#_) { margin: 0; color: var(--muted); }
+
+/* 丸いボタン（受け取る・送る） */
+#hub-shell #view-wallet .wallet-round-actions:not(#_) { display: flex; justify-content: center; gap: var(--space-6); margin: 0; padding: 0; border: 0; }
+#hub-shell #view-wallet .wallet-round-actions .wallet-round:not(#_) { display: grid; justify-items: center; gap: var(--space-1); min-width: 64px; min-height: 0; padding: 0; border: 0; background: transparent; color: var(--text); font-size: var(--type-caption); font-weight: var(--weight-regular); cursor: pointer; }
+#hub-shell #view-wallet .wallet-round-actions .wallet-round:hover:not(:disabled):not(#_) { background: transparent; }
+#hub-shell #view-wallet .wallet-round-disc:not(#_) { display: inline-flex; align-items: center; justify-content: center; width: 44px; height: 44px; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--interactive); color: var(--text); }
+#hub-shell #view-wallet .wallet-round:hover:not(:disabled) .wallet-round-disc:not(#_) { background: var(--interactive-hover); }
+#hub-shell #view-wallet .wallet-round[aria-expanded="true"] .wallet-round-disc:not(#_) { border-color: var(--emphasis); color: var(--emphasis); }
+#hub-shell #view-wallet .wallet-round:disabled:not(#_) { opacity: .45; cursor: default; }
+#hub-shell #view-wallet .wallet-round-actions .wallet-round[aria-expanded="true"]:not(#_) { border: 0; background: transparent; }
+
+/* 連携カード：残高の下に1枚 */
+#hub-shell #view-wallet .wallet-link-card:not(#_) { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: var(--row-h-lg); padding: var(--space-3) var(--space-4); border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--text); font: inherit; font-size: var(--type-subhead); font-weight: var(--weight-bold); text-align: start; }
+#hub-shell #view-wallet button.wallet-link-card:not(#_) { cursor: pointer; }
+#hub-shell #view-wallet button.wallet-link-card:hover:not(:disabled):not(#_) { background: var(--interactive-hover); }
+#hub-shell #view-wallet .wallet-link-card .wallet-round-disc:not(#_) { width: 36px; height: 36px; flex: none; }
+#hub-shell #view-wallet .wallet-link-card-label:not(#_) { flex: 1; }
+#hub-shell #view-wallet .wallet-link-card-caret:not(#_) { color: var(--muted); font-size: var(--type-headline); }
+#hub-shell #view-wallet .wallet-link-card.is-done:not(#_) { border-color: transparent; background: var(--positive-bg); color: var(--positive-text); }
+#hub-shell #view-wallet .wallet-link-card.is-unavailable:not(#_) { flex-wrap: wrap; border-style: dashed; font-weight: var(--weight-regular); }
+
+/* タブ */
+#hub-shell #view-wallet .wallet-tabs:not(#_) { display: grid; grid-template-columns: repeat(3, 1fr); border-bottom: 1px solid var(--line); }
+#hub-shell #view-wallet .wallet-tab:not(#_) { min-height: var(--control-h-lg); padding: 0 var(--space-2); border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: transparent; color: var(--muted); font: inherit; font-size: var(--type-subhead); font-weight: var(--weight-bold); cursor: pointer; }
+#hub-shell #view-wallet .wallet-tab[aria-selected="true"]:not(#_) { border-bottom-color: var(--emphasis); color: var(--text); }
+#hub-shell #view-wallet .wallet-tab-panel:not(#_) { display: grid; gap: var(--space-1); min-height: 120px; }
+#hub-shell #view-wallet .wallet-tab-panel[hidden]:not(#_) { display: none; }
+#hub-shell #view-wallet .wallet-tab-panel .wallet-token-list:not(#_) { margin: 0; }
+#hub-shell #view-wallet .wallet-tab-panel .wallet-token-heading:not(#_) { display: none; }
+#hub-shell #view-wallet .wallet-tab-panel > section:not(#_) { padding: 0; border: 0; background: transparent; }
+#hub-shell #view-wallet .wallet-empty:not(#_) { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-6) 0; color: var(--muted); }
+#hub-shell #view-wallet .wallet-empty .wallet-icon:not(#_),
+#hub-shell #view-wallet .wallet-empty .wallet-icon .ic:not(#_) { width: 28px; height: 28px; }
+
+/* 「…」から開く区画 */
+#hub-shell #view-wallet .wallet-sheet:not(#_) { max-width: 560px; margin: var(--space-4) auto 0; }
+#hub-shell #view-wallet .wallet-sheet[hidden]:not(#_) { display: none; }
+#hub-shell #view-wallet .wallet-sheet-head:not(#_) { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); }
+#hub-shell #view-wallet .wallet-sheet-head h3:not(#_) { margin: 0; }
+
+/* トークンの行：記号・名前・残高の3列。古い wallet-list-row の枠は外す。 */
+#hub-shell #view-wallet .wallet-tab-panel .wallet-token-row:not(#_) { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); min-height: var(--row-h-lg); padding: var(--space-2) var(--space-1); border: 0; border-radius: var(--radius-sm); background: transparent; }
+#hub-shell #view-wallet .wallet-tab-panel .wallet-token-name:not(#_) { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; gap: 0; text-align: start; }
+#hub-shell #view-wallet .wallet-tab-panel .wallet-token-balance:not(#_) { font-variant-numeric: tabular-nums; color: var(--text); }
+/* 口座の丸印：地と同じ色にならないよう線で縁取る */
+#hub-shell #view-wallet .wallet-account-avatar:not(#_) { border: 2px solid var(--line-strong); background: var(--interactive-hover); }
+#hub-shell #view-wallet .wallet-account-avatar[data-tint="2"]:not(#_) { background: color-mix(in srgb, var(--warning-text) 30%, var(--surface-raised)); }
+#hub-shell #view-wallet .wallet-account-avatar[data-tint="3"]:not(#_) { background: color-mix(in srgb, var(--danger-text) 30%, var(--surface-raised)); }

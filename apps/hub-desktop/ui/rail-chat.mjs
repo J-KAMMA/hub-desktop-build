@@ -1,15 +1,15 @@
 // 右列のグループ（公開＝コミュニティ、非公開＝グループDM）をチャットの見せ方で出す。
 // 新しい書き込みが下に足されていく。スレッドはこれを使わず、投稿として番号付きで読む見せ方のまま。
-// 見せ方だけを揃える：公開は hub_detail（community_posts）、非公開は hub_client（conversations）の読み出しで、保存・暗号・モデレーションは混ぜない。
-// 書き込み：公開は中央の作成欄と同じ community_post（参加者のみ。未参加は参加ボタン）、非公開は既存のDM送信（dm-controller）だけを通す。
+// 見せ方だけを揃える：公開は hub_detail（community_posts）、非公開は端末どうしのグループ（dm_group_thread）の読み出しで、保存・暗号・モデレーションは混ぜない。
+// サーバーの conversations は 410 dm_moved_to_device を返すので、非公開グループはそこを読まない。
+// 書き込み：公開は中央の作成欄と同じ community_post（参加者のみ。未参加は参加ボタン）、非公開は dm_group_send（配信チャンネルは持ち主だけ dm_channel_post）。
 // 送った行はすぐ下に足し（送信中）、失敗したら行の上で再試行する。下書きはグループごとにメモリだけに持つ。
 // 更新：開いている間は rail-group-live.mjs が新着を知る（繋がっていればリアルタイム、でなければ定期取得）。
 // 取り直しは新しい書き込みだけを下に足し、先に出した行は作り直さない。
 // 公開グループは中央と同じ分け方（docs/hub-groups/DESIGN.md「グループの中の分け方」）：チャット（チャンネルのチップ）/ 共有 / メンバー。
 // チャンネル＝投稿の種類（kind）。書き込みはそのチャンネルの kind で community_post に送る。非公開（グループDM）は従来のまま。
 
-import { createDmController } from "./dm-controller.mjs";
-import { subscribeGroup } from "./rail-group-live.mjs";
+import { subscribeGroup, pollGroup } from "./rail-group-live.mjs";
 import { createChannelColumn, createSharedTab, loadChannels, pickChannel } from "./community-channels.mjs";
 import { roleMark } from "./role-mark.mjs";
 import { createCommunityContentTabs } from "./community-content.mjs";
@@ -24,7 +24,7 @@ const time = (value) => { const at = Date.parse(value); return Number.isFinite(a
 const IMAGE_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_IMAGES = 4;
 const PUBLIC_MAX = 2000;
-const PRIVATE_MAX = 280;
+const PRIVATE_MAX = 4000;
 const PREWRITE_REJECTED = /^community_post_prewrite_rejected:(400|401|403|404|413|429)(?::|$)/u;
 
 // 公開グループの読み出しを、チャットの行に直す。古い順。
@@ -42,18 +42,12 @@ export function publicChatMessages(data) {
   }).sort((a, b) => time(a.at) - time(b.at) || (a.id < b.id ? -1 : 1));
 }
 
-// 非公開グループ（グループDM）の読み出しを、同じ形の行に直す。本文は端末で解いた previewText だけを使う。
-export function privateChatMessages(data, conversationId) {
-  const profiles = new Map((Array.isArray(data?.profiles) ? data.profiles : []).map((p) => [p.id, p]));
-  return (Array.isArray(data?.messages) ? data.messages : []).filter((m) => m?.id && m.conversationId === conversationId).map((m) => {
-    const who = profiles.get(m.senderProfileId);
-    const images = Array.isArray(m.images) ? m.images : [];
-    return {
-      id: m.id, at: m.createdAt, own: Boolean(data?.currentProfileId && m.senderProfileId === data.currentProfileId),
-      name: who?.displayName || who?.handle || "メンバー", avatarUrl: who?.avatarUrl ?? null,
-      text: m.previewText || (images.length ? "" : "（暗号化されたメッセージ。中央の会話で確認できます）"), images, kind: "", replyTo: null,
-    };
-  }).sort((a, b) => time(a.at) - time(b.at) || (a.id < b.id ? -1 : 1));
+// 非公開グループ（端末どうし）の読み出しを、同じ形の行に直す。本文は端末で解いたものだけ。画像は運ばない。
+export function deviceGroupMessages(list, nameOfPerson = () => "") {
+  return (Array.isArray(list) ? list : []).filter((m) => m?.id && typeof m.body === "string").map((m) => ({
+    id: m.id, at: Number.isFinite(Number(m.ts)) ? new Date(Number(m.ts)).toISOString() : "", own: m.mine === true,
+    name: m.mine === true ? "" : nameOfPerson(m.person) || "メンバー", avatarUrl: null, text: m.body, images: [], kind: "", replyTo: null,
+  })).sort((x, y) => time(x.at) - time(y.at) || (x.id < y.id ? -1 : 1));
 }
 
 // 中央の作成欄（community-post-composer.mjs）と同じ規則で、再送しても同じ書き込みになる ID を作る。
@@ -73,7 +67,7 @@ const groupKey = (group, channel = "") => (group.kind === "private" ? `private:$
 export function createRailChat({ document, invoke, deps }) {
   const {
     relTime, hubAsset, icon, paintAvatar, friendlyError = String, openCentral,
-    getScope = async () => null, getDmScope = getScope, uploadImages, uploadDmImages, processImage,
+    getScope = async () => null, uploadImages, nameOfPerson = () => "", listen = null,
     isActive = () => true, subscribe = subscribeGroup, realtime = null, openContent = () => {},
   } = deps;
   const win = document.defaultView;
@@ -151,7 +145,7 @@ export function createRailChat({ document, invoke, deps }) {
   foot.append(join, form);
   root.append(head, nav, status, list, pane, foot);
 
-  let group = null, tab = "chat", channelKind = "chat", channelReady = Promise.resolve(), paneController = null, revision = 0, seen = new Set(), onBack = () => {}, meta = { canPost: false, viewerId: null }, live = null, dm = null, inflight = null, lastDm = {};
+  let group = null, tab = "chat", channelKind = "chat", channelReady = Promise.resolve(), paneController = null, revision = 0, seen = new Set(), onBack = () => {}, meta = { canPost: false, viewerId: null }, live = null;
   const drafts = new Map();      // groupKey → { text, attachments: [{file, item, url}] }
   const entries = new Map();     // groupKey → 送信中・失敗の行
   const draftOf = () => { const key = gk(); if (!drafts.has(key)) drafts.set(key, { text: "", attachments: [] }); return drafts.get(key); };
@@ -296,49 +290,20 @@ export function createRailChat({ document, invoke, deps }) {
     }
   }
 
-  // ---- 非公開グループの送信（既存のDM送信。暗号・事前確認・二重送信防止は dm-controller に任せる） ----
-  function ensureDm() {
-    if (dm) return dm;
-    dm = createDmController({
-      invoke, getScope: getDmScope, isCurrent: () => Boolean(group) && !root.hidden,
-      getDraft: () => inflight
-        ? { text: inflight.text, images: inflight.attachments.map((a) => a.item), revision: inflight.id }
-        : { text: "", images: [], revision: 0 },
-      uploadFiles: uploadDmImages,
-      onState: (value) => { lastDm = value; },
-      onSent: () => { if (inflight) inflight.confirmed = true; },
-    });
-    return dm;
-  }
+  // ---- 非公開グループの送信（端末どうし。暗号と配達は Rust 側） ----
+  const canWritePrivate = () => !(group?.channel === true && group.owner !== true) && group?.raw?.leaving !== true;
   async function runPrivate(entry) {
     entry.status = "sending"; paintEntry(entry); paintCompose();
-    inflight = entry; lastDm = {};
     try {
-      const controller = ensureDm();
-      let ok;
-      if (!(await controller.load(entry.groupId))) throw new Error(lastDm.error ?? "dm_unknown");
-      if (entry.dmSent) ok = entry.rechecked ? await controller.retrySame() : await controller.recheck();
-      else { entry.dmSent = true; ok = await controller.send(); }
-      if (ok || entry.confirmed) { entry.confirmed = true; settle(entry); return; }
-      const phase = lastDm.phase, error = String(lastDm.error?.message ?? lastDm.error ?? "");
-      if (phase === "unknown" || lastDm.attemptState === "unknown" || lastDm.uncertain) {
-        entry.rechecked = Boolean(lastDm.retryAvailable);
-        fail(entry, "unknown", "送信結果が不明です。再送せず、結果を確認してください。");
-      } else if (error === "dm_e2ee_unavailable") {
-        fail(entry, "failed", "暗号化されたグループは、いまは中央の会話から書いてください。", { central: true });
-      } else {
-        entry.dmSent = false;
-        fail(entry, "failed", error ? friendlyError(lastDm.error) : "送れませんでした。");
-      }
-    } catch (error) {
-      fail(entry, entry.dmSent ? "unknown" : "failed", friendlyError(error));
-    } finally { if (inflight === entry) inflight = null; }
+      await invoke(group?.channel === true ? "dm_channel_post" : "dm_group_send", { gref: entry.groupId, text: entry.text });
+      entry.confirmed = true; settle(entry);
+    } catch (error) { fail(entry, "failed", friendlyError(error) || "送れませんでした。"); }
   }
   const retryEntry = (entry) => (entry.kind === "private" ? runPrivate(entry) : runPublic(entry));
 
   // ---- 書き込み欄 ----
   const anySending = () => entriesOf(gk()).some((e) => e.status === "sending");
-  const privateBlocked = () => group.kind === "private" && entriesOf(gk()).some((e) => e.status === "unknown");
+  const privateBlocked = () => false;
   function paintAttachments() {
     const draft = draftOf();
     strip.replaceChildren(...draft.attachments.map((a, index) => {
@@ -356,7 +321,8 @@ export function createRailChat({ document, invoke, deps }) {
     if (!group || (group.kind !== "private" && tab !== "chat")) { foot.hidden = true; return; }
     foot.hidden = false;
     const priv = group.kind === "private";
-    const canWrite = priv || meta.canPost === true;
+    const canWrite = priv ? canWritePrivate() : meta.canPost === true;
+    attach.hidden = priv;
     join.hidden = canWrite;
     form.hidden = !canWrite;
     if (!canWrite) return;
@@ -366,8 +332,6 @@ export function createRailChat({ document, invoke, deps }) {
     paintAttachments();
     attach.disabled = draft.attachments.length >= MAX_IMAGES;
     send.disabled = blocked || (!input.value.trim() && !draft.attachments.length);
-    if (privateBlocked()) note.textContent = "前の送信の結果を確認してから送れます。";
-    else if ((globalThis.__hubI18n?.source(note) ?? note.textContent) === "前の送信の結果を確認してから送れます。") note.textContent = "";
   }
   function showDraft() {
     const draft = draftOf();
@@ -400,10 +364,8 @@ export function createRailChat({ document, invoke, deps }) {
     for (const file of files) {
       const entry = { file, item: null, url: null };
       try {
-        if (group.kind === "private") {
-          if (typeof processImage !== "function") { note.textContent = "画像を付けられません。"; return false; }
-          entry.item = await processImage(file); entry.url = entry.item?.previewUrl ?? null;
-        } else entry.url = win?.URL?.createObjectURL?.(file) ?? null;
+        if (group.kind === "private") return false;
+        entry.url = win?.URL?.createObjectURL?.(file) ?? null;
       } catch (error) { note.textContent = friendlyError(error); return false; }
       drafts.get(mine)?.attachments.push(entry);
     }
@@ -435,7 +397,12 @@ export function createRailChat({ document, invoke, deps }) {
   // ---- 読み出し ----
   async function read() {
     if (!group) return [];
-    if (group.kind === "private") return privateChatMessages(await invoke("hub_client", { name: "conversations" }), group.id);
+    if (group.kind === "private") {
+      const gref = group.id;
+      const rows = await invoke("dm_group_thread", { gref, limit: 200 });
+      void Promise.resolve(invoke("dm_group_mark_read", { gref })).catch(() => {});
+      return deviceGroupMessages(rows, nameOfPerson);
+    }
     await channelReady;
     const data = await invoke("hub_detail", { name: "community_posts_kind", ids: [group.id, channelKind] });
     meta = { canPost: data?.canPost === true && Boolean(data?.viewerProfileId), viewerId: data?.viewerProfileId ?? null };
@@ -472,6 +439,20 @@ export function createRailChat({ document, invoke, deps }) {
   function stopLive() { live?.stop(); live = null; }
   function startLive() {
     stopLive();
+    if (group.kind === "private") {
+      // 端末どうしのグループ：dm://group-message と dm://group-changed で取り直す。窓が見えている間だけ、念のための定期取得も回す。
+      const mine = group, offs = [];
+      const poll = pollGroup({ win, refresh: () => load(), isActive: () => group === mine && !root.hidden && isActive() !== false, isFocused: () => win?.document?.hasFocus?.() !== false, focusedMs: 30_000, unfocusedMs: 120_000 });
+      let stopped = false;
+      if (typeof listen === "function") {
+        for (const name of ["dm://group-message", "dm://group-changed"]) {
+          Promise.resolve(listen(name, (payload) => { if (!stopped && group === mine && payload?.gref === mine.id) void load(); })).then((off) => { if (typeof off !== "function") return; if (stopped) off(); else offs.push(off); }, () => {});
+        }
+        Promise.resolve(listen("dm://group-left", (payload) => { if (!stopped && group === mine && payload?.gref === mine.id) onBack(); })).then((off) => { if (typeof off !== "function") return; if (stopped) off(); else offs.push(off); }, () => {});
+      }
+      live = { sync: () => poll.sync(), stop() { stopped = true; poll.stop(); for (const off of offs.splice(0)) { try { off(); } catch { /* */ } } } };
+      return;
+    }
     // 繋がっていればリアルタイム、そうでなければ定期取得（rail-group-live.mjs）。
     live = subscribe({
       win, group, realtime, refresh: () => load(),
@@ -579,7 +560,7 @@ export function createRailChat({ document, invoke, deps }) {
       return load({ reset: true });
     },
     close() {
-      stopLive(); dm?.invalidate("view");
+      stopLive();
       paneController?.dispose?.(); paneController = null; pane.replaceChildren(); pane.hidden = true; nav.hidden = true; channelsHost.replaceChildren(); railColumn = null;
       root.hidden = true; group = null; revision++; seen = new Set(); list.replaceChildren(); status.textContent = ""; paintCompose();
     },

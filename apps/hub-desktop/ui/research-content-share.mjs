@@ -4,7 +4,7 @@ function reference(data) {
   if(data?.canDiscuss!==true||data.document?.visibility!=='public'||!Number.isSafeInteger(data.revision?.version)||data.revision.version<1
     ||typeof data.document.projectId!=='string'||typeof data.document.id!=='string'||typeof data.document.title!=='string'||data.document.title.length>480
     ||typeof data.revision.contentHash!=='string'||!/^sha256:[a-f0-9]{64}$/.test(data.revision.contentHash))return null;
-  const href=`/v2/research/${encodeURIComponent(data.document.projectId)}?document=${encodeURIComponent(data.document.id)}&version=${data.revision.version}`;
+  const href=`/research/${encodeURIComponent(data.document.projectId)}?document=${encodeURIComponent(data.document.id)}&version=${data.revision.version}`;
   return contentShareReference(href);
 }
 export function attachResearchContentShare(root,data,{invoke,isCurrent,onShare}) {

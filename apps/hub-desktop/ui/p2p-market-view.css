@@ -1,0 +1,62 @@
+/* P2P マーケット（p2p-market-view.mjs）。見た目は意味トークンだけ。生の色は書かない。
+   金（--emphasis）は焦点の輪と小さな線だけ。ボタンは平ら（影・段差なし）。class はすべて p2m- で始め、#hub-shell の中だけに効かせる。 */
+
+#hub-shell .p2m { container-type: inline-size; min-width: 0; color: var(--text); font-size: var(--ds-type-body-size); line-height: var(--ds-type-body-leading); }
+#hub-shell .p2m button, #hub-shell .p2m input, #hub-shell .p2m select, #hub-shell .p2m textarea { font: inherit; }
+#hub-shell .p2m ul, #hub-shell .p2m dl { margin: 0; padding: 0; list-style: none; }
+#hub-shell .p2m-tabs { display: flex; align-items: center; gap: var(--ds-chip-gap); padding: var(--ds-space-3) var(--ds-page-inset); border-bottom: 1px solid var(--line); }
+#hub-shell .p2m-tab, #hub-shell .p2m-btn { display: inline-flex; align-items: center; gap: var(--ds-space-2); height: var(--ds-chip-h); padding: 0 var(--ds-chip-px); border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: transparent; color: var(--muted); white-space: nowrap; cursor: pointer; }
+#hub-shell .p2m-tab:hover, #hub-shell .p2m-btn:hover { background: var(--interactive); color: var(--text); }
+#hub-shell .p2m-tab:focus-visible, #hub-shell .p2m-btn:focus-visible, #hub-shell .p2m-icon:focus-visible, #hub-shell .p2m-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+#hub-shell .p2m-tab[aria-pressed="true"], #hub-shell .p2m-primary { background: var(--ds-btn-primary-bg); border-color: var(--ds-btn-primary-line); color: var(--ds-btn-primary-fg); font-weight: var(--ds-weight-strong); }
+#hub-shell .p2m-btn:disabled { opacity: .5; cursor: default; }
+#hub-shell .p2m .sidebar-icon { flex: none; width: var(--ds-space-4); height: var(--ds-space-4); fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+#hub-shell .p2m-msg { margin: 0; padding: var(--ds-space-2) var(--ds-page-inset); color: var(--danger-text); font-size: var(--ds-type-meta-size); line-height: var(--ds-type-meta-leading); }
+#hub-shell .p2m-body { display: grid; gap: var(--ds-space-3); padding: var(--ds-space-3) var(--ds-page-inset) var(--ds-space-4); min-width: 0; }
+
+#hub-shell .p2m-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-3); }
+#hub-shell .p2m-count { margin: 0; color: var(--muted); font-size: var(--ds-type-meta-size); font-variant-numeric: tabular-nums; }
+#hub-shell .p2m-icon { display: inline-grid; place-items: center; flex: none; width: var(--ds-icon-btn); height: var(--ds-icon-btn); padding: 0; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--text); cursor: pointer; }
+#hub-shell .p2m-icon:hover { background: var(--interactive); }
+
+#hub-shell .p2m-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--ds-space-3); }
+#hub-shell .p2m-grid-item { display: flex; min-width: 0; }
+#hub-shell .p2m-card { box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; gap: var(--ds-space-2); width: 100%; min-width: 0; padding: var(--ds-space-4); border: 1px solid var(--line); border-radius: var(--ds-radius-card); background: var(--surface-raised); color: var(--text); text-align: left; cursor: pointer; }
+#hub-shell .p2m-card:hover { border-color: var(--line-strong); }
+#hub-shell .p2m-card-head, #hub-shell .p2m-order-head { display: flex; align-items: center; gap: var(--ds-space-2); max-width: 100%; min-width: 0; }
+#hub-shell .p2m-card-name, #hub-shell .p2m-order-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--ds-weight-strong); }
+#hub-shell .p2m-card-price, #hub-shell .p2m-order-line { display: flex; align-items: baseline; flex-wrap: wrap; gap: var(--ds-space-2); }
+#hub-shell .p2m-amount { font-size: calc(var(--ds-type-title-size) * 1.4); line-height: 1.1; font-weight: var(--ds-weight-heavy); font-variant-numeric: tabular-nums; }
+#hub-shell .p2m-unit { color: var(--muted); font-size: var(--ds-type-meta-size); }
+#hub-shell .p2m-badge { flex: none; display: inline-flex; align-items: center; height: var(--ds-badge-h); padding: 0 var(--ds-badge-status-px); border: 1px solid var(--ds-badge-status-line); border-radius: var(--ds-radius-badge); color: var(--ds-badge-status-fg); font-size: var(--ds-type-meta-size); line-height: 1; font-weight: var(--ds-weight-text); white-space: nowrap; }
+#hub-shell .p2m-fee { background: var(--positive-bg); border-color: transparent; color: var(--positive-text); }
+#hub-shell .p2m-bad { color: var(--danger-text); }
+
+#hub-shell .p2m-empty { display: grid; justify-items: center; gap: var(--ds-space-3); padding: var(--ds-space-6) var(--ds-page-inset); color: var(--muted); }
+#hub-shell .p2m-empty .sidebar-icon { width: var(--ds-space-6); height: var(--ds-space-6); }
+#hub-shell .p2m-empty-title { margin: 0; color: var(--text); font-size: var(--ds-type-title-size); line-height: var(--ds-type-title-leading); font-weight: var(--ds-weight-heavy); }
+
+#hub-shell .p2m-detail-head { display: flex; align-items: center; gap: var(--ds-space-3); min-height: var(--ds-header-h); border-bottom: 1px solid var(--line); }
+#hub-shell .p2m-detail-title { min-width: 0; margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--ds-type-title-size); line-height: var(--ds-type-title-leading); font-weight: var(--ds-weight-heavy); }
+#hub-shell .p2m-facts > div { display: grid; grid-template-columns: 120px minmax(0, 1fr); column-gap: var(--ds-space-3); padding: var(--ds-space-1) 0; }
+#hub-shell .p2m-facts dt { color: var(--muted); font-size: var(--ds-type-meta-size); }
+#hub-shell .p2m-facts dd { margin: 0; min-width: 0; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
+#hub-shell .p2m-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; font-size: var(--ds-type-reading-size); line-height: var(--ds-type-reading-leading); }
+#hub-shell .p2m-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); }
+
+#hub-shell .p2m-form { display: grid; gap: var(--ds-space-3); max-width: 560px; }
+#hub-shell .p2m-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); }
+#hub-shell .p2m-input { box-sizing: border-box; width: 100%; min-height: var(--ds-search-h); padding: 0 var(--ds-space-4); border: 1px solid var(--line-strong); border-radius: var(--ds-radius-card); background: var(--interactive); color: var(--text); }
+#hub-shell .p2m-input:focus-visible { outline: 2px solid var(--emphasis); outline-offset: 0; }
+#hub-shell .p2m-input::placeholder { color: var(--muted); }
+#hub-shell .p2m-textarea { padding: var(--ds-space-3) var(--ds-space-4); resize: vertical; }
+#hub-shell .p2m-row .p2m-input { width: auto; flex: 1 1 140px; }
+#hub-shell .p2m-row .p2m-rate { flex: 0 1 96px; }
+#hub-shell .p2m-ref-badge { margin-inline-start: auto; }
+#hub-shell .p2m-referrer { display: flex; align-items: center; gap: var(--ds-space-2); margin: 0; color: var(--muted); }
+#hub-shell .p2m-referrer-value { color: var(--text); }
+#hub-shell .p2m-add { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+
+#hub-shell .p2m-orders { display: grid; gap: var(--ds-space-3); }
+#hub-shell .p2m-order { display: grid; gap: var(--ds-space-2); padding: var(--ds-space-4); border: 1px solid var(--line); border-radius: var(--ds-radius-card); background: var(--surface-raised); }
+#hub-shell .p2m-order.p2m-new { border-color: var(--emphasis); }

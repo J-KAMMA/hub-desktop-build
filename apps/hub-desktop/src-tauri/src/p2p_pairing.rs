@@ -1,7 +1,8 @@
+use crate::anon_http::AnonRoute as _;
 use serde::{Deserialize, Serialize};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-const DEFAULT_RELAY: &str = "https://hub-p2p-test.jammakamma0.workers.dev";
+const DEFAULT_RELAY: &str = "https://hub-p2p-test.jkamma-hub.workers.dev";
 const MAX_FRAME_BYTES: usize = 90_028;
 const MAX_EXPIRY_MS: u64 = 660_000;
 const INPUT_ERROR: &str = "接続の入力を確認できませんでした";
@@ -235,7 +236,7 @@ pub async fn request(base: &str, request: PairingRequest) -> Result<PairingRespo
         .no_proxy()
         .redirect(reqwest::redirect::Policy::none())
         .timeout(Duration::from_secs(10))
-        .build()
+        .anon(crate::tor_net::Dest::Hub).build()
         .map_err(|_| NETWORK_ERROR.to_owned())?;
     let method = if request.operation == Operation::Poll {
         reqwest::Method::GET

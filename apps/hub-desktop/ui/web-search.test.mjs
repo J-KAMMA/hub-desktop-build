@@ -149,7 +149,7 @@ test('app wiring: search view web row above the results, engine from the setting
   assert.ok(html.indexOf('id="search-web"') > 0 && html.indexOf('id="search-web"') < html.indexOf('id="search-results"'));
   assert.match(html, /Webでも探す（DuckDuckGo）/);
   assert.match(app, /Webでも探す（\$\{webSearchLabel\(browserSearchEngine\(\)\)}）/);
-  assert.match(app, /searchHub: omniboxHubSearch/);
+  assert.match(app, /searchSuggest: omniboxSuggest/);
   assert.doesNotMatch(app.replace(/tbm=vid[^\n]*/g, ''), /google\.com\/search\?q=/);
   assert.match(settings, /createWebSearchSetting/);
 });

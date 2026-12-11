@@ -1,3 +1,4 @@
+import { adBadge, applyAdMarker, isAd } from './referral-ad.mjs';
 const kinds = {chat:'雑談', guide:'共同ページ', question:'質問', party:'募集'};
 const exact = (value, keys) => value !== null && typeof value === 'object' && !Array.isArray(value)
   && [Object.prototype, null].includes(Object.getPrototypeOf(value)) && Reflect.ownKeys(value).length === keys.length
@@ -47,7 +48,8 @@ export function createCommunityPostComposer({document,communityId,viewerId,state
   /** Extra actions in the ＋ menu (poll, schedule). Each closes the menu and runs. */
   const addAction=(label,run)=>{const item=make('button',label,'community-composer-item');item.type='button';item.setAttribute('role','menuitem');item.setAttribute('data-keep-text','');item.onclick=()=>{closeMenu();run();};menu.append(item);return item;};
   const grow=()=>{textarea.style.height='auto';const h=Math.min(textarea.scrollHeight||0,160);if(h>0)textarea.style.height=h+'px';};
-  actions.append(plus,kind,textarea,submit);element.append(replyHint,clearReply,actions,menu,imageInput,images,status,recheck);
+  const adMark=adBadge(document);
+  actions.append(plus,kind,textarea,submit);element.append(replyHint,clearReply,actions,adMark,menu,imageInput,images,status,recheck);
   let disposed=false,invalidated=false,busy=true,initialized=false,scope=null,epoch=0;
   const live=()=>!disposed&&!invalidated&&isCurrent()===true;
   const connected=()=>live()&&element.isConnected;
@@ -80,6 +82,7 @@ export function createCommunityPostComposer({document,communityId,viewerId,state
   }
   function paint(){
     if(disposed)return;
+    adMark.hidden=!isAd(textarea.value);
     const draft=initialized?state:null,blocked=!connected()||!scope||!draft||busy||['sending','unknown'].includes(draft.operation?.status);
     submit.disabled=blocked||!textarea.value.trim()&&!(draft?.files.length);add.disabled=blocked||(draft?.files.length??0)>=4;
     textarea.disabled=kind.disabled=clearReply.disabled=plus.disabled=blocked;imageInput.disabled=blocked;recheck.disabled=!connected()||busy||draft?.operation?.status!=='unknown';recheck.hidden=draft?.operation?.status!=='unknown';
@@ -94,7 +97,12 @@ export function createCommunityPostComposer({document,communityId,viewerId,state
     if(state.body!==textarea.value||state.kind!==kind.value){state.body=textarea.value;state.kind=kind.value;state.revision++;}
     return true;
   }
-  textarea.oninput=kind.onchange=()=>{syncInput();paint();grow();};
+  textarea.oninput=kind.onchange=()=>{
+    const marked=applyAdMarker(textarea.value,textarea.selectionStart??0,textarea.selectionEnd??0);
+    if(marked.changed){textarea.value=marked.text;try{textarea.setSelectionRange(marked.start,marked.end);}catch{}}
+    adMark.hidden=!isAd(textarea.value);
+    syncInput();paint();grow();
+  };
   textarea.addEventListener('keydown',event=>{if(event.key==='Enter'&&!event.shiftKey&&!event.isComposing&&event.keyCode!==229){event.preventDefault();if(!submit.disabled)element.requestSubmit?element.requestSubmit(submit):element.dispatchEvent(new document.defaultView.Event('submit',{cancelable:true}));}});
   function setReply(message){
     if(!connected()||!scope||busy||state.operation?.status==='unknown')return false;

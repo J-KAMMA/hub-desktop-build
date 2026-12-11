@@ -46,10 +46,10 @@ test("empty workspace and prompt are rejected with Japanese guidance", () => {
 
 test("prompt length is bounded by characters, matching the backend cap", () => {
   const base = { workspace: "C:/w" };
-  assert.equal(buildPiWorkRequest({ ...base, prompt: "あ".repeat(8000) }).prompt.length, 8000);
-  assert.throws(() => buildPiWorkRequest({ ...base, prompt: "あ".repeat(8001) }), /8000文字/);
+  assert.equal(buildPiWorkRequest({ ...base, prompt: "あ".repeat(16000) }).prompt.length, 16000);
+  assert.throws(() => buildPiWorkRequest({ ...base, prompt: "あ".repeat(16001) }), /16000文字/);
   // Surrogate pairs count once, like Rust's chars().count().
-  assert.throws(() => buildPiWorkRequest({ ...base, prompt: "𠮷".repeat(8001) }), /8000文字/);
+  assert.throws(() => buildPiWorkRequest({ ...base, prompt: "𠮷".repeat(16001) }), /16000文字/);
 });
 
 test("empty model is omitted so the backend default applies; allowWrite stays boolean", () => {

@@ -125,3 +125,15 @@ test("the bridge fails closed without a connection or with another engine's reco
   const mismatch = await run({ PI_SIDECAR_BYOK: JSON.stringify(connection), PI_SIDECAR_BYOK_TOKEN: token }, [{ type: "session", id: "s", hubEngine: "thin" }]);
   assert.equal(mismatch.find((frame) => frame.type === "event").event.error, "pi_session_engine_mismatch");
 });
+
+test("market tools are offered only when Rust says so, with the DESIGN section 5 shapes", () => {
+  assert.ok(!hubTools("exec,http,test").some((tool) => tool.hub.startsWith("market_")));
+  assert.ok(!hubTools("", false).some((tool) => tool.hub.startsWith("market_")));
+  const on = hubTools("", true);
+  assert.deepEqual(on.filter((tool) => tool.hub.startsWith("market_")).map((tool) => tool.hub), ["market_search", "market_quote", "market_call"]);
+  const call = on.find((tool) => tool.name === "market_call");
+  assert.deepEqual(call.inputSchema.required, ["listing", "method", "path", "maxAtomic"]);
+  assert.deepEqual(wireArgs(call, { listing: "x", method: "GET", path: "/a", maxAtomic: "1" }), { listing: "x", method: "GET", path: "/a", maxAtomic: "1" });
+  assert.equal(call.sideEffect, true);
+  assert.ok(!on.find((tool) => tool.name === "market_search").sideEffect);
+});

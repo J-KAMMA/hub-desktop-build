@@ -1,4 +1,5 @@
 import {normalizeHubOrigin} from './hub-network-client';
+import {withoutV2Prefix} from './hub-legacy-path.mjs';
 
 export const RESEARCH_FORK_BYTES = 1_000_000;
 export type ResearchForkDocument = {id:string;title:string;kind:'paper'|'software'|'dataset'|'notebook';head:number;body:string;contentHash:string};
@@ -23,7 +24,7 @@ export function researchForkPackagePath(id:string) {
 export async function parseResearchForkPackage(input:unknown,origin:string,id:string):Promise<ResearchForkPackage> {
   origin=normalizeHubOrigin(origin);researchForkPackagePath(id);
   const raw=record(input,['protocol','project','href','snapshotHash','documents']);
-  if(raw.protocol!=='hub.research-fork.v1'||raw.href!==`${origin}/v2/research/${id}`||!Array.isArray(raw.documents)||raw.documents.length>20)return invalid();
+  if(raw.protocol!=='hub.research-fork.v1'||typeof raw.href!=='string'||!raw.href.startsWith(origin)||withoutV2Prefix(raw.href.slice(origin.length))!==`/research/${id}`||!Array.isArray(raw.documents)||raw.documents.length>20)return invalid();
   const p=record(raw.project,['id','title','description','license','status','updatedAt']);
   if(p.id!==id||!['draft','active','paused','completed'].includes(String(p.status)))return invalid();
   const project:ResearchForkPackage['project']={id,title:text(p.title,240,3),description:text(p.description,5000),license:p.license===null?null:text(p.license,200,1),status:p.status as ResearchForkPackage['project']['status'],updatedAt:text(p.updatedAt,64,1)};

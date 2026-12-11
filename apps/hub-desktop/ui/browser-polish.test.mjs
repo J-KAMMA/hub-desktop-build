@@ -36,7 +36,7 @@ test('the site identity button shows a lock, a warning triangle or a controls gl
 test('the closed-tab restore action lives in the ≡ menu and the narrow-desktop column hides its text button',()=>{
   const source=read('browser-workspace.mjs');
   assert.match(source,/item\('restore', '閉じたタブを復元', 'Ctrl\+Shift\+T'/);
-  assert.match(css,/@media \(min-width: 721px\)\s*\{[^}]*#browser-restore\s*\{\s*display:\s*none/);
+  assert.match(css,/@media \(min-width: 720px\)\s*\{[^}]*#browser-restore\s*\{\s*display:\s*none/);
 });
 
 test('the protection button reports on, off or unknown for styling',()=>{
@@ -61,7 +61,9 @@ test('the download button is an icon with a count badge for running downloads on
 });
 
 test('sleeping tabs stay recognisable in the collapsed column and the audio toggle stays visible',()=>{
-  assert.match(css,/\.sidebar-tab\.is-discarded \.browser-tab-select > \.browser-tab-badge::after \{ content: "休";/);
+  const finish=read('browser-finish.css').replace(/\/\*[\s\S]*?\*\//g,'');
+  assert.match(finish,/\.sidebar-tab\.is-discarded \.browser-tab-badge \{ opacity: \.55; \}/);
+  assert.doesNotMatch(finish,/#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|(?<![-\w])white(?![-\w])|(?<![-\w])black(?![-\w])/);
   assert.match(css,/\.browser-tab-sleeping \{ color: var\(--text\);/);
   assert.match(css,/\.sidebar-tab > \.browser-tab-audio \{ display: grid;/);
   assert.doesNotMatch(css,/\.browser-tab-audio[^{]*\{[^}]*opacity:\s*0[;\s}]/);

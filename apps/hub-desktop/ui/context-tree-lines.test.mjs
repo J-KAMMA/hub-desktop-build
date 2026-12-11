@@ -40,3 +40,25 @@ test("feed tree: sub-headings sit on the guide, the first child reaches up under
   assert.match(tree, /\.is-tree-first:not\(#_\)::before \{ top: -8px; \}/);
   assert.match(tree, /\.sidebar-tree-sub,\s*#hub-shell #sidebar-context \.sidebar-tree-note \{[^}]*font-size: var\(--type-caption\)/);
 });
+
+// 2026-11-19 所有者「そろえる」：根は見出しでなく記号つきの行（高さ32・余白12・間隔8・角8）。「›」・太字・区切り線は無い。
+const aligned = css.slice(css.indexOf("2026-11-19 所有者「そろえる」"));
+
+test("aligned column: roots and children are 32px rows with a 16px icon, no chevron, no divider, normal weight", () => {
+  assert.ok(aligned.length > 0, "aligned section exists");
+  assert.match(aligned, /\.sidebar-tree-root, \.sidebar-tree-children > \.sidebar-context-item\):not\(#_\):not\(#_\) \{[^}]*height: 32px[^}]*padding: 0 var\(--ds-space-3\)[^}]*border-radius: var\(--radius-sm\)/);
+  assert.match(aligned, /gap: var\(--ds-space-2\)/);
+  assert.match(aligned, /> \.sidebar-icon \{ display: block; width: 16px; height: 16px/);
+  assert.match(aligned, /\.sidebar-item-label:not\(#_\):not\(#_\):not\(#_\) \{ color: var\(--text\); font-weight: var\(--weight-regular\)/);
+  assert.match(aligned, /:is\(\.on, \[aria-current="true"\], \[aria-current="page"\]\) \{ background: var\(--interactive\)/);
+  assert.match(aligned, /:focus-visible \{ outline: 2px solid var\(--focus-ring\)/);
+  // old header look is gone
+  assert.doesNotMatch(css, /sidebar-tree-root:not\(#_\) \.sidebar-item-label::after/);
+  assert.doesNotMatch(css, /sidebar-tree \+ \.sidebar-tree:not\(#_\) \{[^}]*border-top/);
+  assert.doesNotMatch(css, /sidebar-tree-root:not\(#_\) > \.sidebar-icon \{ display: none/);
+  assert.doesNotMatch(css, /\.sidebar-tree-root, \.nav-group, \.sidebar-context-title\) \.sidebar-item-label/);
+});
+
+test("aligned column: group labels are small muted non-link text, 28px tall", () => {
+  assert.match(aligned, /\.sidebar-tree-group-label:not\(#_\):not\(#_\) \{[^}]*height: 28px[^}]*color: var\(--muted\)[^}]*font-size: var\(--ds-type-meta-size\)[^}]*font-weight: var\(--weight-regular\)/);
+});

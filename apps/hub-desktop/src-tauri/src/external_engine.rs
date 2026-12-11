@@ -376,9 +376,30 @@ pub(crate) fn bridge_env(resolved: &Resolved, run: &RunDir, jail: &Path) -> Vec<
     ]
 }
 
+/// `HUB_MARKET_TOOLS=1` for a run that may use the market tools: the release flag is on and the run working in
+/// `workspace` has a spend cap (`agent_market_pay::attach`). The pi-sidecar and the engine-bridge declare the tools
+/// only when it is set; Rust re-checks both on every call. The caller chains this into the sidecar/bridge environment
+/// (`pi_work.rs`: native Pi spec and `external_spec`), after attaching the budget.
+pub(crate) fn market_env(workspace: &Path) -> Vec<(String, String)> {
+    market_env_if(crate::agent_market_pay::released(), crate::agent_market_pay::context_for(workspace).is_some())
+}
+
+fn market_env_if(released: bool, has_cap: bool) -> Vec<(String, String)> {
+    if released && has_cap { vec![("HUB_MARKET_TOOLS".into(), "1".into())] } else { Vec::new() }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn market_tools_are_declared_only_when_released_and_the_run_has_a_cap() {
+        assert!(market_env_if(false, true).is_empty());
+        assert!(market_env_if(true, false).is_empty());
+        assert_eq!(market_env_if(true, true), vec![("HUB_MARKET_TOOLS".to_owned(), "1".to_owned())]);
+        // No cap was attached for this workspace.
+        assert!(market_env(Path::new("C:\\no-such-run-workspace")).is_empty());
+    }
 
     #[test]
     fn untested_or_unknown_builds_are_refused_with_a_clear_reason() {

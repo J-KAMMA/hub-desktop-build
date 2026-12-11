@@ -37,6 +37,8 @@ export function musicMenuItems(work, deps) {
   if (!work || typeof work !== 'object') return [];
   const items = [];
   if (HUB_TRACK.test(String(work.id ?? '')) && typeof deps.enqueue === 'function') items.push({ label: '次に再生', run: () => deps.enqueue(work) }, '-');
+  // ラジオ（2026-11-29）：この曲から似た曲を続けて流す。deps.radio があるときだけ。
+  if (typeof deps.radio === 'function' && typeof work.id === 'string' && work.id) items.push({ label: 'ラジオ', run: () => deps.radio(work) });
   items.push(
     { label: 'お気に入り', run: () => deps.favorite(work) },
     { label: 'プレイリストに追加', run: () => deps.addToPlaylist(work) },

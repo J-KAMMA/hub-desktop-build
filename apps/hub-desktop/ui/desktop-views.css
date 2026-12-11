@@ -289,7 +289,6 @@
 }
 #hub-shell :is(#shop-results, #articles-results) :is(img, .ds-media, .ds-cover) { border-radius: var(--ds-radius-tile-music); }
 #hub-shell #shop-results > :is(.card, .result-card):hover { background: transparent; }
-#hub-shell .market-web-links { padding: var(--ds-space-3) var(--ds-page-inset); border-top: 1px solid var(--line); }
 
 /* Wallet: balance and actions are plain sections. */
 #hub-shell #view-wallet :is(.card, .hero-card, .wallet-card) { border-radius: 0; }
@@ -583,7 +582,8 @@ html:is([data-template="noir"], [data-template="ivory"]) #hub-shell :is(.btn-pri
    and drops from just under the label. The first and last children are marked in JS (is-tree-first / is-tree-last)
    because rows arrive asynchronously; the last child ends in the curved elbow alone. */
 #hub-shell #sidebar-context .sidebar-tree { display: flex; flex-direction: column; width: 100%; gap: 1px; }
-#hub-shell #sidebar-context .sidebar-tree + .sidebar-tree { margin-top: var(--space-2); }
+/* 根が行になったので、木と木のあいだも行どうしと同じ 1px（前は 8px あいて Web より間が広かった、2026-11-19 所有者「なんとかして」）。 */
+#hub-shell #sidebar-context .sidebar-tree + .sidebar-tree { margin-top: 1px; }
 #hub-shell #sidebar-context .sidebar-tree-root:not(#_) { width: 100%; margin-left: 0; }
 #hub-shell #sidebar-context .sidebar-tree-root:not(#_)::before,
 #hub-shell #sidebar-context .sidebar-tree-root:not(#_)::after { content: none; }
@@ -722,11 +722,16 @@ html:is([data-template="noir"], [data-template="ivory"]) #hub-shell :is(.btn-pri
 #hub-shell #sidebar-context .sidebar-tree .sidebar-tree-children :is(.sidebar-context-item, .sidebar-tree-sub, .sidebar-tree-note):not(#_)::before,
 #hub-shell #sidebar-context .sidebar-tree .sidebar-tree-children :is(.sidebar-context-item, .sidebar-tree-sub, .sidebar-tree-note):not(#_)::after { content: none; }
 #hub-shell #sidebar-context .sidebar-tree .sidebar-tree-children :is(.sidebar-context-item, .sidebar-tree-sub, .sidebar-tree-note):not(#_):not(#_) { width: 100%; margin-left: 0; padding-left: var(--ds-space-3); padding-right: var(--ds-space-3); }
-#hub-shell #sidebar-context .sidebar-tree + .sidebar-tree:not(#_) { margin-top: var(--ds-space-3); padding-top: var(--ds-space-3); border-top: 1px solid var(--line); }
-#hub-shell #sidebar-context .sidebar-tree-root:not(#_) { padding-left: var(--ds-space-3); font-size: var(--ds-type-body-size); }
-#hub-shell #sidebar-context .sidebar-tree-root:not(#_) > .sidebar-icon { display: none; }
-#hub-shell #sidebar-context .sidebar-tree-root:not(#_) .sidebar-item-label { font-weight: var(--ds-weight-strong); }
-#hub-shell #sidebar-context .sidebar-tree-root:not(#_) .sidebar-item-label::after { content: ""; display: inline-block; width: 6px; height: 6px; margin-left: var(--ds-space-2); border-top: 1.5px solid currentColor; border-right: 1.5px solid currentColor; transform: translateY(-2px) rotate(45deg); }
+/* 2026-11-19 所有者「そろえる」：左の列は Web と同じ見た目。行の高さ32・記号16・余白12・間隔8・角は --radius-sm。根も枝も同じ行で、現在地は --interactive の面。
+   根は見出しにしない（太字・「›」・区切り線をやめた）。枝は記号がなければ親の記号と同じ左端から始まる。 */
+#hub-shell #sidebar-context .sidebar-tree :is(.sidebar-tree-root, .sidebar-tree-children > .sidebar-context-item):not(#_):not(#_) { display: flex; align-items: center; gap: var(--ds-space-2); height: 32px; min-height: 32px; padding: 0 var(--ds-space-3); border-radius: var(--radius-sm); font-size: var(--ds-type-body-size); line-height: 1.3; }
+#hub-shell #sidebar-context .sidebar-tree :is(.sidebar-tree-root, .sidebar-tree-children > .sidebar-context-item):not(#_):not(#_):hover { background: var(--interactive-hover); }
+#hub-shell #sidebar-context .sidebar-tree :is(.sidebar-tree-root, .sidebar-tree-children > .sidebar-context-item):not(#_):not(#_):is(.on, [aria-current="true"], [aria-current="page"]) { background: var(--interactive); }
+#hub-shell #sidebar-context .sidebar-tree :is(.sidebar-tree-root, .sidebar-tree-children > .sidebar-context-item):not(#_):not(#_):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+#hub-shell #sidebar-context .sidebar-tree :is(.sidebar-tree-root, .sidebar-tree-children > .sidebar-context-item):not(#_):not(#_) > .sidebar-icon { display: block; width: 16px; height: 16px; flex: none; }
+#hub-shell #sidebar-context .sidebar-tree :is(.sidebar-tree-root, .sidebar-tree-children > .sidebar-context-item) .sidebar-item-label:not(#_):not(#_):not(#_) { color: var(--text); font-weight: var(--weight-regular); }
+/* 見出しだけの根（押せない分類名。例：マーケットの「自分」）は小さな薄い字。行ではない。 */
+#hub-shell #sidebar-context .sidebar-tree-group-label:not(#_):not(#_) { display: flex; align-items: center; height: 28px; padding: 0 var(--ds-space-3); color: var(--muted); font-size: var(--ds-type-meta-size); font-weight: var(--weight-regular); cursor: default; user-select: none; }
 
 /* すべて：記号つきの行は、記号と名前のあいだに行と同じ間隔（記号は inline のまま字に貼りついていた）。 */
 #hub-shell #sidebar-context > .sidebar-context-item:has(> .sidebar-icon):not(#_):not(#_) { display: flex; align-items: center; gap: var(--space-3); text-align: left; }
@@ -741,7 +746,7 @@ html:is([data-template="noir"], [data-template="ivory"]) #hub-shell :is(.btn-pri
 
 /* 2026-11-06 所有者「左列とか薄い字だと見づらいから濃い字に」：左の列の行は細字をやめ、一段太く・本文色にする。見出しの小さな題も本文色。 */
 #hub-shell #sidebar-context .sidebar-item-label:not(#_):not(#_) { color: var(--text); font-weight: var(--ds-weight-medium); }
-#hub-shell #sidebar-context :is(.sidebar-tree-root, .nav-group, .sidebar-context-title) .sidebar-item-label:not(#_):not(#_) { font-weight: var(--ds-weight-heavy); }
+#hub-shell #sidebar-context :is(.nav-group, .sidebar-context-title) .sidebar-item-label:not(#_):not(#_) { font-weight: var(--ds-weight-heavy); }
 #hub-shell #sidebar-context :is(.sidebar-context-title, .nav-group-label):not(#_):not(#_) { color: var(--text); }
 
 /* 2026-11-06 所有者「見出しいらなくね」：画面の大きな見出し（タイムライン・記事・動画…）は見せない。左の列で今いる場所は分かる。
@@ -753,8 +758,8 @@ html:is([data-template="noir"], [data-template="ivory"]) #hub-shell :is(.btn-pri
 #hub-shell .sidebar > .brand:not(#_):not(#_) { position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 #hub-shell .sidebar #sidebar-context:not(#_):not(#_) { padding-top: var(--space-2); }
 /* コミュニティの木の段：参加中 → コミュニティ（1段下げる）→ 中（コミュニティ名の文字と同じ位置）。 */
-#hub-shell #sidebar-context .sidebar-tree .sidebar-tree-children .nav-community:not(.nav-community-all):not(#_):not(#_):not(#_) { padding-left: calc(var(--ds-space-3) + 16px); }
-#hub-shell #sidebar-context .sidebar-tree .sidebar-tree-children .nav-community-sub:not(#_):not(#_):not(#_) { padding-left: calc(var(--ds-space-3) + 16px + 20px + var(--space-2)); }
+#hub-shell #sidebar-context .sidebar-tree .sidebar-tree-children .nav-community:not(.nav-community-all):not(#_):not(#_):not(#_) { padding-left: var(--ds-space-3); }
+#hub-shell #sidebar-context .sidebar-tree .sidebar-tree-children .nav-community-sub:not(#_):not(#_):not(#_) { padding-left: calc(var(--ds-space-3) + 20px + var(--space-2)); }
 
 /* ===== 画面の頭の帯の無駄を取る（2026-11-11 所有者「使いづらいUIを手直しして」） =====
    題は読み上げ用に残して目には見せないので、帯に何も無い画面がある。 */
@@ -781,3 +786,6 @@ html:is([data-template="noir"], [data-template="ivory"]) #hub-shell :is(.btn-pri
 /* 「フォロー中」：自分の投稿が並んでいるのに、その下へ「まだフォローしていません」も出ていた（2026-11-12 実物）。
    投稿が1つでも並んでいるあいだは、空の知らせを出さない。 */
 #feed-list:has(> .post) > .state-panel { display: none; }
+
+/* 記事：シリーズと統計は左の列の「自分」にある。列が出ているあいだは上の段に同じ記号を重ねない（保存した記事・下書きと同じ扱い、2026-11-20）。上の段は「書く」1つ。 */
+#hub-shell:not(.sidebar-collapsed) #view-articles :is(#articles-series, #articles-stats) { display: none; }

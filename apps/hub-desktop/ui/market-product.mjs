@@ -7,10 +7,13 @@
 // このファイルは invoke も open_external も commerce_* も持たない（テストが固定する）。
 import { KIND_LABEL, formatWhen, priceView, shippingText, stockText } from './market-model.mjs';
 import { badge, button, el, emptyState, media } from './market-dom.mjs';
-import { renderTile } from './market-browse.mjs';
+import { hubBadge, renderTile } from './market-browse.mjs';
+import { marketIcon } from './market-tree.mjs';
+import { createReviewsView, renderStars } from './market-reviews.mjs';
+import { digitalFujiToken } from './digital-checkout.mjs';
 
 const MAX_QUANTITY = 20;
-const WEB_PATH = { digital: '/v2/market/digital', ticket: '/v2/market/tickets', goods: '/v2/market/products' };
+const WEB_PATH = { digital: '/market/digital', ticket: '/market/tickets', goods: '/market/products' };
 
 export const webPathFor = item => (item.kind === 'goods' && item.raw?.fulfillmentType === 'pickup' ? WEB_PATH.goods : WEB_PATH[item.kind]);
 /** カートに入れて買えるのは配送の商品だけ。デジタル・チケット・店頭受取はWebで買う（既存の決まり）。 */
@@ -26,6 +29,7 @@ function fact(document, list, label, value) {
 /** 種別ごとの事実（小さな見出し付き）。 */
 export function factsFor(item) {
   const raw = item.raw ?? {};
+  if (item.kind === 'digital' && item.origin) return [['配送', '不要']];
   if (item.kind === 'digital') {
     return [['ダウンロード', '購入後にダウンロード（Webのマーケットで受け取り）'], ['配送', '不要']];
   }
@@ -37,7 +41,7 @@ export function factsFor(item) {
     ['配送', item.fulfillment],
     ['送料', shippingText(raw)],
     ['在庫', stockText(raw) && raw.stockQuantity > 3 ? `${stockText(raw)}（${raw.stockQuantity}点）` : stockText(raw)],
-    ['消費税', tax ? `${tax.rateBps / 100}%（込み）` : '注文時にCommerceが確定'],
+    ['消費税', tax && Number.isFinite(tax.rateBps) ? `${tax.rateBps / 100}%（込み）` : '注文時に確定'],
     ...(tax && Number.isFinite(tax.totalForOneJpyc) ? [['お支払い（1点）', `${tax.totalForOneJpyc.toLocaleString('ja-JP')} JPYC（税・送料込み）`]] : []),
   ];
 }
@@ -50,6 +54,10 @@ export function createMarketProductPage({ document, host, deps }) {
   let current = null, ctx = {}, imageIndex = 0, quantity = 1, working = false, notice = '';
   const root = el(document, 'article', 'mk-product');
   host.replaceChildren(root);
+  // 星の行（題の下）とレビュー一覧（説明の下）。描き直しても同じ入れ物を使い、読み込みは show のあとに1回だけ。
+  const starsHost = el(document, 'div', 'mk-stars-host');
+  const reviewsHost = el(document, 'div', 'mk-reviews-host');
+  const reviews = createReviewsView({ document, host: reviewsHost, deps, onSummary: summary => starsHost.replaceChildren(...(renderStars(document, summary) ? [renderStars(document, summary)] : [])) });
 
   function gallery(item) {
     // Etsy の商品ページ：小さな絵は大きな絵の左に縦に並ぶ（狭い幅では下に横並び）。
@@ -89,11 +97,124 @@ export function createMarketProductPage({ document, host, deps }) {
     return group;
   }
 
+  // 他のHubの配送品の住所欄。値はこの入れ物の中だけに置き、送ったら消す（保存しない）。
+  const ADDRESS = [['name', '氏名', 'name'], ['postalCode', '郵便番号', 'postal-code'], ['country', '国', 'country'], ['region', '都道府県', 'address-level1'],
+    ['locality', '市区町村', 'address-level2'], ['line1', '番地', 'address-line1'], ['line2', '建物（任意）', 'address-line2'], ['phone', '電話（任意）', 'tel']];
+  let addressDraft = null;
+  function addressForm(item) {
+    const form = el(document, 'form', 'mk-address');
+    form.setAttribute('aria-label', '配送先');
+    form.dataset.remoteAddress = item.origin;
+    if (!addressDraft) addressDraft = { country: 'JP' };
+    for (const [key, label, auto] of ADDRESS) {
+      const input = document.createElement('input');
+      input.className = 'mk-address-input';
+      input.name = key;
+      input.placeholder = label;
+      input.setAttribute('aria-label', label);
+      input.autocomplete = 'off';
+      input.dataset.autofillHint = auto;
+      input.value = addressDraft[key] ?? '';
+      input.addEventListener('input', () => { addressDraft[key] = input.value; });
+      form.append(input);
+    }
+    const send = button(document, working ? '…' : '購入', 'mk-btn mk-btn-primary', () => {});
+    send.type = 'submit';
+    send.disabled = working;
+    send.dataset.remoteBuy = item.origin;
+    send.setAttribute('aria-label', `購入（${hubBadge(document, item.origin).textContent}）`);
+    form.append(send);
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      if (working) return;
+      working = true; notice = ''; refresh();
+      try { await deps.buyRemote(item, { ...addressDraft }); addressDraft = null; } catch (cause) { notice = deps.remoteError ? deps.remoteError(cause) : '購入できませんでした'; } finally { working = false; }
+      refresh();
+    });
+    return form;
+  }
+
   function buyBox(item) {
     const box = el(document, 'section', 'mk-buy');
     box.setAttribute('aria-label', '購入');
     const actions = el(document, 'div', 'mk-buy-actions');
-    if (buyableInApp(item)) {
+    if (deps.lists) {
+      const heart = button(document, '', 'mk-heart mk-heart-page is-icon', () => { deps.lists.toggleSaved(item.id, item.origin, item.origin ? item.raw : null); refresh(); });
+      const on = deps.lists.isSaved(item.id, item.origin);
+      heart.setAttribute('aria-pressed', String(on));
+      heart.setAttribute('aria-label', on ? '保存を外す' : '保存する');
+      heart.title = heart.getAttribute('aria-label');
+      heart.append(marketIcon(document, 'heart'));
+      actions.append(heart);
+    }
+    if (item.origin) {
+      // 他のHubの商品：このHubのCommerce・カート・購入手続きは通さない。そのHubの端末接続（そのHubの承認ページ）のあと、
+      // そのHubのCommerceへ端末から直接（deps.buyRemote の中、確認つきウォレットだけ）。デジタルと、住所を受け付けるHubの配送品。
+      const remote = deps.remoteStatus?.(item.origin);
+      const state = remote?.state;
+      // 端末に残した注文（再起動後も）：未払いなら「支払う」、送金済みでHubに届いていなければ「報告し直す」、済みなら「購入済み」。
+      const kept = state === 'registered' ? (deps.keptOrders?.(item.origin) ?? []).find(o => o.productId === item.id && o.state !== 'expired') : null;
+      const shipped = item.kind === 'goods' && ['seller_shipping', 'platform_3pl'].includes(item.raw?.fulfillmentType);
+      if (state === 'registered' && kept) {
+        if (kept.state === 'submitted') {
+          actions.append(el(document, 'output', 'mk-note', '購入済み'));
+        } else {
+          const paid = kept.state === 'paid';
+          const go = button(document, working ? '…' : paid ? '報告し直す' : '支払う', 'mk-btn mk-btn-primary', async () => {
+            if (working) return;
+            working = true; notice = ''; refresh();
+            try { await (paid ? deps.resubmitKept : deps.payKept)?.(item.origin, kept.orderId); } catch (cause) { notice = deps.remoteError ? deps.remoteError(cause) : '購入できませんでした'; } finally { working = false; }
+            refresh();
+          });
+          go.disabled = working;
+          go.dataset[paid ? 'resubmitKept' : 'payKept'] = kept.orderId;
+          actions.append(go);
+        }
+        actions.append(hubBadge(document, item.origin));
+      } else if (state === 'registered' && shipped && remote?.shippingAddress && deps.buyRemote) {
+        // 配送品：この注文のためにここで打つ住所だけ。送る前に Rust が送り先のHubを出して確かめる。
+        actions.append(addressForm(item), hubBadge(document, item.origin));
+      } else if (state === 'registered') {
+        if (item.kind === 'digital' && deps.buyRemote) {
+          const buy = button(document, working ? '…' : '購入', 'mk-btn mk-btn-primary', async () => {
+            if (working) return;
+            working = true; notice = ''; refresh();
+            try { await deps.buyRemote(item); } catch (cause) { notice = deps.remoteError ? deps.remoteError(cause) : '購入できませんでした'; } finally { working = false; }
+            refresh();
+          });
+          buy.disabled = working;
+          buy.dataset.remoteBuy = item.origin;
+          buy.setAttribute('aria-label', `購入（${hubBadge(document, item.origin).textContent}）`);
+          actions.append(buy);
+        }
+        actions.append(hubBadge(document, item.origin));
+        if (deps.forgetHub) {
+          const unlink = button(document, '', 'mk-btn mk-btn-compact is-icon', async () => { if (working) return; try { await deps.forgetHub(item.origin); } catch { /* 取り消し */ } refresh(); });
+          unlink.setAttribute('aria-label', '接続を解除');
+          unlink.title = '接続を解除';
+          unlink.dataset.forgetHub = item.origin;
+          unlink.append(marketIcon(document, 'unlink'));
+          actions.append(unlink);
+        }
+      } else {
+        const connect = button(document, working ? '…' : 'このHubに接続', 'mk-btn mk-btn-primary', async () => {
+          if (working) return;
+          working = true; notice = ''; refresh();
+          try { await deps.connectHub?.(item.origin, () => refresh()); } catch (cause) { notice = deps.remoteError ? deps.remoteError(cause) : '接続できませんでした'; } finally { working = false; }
+          refresh();
+        });
+        connect.dataset.connectHub = item.origin;
+        actions.append(connect);
+        const code = state === 'pending' ? deps.remoteStatus?.(item.origin)?.userCode : null;
+        if (code) {
+          const out = el(document, 'output', 'mk-connect-code mk-num', code);
+          out.setAttribute('aria-label', '確認コード');
+          out.setAttribute('translate', 'no');
+          actions.append(out);
+        }
+      }
+      box.append(actions);
+    } else if (buyableInApp(item)) {
       const max = Math.min(MAX_QUANTITY, item.raw.stockQuantity);
       if (quantity > max) quantity = max;
       if (max > 1 && !ctx.inCart) {
@@ -125,7 +246,18 @@ export function createMarketProductPage({ document, host, deps }) {
         const open = button(document, 'カートを見る', 'mk-link', () => deps.goCheckout(item));
         box.append(open);
       }
-      box.append(el(document, 'p', 'mk-note', '支払いと注文はCommerceが扱います。住所はIdentityで確認し、Hubには保存されません。'));
+    } else if (item.kind === 'digital' && deps.buyDigital && digitalFujiToken(item.raw)) {
+      // アプリ内で買えるデジタル（Fuji）。支払いは deps.buyDigital の中の確認つきウォレットだけ。
+      const buy = button(document, working ? '…' : '購入', 'mk-btn mk-btn-primary', async () => {
+        if (working) return;
+        working = true; notice = ''; refresh();
+        try { await deps.buyDigital(item, digitalFujiToken(item.raw)); } catch (cause) { notice = deps.digitalError ? deps.digitalError(cause) : '購入できませんでした'; } finally { working = false; }
+        refresh();
+      });
+      buy.disabled = working;
+      buy.setAttribute('aria-label', '購入');
+      actions.append(buy);
+      box.append(actions);
     } else {
       const label = item.kind === 'ticket' ? 'Webでチケットを買う' : item.kind === 'digital' ? 'Webで購入する' : 'Webで見る';
       const open = button(document, `${label} ↗`, 'mk-btn mk-btn-primary', () => deps.openWeb(webPathFor(item)));
@@ -134,6 +266,7 @@ export function createMarketProductPage({ document, host, deps }) {
       box.append(el(document, 'p', 'mk-note', item.kind === 'goods' && item.raw?.stockQuantity <= 0 ? '在庫がありません。' : 'この種別の購入はWebのマーケットで行います（Commerceの購入手続き）。'));
     }
     if (notice) box.append(el(document, 'p', 'mk-note', notice));
+    if (deps.mountSubscribe && !item.origin && (item.kind === 'goods' || item.kind === 'digital')) { const sub = el(document, 'div', 'mk-sub'); box.append(sub); deps.mountSubscribe(sub, item); }
     return box;
   }
 
@@ -167,7 +300,8 @@ export function createMarketProductPage({ document, host, deps }) {
     const head = el(document, 'div', 'mk-info-head');
     if (item.sellerName) head.append(el(document, 'span', 'mk-info-seller', item.sellerName));
     head.append(badge(document, KIND_LABEL[item.kind]));
-    info.append(priceLine, el(document, 'h3', 'mk-title', item.title), head, buyBox(item));
+    if (item.origin) head.append(hubBadge(document, item.origin));
+    info.append(priceLine, el(document, 'h3', 'mk-title', item.title), starsHost, head, buyBox(item));
     const facts = el(document, 'dl', 'mk-facts');
     for (const [label, value] of factsFor(item)) fact(document, facts, label, value);
     if (facts.childElementCount) info.append(facts);
@@ -182,6 +316,7 @@ export function createMarketProductPage({ document, host, deps }) {
     }
     const seller = sellerCard(item);
     if (seller) nodes.push(seller);
+    nodes.push(reviewsHost);
     const related = (ctx.related ?? []).filter(other => other.id !== item.id).slice(0, 6);
     if (related.length) {
       const shelf = el(document, 'section', 'mk-related');
@@ -204,10 +339,10 @@ export function createMarketProductPage({ document, host, deps }) {
 
   return {
     root,
-    show(item, nextCtx = {}) { current = item; ctx = nextCtx; imageIndex = 0; quantity = 1; working = false; notice = ''; render(); },
+    show(item, nextCtx = {}) { deps.lists?.pushRecent(item.id, item.origin, item.origin ? item.raw : null); current = item; ctx = nextCtx; imageIndex = 0; quantity = 1; working = false; notice = ''; addressDraft = null; render(); if (!item.origin && (item.kind === 'goods' || item.kind === 'digital')) void reviews.load(item.id); else reviews.clear(); },
     refresh,
     notify(text) { notice = String(text ?? ''); refresh(); },
-    clear() { current = null; render(); },
+    clear() { current = null; reviews.clear(); render(); },
     current: () => current,
     empty: () => { current = null; root.replaceChildren(emptyState(document, { title: '商品が見つかりません', body: '一覧に戻って探してください。' })); },
   };

@@ -26,5 +26,5 @@ export function videoStudioUrl(origin) {
   let url;
   try { url = new URL(origin); } catch { return null; }
   if (url.username || url.password || !HUB_ORIGINS.has(url.origin)) return null;
-  return `${url.origin}/v2/studio/videos`;
+  return `${url.origin}/studio/videos`;
 }

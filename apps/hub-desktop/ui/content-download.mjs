@@ -16,5 +16,5 @@ export function musicDownloadAllowed(work) {
 export function musicDownloadPageUrl(origin, trackId) {
   if (typeof origin !== 'string' || !/^https?:\/\/[^/]+$/u.test(origin.replace(/\/$/u, ''))) return null;
   if (typeof trackId !== 'string' || !TRACK_ID.test(trackId)) return null;
-  return `${origin.replace(/\/$/u, '')}/v2/music/works/${encodeURIComponent(`music:${trackId}`)}`;
+  return `${origin.replace(/\/$/u, '')}/music/works/${encodeURIComponent(`music:${trackId}`)}`;
 }

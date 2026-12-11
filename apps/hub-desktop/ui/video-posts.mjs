@@ -1,11 +1,12 @@
+import {withoutV2Prefix} from './hub-legacy-path.mjs';
 // 動画・楽曲のポスト欄。コメントはHubのポストとして扱う。
 // 一覧は /api/client/{videos|music/works}/{id}/posts（新しい順・20件ずつ）、投稿は video_post_create / music_post_create。
 // 各行は呼び出し側から渡される renderPost（タイムラインと同じ postCard）で描く。
 const videoKey = value => typeof value === 'string' && value.length > 0 && value.length <= 128 && !/[^A-Za-z0-9_-]/u.test(value);
 const musicKey = value => videoKey(value) || (typeof value === 'string' && /^music:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(value));
 const KINDS = {
-  video: { key: videoKey, label: '動画', noun: '動画', list: 'video_posts', page: 'video_posts_page', create: 'video_post_create', path: id => `/v2/videos/${id}`, error: 'invalid_video' },
-  music: { key: musicKey, label: '曲', noun: '曲', list: 'music_posts', page: 'music_posts_page', create: 'music_post_create', path: id => `/v2/music/works/${id}`, error: 'invalid_music' },
+  video: { key: videoKey, label: '動画', noun: '動画', list: 'video_posts', page: 'video_posts_page', create: 'video_post_create', path: id => `/videos/${id}`, error: 'invalid_video' },
+  music: { key: musicKey, label: '曲', noun: '曲', list: 'music_posts', page: 'music_posts_page', create: 'music_post_create', path: id => `/music/works/${id}`, error: 'invalid_music' },
 };
 const cursorOk = value => typeof value === 'string' && value.length > 0 && value.length <= 256 && /^[A-Za-z0-9._~:|=-]+$/u.test(value);
 const LIMIT = 500;
@@ -99,7 +100,7 @@ export function createContentPosts(document, { kind = 'video', id: contentId, in
         const card = renderPost(post);
         // この画面の作品へのリンクは繰り返さない。
         for (const link of card.querySelectorAll?.('a[href]') ?? []) {
-          try { if (decodeURIComponent(new URL(link.getAttribute('href'), 'http://x').pathname) === spec.path(contentId)) { link.hidden = true; const before = link.previousSibling; if (before?.nodeType === 3) before.data = before.data.replace(/\s+$/u, ''); } } catch { /* 読めないリンクはそのまま */ }
+          try { if (withoutV2Prefix(decodeURIComponent(new URL(link.getAttribute('href'), 'http://x').pathname)) === withoutV2Prefix(spec.path(contentId))) { link.hidden = true; const before = link.previousSibling; if (before?.nodeType === 3) before.data = before.data.replace(/\s+$/u, ''); } } catch { /* 読めないリンクはそのまま */ }
         }
         list.append(card);
       } catch { /* 1件の描画失敗で一覧全体を落とさない */ }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { youtubeVideoId, youtubeEmbedUrl, createYouTubePlayer, youtubeThumbnailUrl } from './youtube-embed.mjs';
+import { youtubeVideoId, youtubeEmbedUrl, createYouTubePlayer, youtubeThumbnailUrl, setYouTubeAnonymous } from './youtube-embed.mjs';
 
 test('reads the video ID only from YouTube URLs', () => {
   for (const url of ['https://www.youtube.com/watch?v=jNQXAC9IVRw', 'https://youtu.be/jNQXAC9IVRw', 'https://music.youtube.com/watch?v=jNQXAC9IVRw&list=x', 'https://www.youtube.com/embed/jNQXAC9IVRw', 'https://www.youtube.com/shorts/jNQXAC9IVRw', 'https://www.youtube-nocookie.com/embed/jNQXAC9IVRw?rel=0'])
@@ -29,4 +29,21 @@ test('player is a sandboxed iframe that cannot navigate the Hub window', () => {
   assert.ok(sandbox.includes('allow-scripts'));
   assert.ok(!sandbox.includes('allow-top-navigation') && !sandbox.includes('allow-forms'));
   assert.equal(createYouTubePlayer(document, { id: 'bad' }), null);
+});
+
+test('anonymous mode (Tor) loads no YouTube frame or thumbnail; the frame holds an icon only', () => {
+  const document = new JSDOM('').window.document;
+  setYouTubeAnonymous(true);
+  try {
+    const held = createYouTubePlayer(document, { id: 'jNQXAC9IVRw', title: '動物園' });
+    assert.equal(held.querySelector('iframe'), null);
+    assert.ok(held.classList.contains('yt-player') && held.classList.contains('yt-player-held'));
+    assert.equal(held.textContent, '▶');
+    assert.equal(youtubeThumbnailUrl('jNQXAC9IVRw'), null);
+    assert.equal(createYouTubePlayer(document, { id: 'bad' }), null);
+  } finally {
+    setYouTubeAnonymous(false);
+  }
+  assert.ok(createYouTubePlayer(document, { id: 'jNQXAC9IVRw' }).querySelector('iframe'));
+  assert.equal(youtubeThumbnailUrl('jNQXAC9IVRw'), 'https://i.ytimg.com/vi/jNQXAC9IVRw/hqdefault.jpg');
 });

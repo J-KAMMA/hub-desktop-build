@@ -97,7 +97,7 @@ export function researchGitChangeExport(target, {comparison, title = '', summary
     const token = version; let opening = null; busy = true; error = ''; render();
     try {
       pairView = (options.createP2P ?? initP2PTransfer)(pairHost, {invoke: options.invoke, sendFile: preparedFile,
-        invitationUrl: new URL(`/v2/research/${packet.target.projectId}`, packet.target.origin).href,
+        invitationUrl: new URL(`/research/${packet.target.projectId}`, packet.target.origin).href,
         maxFileBytes: 8192, isCurrent: () => scope.alive() && token === version});
       opening = pairView; await opening.ready;
     } catch { if (current() && token === version && pairView === opening) { closePair(); error = '送受信画面を開けませんでした。接続設定を確認してやり直してください。'; } }

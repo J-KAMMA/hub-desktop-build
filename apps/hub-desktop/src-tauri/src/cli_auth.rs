@@ -101,6 +101,16 @@ async fn run(
     }
 }
 
+/// The Claude login probe for a program already located (`pi_work_claude.rs`). The caller builds the
+/// command (`auth status --json`) and removes the API-key variables first, so the state describes
+/// the subscription login and not a key in the environment. Parsed exactly like `probe("claude")`.
+pub(crate) async fn probe_claude_command(mut command: tokio::process::Command) -> AuthState {
+    let Ok(_permit) = PROBES.try_acquire() else {
+        return AuthState::Unknown;
+    };
+    run("claude", &mut command, Duration::from_secs(5)).await
+}
+
 pub async fn probe(program: &str) -> AuthState {
     use crate::local_cli::{claude_binary, codex_command, quiet_command};
     // These fixed subcommands inspect local login state; no prompt, login, or logout.

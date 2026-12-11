@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="./shape-tokens.css">
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./browser-ui.css">
+  <link rel="stylesheet" href="./dm-native.css">
+  <link rel="stylesheet" href="./dm-messaging.css">
   <link rel="stylesheet" href="./browser-vertical-tabs.css">
   <link rel="stylesheet" href="./browser-protection-ui.css">
   <link rel="stylesheet" href="./browser-bookmark-bar.css">
@@ -20,12 +22,17 @@
   <link rel="stylesheet" href="./games-view.css">
   <link rel="stylesheet" href="./pc-games.css">
   <link rel="stylesheet" href="./music-home.css">
+  <link rel="stylesheet" href="./music-discovery.css">
   <link rel="stylesheet" href="./desktop-music-pages.css">
+<link rel="stylesheet" href="./music-upload.css">
   <link rel="stylesheet" href="./video-home.css">
   <link rel="stylesheet" href="./desktop-video-pages.css">
   <link rel="stylesheet" href="./yt-dock.css">
+  <link rel="stylesheet" href="./danmaku.css">
   <link rel="stylesheet" href="./mini-player.css">
   <link rel="stylesheet" href="./ai-composer.css">
+  <link rel="stylesheet" href="./pi-rail.css">
+  <link rel="stylesheet" href="./pi-pages.css">
   <link rel="stylesheet" href="./ai-turn.css">
   <link rel="stylesheet" href="./ai-sidebar.css">
   <link rel="stylesheet" href="./settings-view.css">
@@ -33,6 +40,7 @@
   <link rel="stylesheet" href="./notification-popover.css">
   <link rel="stylesheet" href="./article-reader.css">
   <link rel="stylesheet" href="./unified-post.css">
+  <link rel="stylesheet" href="./illust.css">
   <link rel="stylesheet" href="./link-safety.css">
   <link rel="stylesheet" href="./article-home.css">
   <link rel="stylesheet" href="./desktop-foundation.css">
@@ -57,10 +65,25 @@
   <link rel="stylesheet" href="./video-tiles.css">
   <link rel="stylesheet" href="./market-ui.css">
   <link rel="stylesheet" href="./api-market-view.css">
+  <link rel="stylesheet" href="./p2p-market-view.css">
+  <link rel="stylesheet" href="./referral-ad.css">
+  <link rel="stylesheet" href="./market-subscription.css">
   <link rel="stylesheet" href="./account-views.css">
+  <link rel="stylesheet" href="./remote-communities.css">
   <link rel="stylesheet" href="./shadcn-base.css">
   <link rel="stylesheet" href="./community-view.css">
   <link rel="stylesheet" href="./desktop-calm.css">
+  <link rel="stylesheet" href="./ai-work.css">
+  <link rel="stylesheet" href="./wallet-home.css">
+  <link rel="stylesheet" href="./wallet-sol-btc.css">
+  <link rel="stylesheet" href="./wallet-backup.css">
+  <link rel="stylesheet" href="./rtl.css">
+  <link rel="stylesheet" href="./desktop-ux.css">
+  <link rel="stylesheet" href="./search-view.css">
+  <link rel="stylesheet" href="./rail-wallet.css">
+  <link rel="stylesheet" href="./rank-choice.css">
+  <link rel="stylesheet" href="./browser-finish.css">
+  <link rel="stylesheet" href="./desktop-layout-fix.css">
   <link rel="stylesheet" href="./icon-buttons.css">
 </head>
 <body>
@@ -75,7 +98,7 @@
       <button id="browser-reload" class="toolbar-button" type="button" aria-label="再読み込み" title="再読み込み"><svg class="ic" viewBox="0 0 24 24"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 3.5v3.7h-3.7"/></svg></button>
       <button id="toolbar-sidebar" class="toolbar-button" type="button" aria-label="サイドバーを閉じる" aria-expanded="true" title="サイドバーを切り替える"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M9 4v16"/></svg></button>
     </div>
-    <button id="toolbar-apps" class="toolbar-button" type="button" aria-label="すべての機能" aria-expanded="false" title="すべての機能"><svg class="ic" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></button>
+    <span id="toolbar-hub" class="toolbar-hub"></span>
     <div class="toolbar-location"><span id="toolbar-current">フィード</span></div>
     <form id="toolbar-search-form" role="search" aria-label="Hubを検索">
       <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
@@ -85,59 +108,51 @@
     <button id="toolbar-search" class="toolbar-button" type="button" aria-label="Hubを検索" title="Hubを検索"><svg class="ic" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg></button>
     <button id="toolbar-rail" class="toolbar-button desktop-rail-toggle" type="button" aria-label="右列を開く" aria-expanded="false" title="別の作業を開く"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16"/></svg></button>
   </header>
-  <div class="window-strip" hidden>
-    <div class="window-controls">
-      <button id="window-minimize" class="window-control" type="button" aria-label="最小化" title="最小化"><svg class="ic" viewBox="0 0 24 24"><path d="M5 17h14"/></svg></button>
-      <button id="window-maximize" class="window-control" type="button" aria-label="最大化" title="最大化"><svg class="ic" viewBox="0 0 24 24"><rect x="5" y="5" width="14" height="14" rx="1"/></svg></button>
-      <button id="window-close" class="window-control window-control-close" type="button" aria-label="閉じる" title="閉じる"><svg class="ic" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></svg></button>
-    </div>
-  </div>
   <nav class="icon-rail" aria-label="主な画面">
     <div class="icon-rail-main" role="group" aria-label="画面">
-    <button class="nav-item icon-nav-item on" data-view="feed" aria-current="page" type="button" aria-label="タイムライン" title="タイムライン"><svg class="ic" viewBox="0 0 24 24"><path class="ic-body" d="M3.5 10.2 12 3.5l8.5 6.7V20a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1Z"/><path class="ic-cut" d="M10 21v-5.5h4V21"/></svg></button>
+    <button class="nav-item icon-nav-item on" data-view="feed" aria-current="page" type="button" aria-label="ホーム" title="ホーム"><svg class="ic" viewBox="0 0 24 24"><path class="ic-body" d="M3.5 10.2 12 3.5l8.5 6.7V20a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1Z"/><path class="ic-cut" d="M10 21v-5.5h4V21"/></svg></button>
+    <button class="nav-item icon-nav-item" data-view="search" type="button" aria-label="探す" title="探す"><svg class="ic" viewBox="0 0 24 24"><circle class="ic-body" cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg></button>
     <button class="nav-item icon-nav-item" data-view="notifications" type="button" aria-label="通知" title="通知"><svg class="ic" viewBox="0 0 24 24"><path class="ic-body" d="M18 9a6 6 0 0 0-12 0c0 5-2.5 6-2.5 8h17c0-2-2.5-3-2.5-8Z"/><path d="M10 20h4"/></svg><b class="nav-badge rail-badge" data-badge="notifications" hidden></b></button>
     <button class="nav-item icon-nav-item" data-view="messages" type="button" aria-label="メッセージ" title="メッセージ"><svg class="ic" viewBox="0 0 24 24"><rect class="ic-body" x="3" y="5" width="18" height="14" rx="2"/><path class="ic-cut" d="m3 7 9 6 9-6"/></svg><b class="nav-badge rail-badge" data-badge="messages" hidden></b></button>
     <button class="nav-item icon-nav-item navigation-group-start" data-view="videos" type="button" aria-label="動画" title="動画"><svg class="ic" viewBox="0 0 24 24"><rect class="ic-body" x="3" y="5" width="18" height="14" rx="2"/><path class="ic-hole" d="m10 9 5 3-5 3V9Z"/></svg></button>
     <button class="nav-item icon-nav-item" data-view="music" type="button" aria-label="音楽" title="音楽"><svg class="ic" viewBox="0 0 24 24"><path d="M9 17V5l10-2v12M9 7l10-2"/><circle class="ic-body" cx="6.5" cy="18" r="2.5"/><circle class="ic-body" cx="16.5" cy="16" r="2.5"/></svg></button>
-    <button class="nav-item icon-nav-item" data-view="articles" type="button" aria-label="記事" title="記事"><svg class="ic" viewBox="0 0 24 24"><path class="ic-body" d="M6 3h9l4 4v14H6V3Z"/><path class="ic-cut" d="M15 3v4h4M9 12h6M9 16h6"/></svg></button>
-    <button id="desktop-apps" class="icon-button" type="button" aria-label="すべての機能" data-short-label="すべて" aria-expanded="false" title="すべての機能"><svg class="ic" viewBox="0 0 24 24"><rect x="3.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.5"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.5"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.5"/></svg></button>
-    </div>
-    <div class="icon-rail-tools" role="group" aria-label="道具">
-    <button class="nav-item icon-nav-item" data-view="market" type="button" aria-label="マーケット" title="マーケット"><svg class="ic" viewBox="0 0 24 24"><path d="m3 10 2-6h14l2 6M3 10a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path class="ic-body" d="M5 13v7h14v-7"/><path class="ic-hole" d="M9 20v-5h6v5Z"/></svg></button>
+    <button class="nav-item icon-nav-item rail-bottom-start" data-view="market" type="button" aria-label="マーケット" title="マーケット"><svg class="ic" viewBox="0 0 24 24"><path d="m3 10 2-6h14l2 6M3 10a3 3 0 0 0 6 0 3 3 0 0 0 6 0 3 3 0 0 0 6 0"/><path class="ic-body" d="M5 13v7h14v-7"/><path class="ic-hole" d="M9 20v-5h6v5Z"/></svg></button>
     <button class="nav-item icon-nav-item" data-view="browser" type="button" aria-label="ブラウザ" title="ブラウザ"><svg class="ic" viewBox="0 0 24 24"><circle class="ic-body" cx="12" cy="12" r="9"/><path class="ic-cut" d="M3 12h18M12 3a17 17 0 0 1 0 18 17 17 0 0 1 0-18Z"/></svg></button>
     <button class="nav-item icon-nav-item" data-view="ai" type="button" aria-label="AI" title="AI"><svg class="ic" viewBox="0 0 24 24"><rect class="ai-chip ic-body" x="3" y="3" width="18" height="18" rx="5"/><path class="ic-cut" fill="none" d="M7.5 16.5 10.25 8l2.75 8.5M8.5 13.3H12M16.5 8v8.5"/></svg></button>
+    <button class="nav-item icon-nav-item" data-feature="dex" data-view="swap" type="button" aria-label="スワップ" title="スワップ"><svg class="ic" viewBox="0 0 24 24"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/></svg></button>
     </div>
     <button id="desktop-compose" class="icon-button rail-compose" type="button" aria-label="投稿する" title="投稿する（N）" data-short-label="投稿"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 5H6a2 2 0 0 0-2 2v11a2 2 0 0 0 2 2h11a2 2 0 0 0 2-2v-5"/><path d="m10 14 7.5-7.5a1.8 1.8 0 0 1 2.5 2.5L12.5 16.5 9 17l1-3Z"/></svg></button>
-    <div class="icon-rail-bottom" role="group" aria-label="プロフィール・設定">
-    <button class="nav-item icon-nav-item" data-view="profile" data-title="プロフィール" type="button" aria-label="プロフィール" title="プロフィール"><span class="rail-avatar" id="rail-profile-avatar">?</span></button>
+    <div class="icon-rail-bottom" role="group" aria-label="自分・設定">
+    <button class="nav-item icon-nav-item" data-view="me" data-title="自分" type="button" aria-label="自分" title="自分"><span class="rail-avatar" id="rail-profile-avatar">?</span></button>
     <button class="nav-item icon-nav-item" data-view="settings" type="button" aria-label="設定" title="設定"><svg class="ic" viewBox="0 0 24 24"><path class="ic-body" d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z"/><path class="ic-hole" d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6Z"/></svg></button>
     </div>
   </nav>
   <button id="layout-backdrop" type="button" aria-label="開いているパネルを閉じる"></button>
   <aside class="sidebar" aria-label="開いている画面のサイドバー">
     <div class="brand"><h1>フィード</h1><span class="environment">ローカル</span></div>
-    <div id="sidebar-ai-history"><button id="sidebar-ai-new" type="button" class="sidebar-context-item"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg><span>新しい作業</span></button><h2 class="sidebar-context-title">作業フォルダ</h2><button id="ai-more-open" class="ai-more-open" type="button" aria-haspopup="dialog" aria-controls="ai-more">環境とツール</button></div>
+    <div id="sidebar-ai-history"></div>
     <div id="sidebar-context"></div>
     <nav id="primary-nav">
       <p class="nav-group">よく使う</p>
       <button class="nav-item" data-view="home"><svg class="ic" viewBox="0 0 24 24"><path d="M4 20v-9h4v9M10 20V4h4v16M16 20v-7h4v7M3 20h18"/></svg>概要</button>
+      <button class="nav-item" data-view="me"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4"/><path d="M4 21c.5-5 3-7 8-7s7.5 2 8 7"/></svg>自分</button>
       <button class="nav-item on" data-view="feed"><svg class="ic" viewBox="0 0 24 24"><circle cx="5" cy="5" r="1.5" fill="currentColor" stroke="none"/><circle cx="5" cy="12" r="1.5" fill="currentColor" stroke="none"/><circle cx="5" cy="19" r="1.5" fill="currentColor" stroke="none"/><path d="M5 8v1M5 15v1M10 5h10M10 8h6M10 12h10M10 15h6M10 19h10"/></svg>フィード</button>
       <button class="nav-item" data-view="notifications"><svg class="ic" viewBox="0 0 24 24"><path d="M6 9a6 6 0 0 1 12 0v4l2 3H4l2-3V9ZM10 19h4"/></svg>通知<b class="nav-badge" id="nav-badge-notifications" hidden></b></button>
       <button class="nav-item" data-view="messages"><svg class="ic" viewBox="0 0 24 24"><path d="M4 6h16v12H4zm0 1 8 6 8-6"/></svg>メッセージ<b class="nav-badge" id="nav-badge-messages" hidden></b></button>
-      <button class="nav-item" data-view="mail"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-4 8"/></svg>メール</button>
       <button class="nav-item" data-view="community"><svg class="ic" viewBox="0 0 24 24"><path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7ZM3 19a6 6 0 0 1 12 0M16 4a3.5 3.5 0 0 1 0 7M14 18a4 4 0 0 1 7 0"/></svg>コミュニティ</button>
       <button class="nav-item" data-view="threads"><svg class="ic" viewBox="0 0 24 24"><path d="M20 15a3 3 0 0 1-3 3H8l-4 3V6a3 3 0 0 1 3-3h10a3 3 0 0 1 3 3ZM8 9h8M8 13h5"/></svg>スレッド</button>
       <button class="nav-item" data-view="search"><svg class="ic" viewBox="0 0 24 24"><path d="M10.5 4a6.5 6.5 0 1 1 0 13 6.5 6.5 0 0 1 0-13Zm9.5 16-4.5-4.5"/></svg>検索</button>
       <button class="nav-item" data-view="ai"><svg class="ic" viewBox="0 0 24 24"><rect class="ai-chip" x="3" y="3" width="18" height="18" rx="5"/><path fill="none" d="M7.5 16.5 10.25 8l2.75 8.5M8.5 13.3H12M16.5 8v8.5"/></svg>AI</button>
       <p class="nav-group">コンテンツ</p>
-      <button class="nav-item" data-view="hubpedia"><svg class="ic" viewBox="0 0 24 24"><path d="M4 4h6a3 3 0 0 1 3 3v13a2 2 0 0 0-2-2H4V4Zm16 0h-6a3 3 0 0 0-3 3v13a2 2 0 0 1 2-2h7V4Z"/></svg>資料・知識</button>
       <button class="nav-item" data-view="research"><svg class="ic" viewBox="0 0 24 24"><path d="M8 4h8M10 4v6l-6 9a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1l-6-9V4M8 15h8"/></svg>プロジェクトと研究</button>
       <button class="nav-item" data-view="games"><svg class="ic" viewBox="0 0 24 24"><path d="M7 8h10a4 4 0 0 1 4 4v1.5a3.5 3.5 0 0 1-6.2 2.2L13.5 14h-3l-1.3 1.7A3.5 3.5 0 0 1 3 13.5V12a4 4 0 0 1 4-4Z"/><path d="M8 11v3M6.5 12.5h3"/></svg>ゲーム</button>
       <button class="nav-item" data-view="code"><svg class="ic" viewBox="0 0 24 24"><path d="m8 8-4 4 4 4M16 8l4 4-4 4M13.5 5l-3 14"/></svg>コード</button>
       <button class="nav-item" data-view="articles"><svg class="ic" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6V3Zm9 0v4h4M9 12h6M9 16h6"/></svg>記事</button>
       <button class="nav-item" data-view="videos"><svg class="ic" viewBox="0 0 24 24"><path d="M3 6h13v12H3zM16 10l5-3v10l-5-3"/></svg>動画</button>
       <button class="nav-item" data-view="music"><svg class="ic" viewBox="0 0 24 24"><path d="M9 18V6l10-2v12M9 18a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Zm10-2a2.5 2.5 0 1 1-5 0 2.5 2.5 0 0 1 5 0Z"/></svg>音楽</button>
+      <button class="nav-item" data-view="illust"><svg class="ic" viewBox="0 0 24 24"><rect class="ic-body" x="3" y="4" width="18" height="16" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 18 5-5 4 4 3-3 4 4"/></svg>作品</button>
       <button class="nav-item" data-view="market"><svg class="ic" viewBox="0 0 24 24"><path d="M4 9l1.5-5h13L20 9M4 9v11h16V9M4 9h16M9 20v-6h6v6"/></svg>マーケット</button>
+      <button class="nav-item" data-feature="dex" data-view="swap"><svg class="ic" viewBox="0 0 24 24"><path d="M4 8h13l-3.5-3.5M20 16H7l3.5 3.5"/></svg>スワップ</button>
       <p class="nav-group">この PC とその他</p>
       <button class="nav-item" data-view="browser"><svg class="ic" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M15.6 8.4 13.7 13.7 8.4 15.6l1.9-5.3z"/></svg>ブラウザ</button>
       <button class="nav-item" data-view="node"><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4.5" width="18" height="6.5" rx="1.8"/><rect x="3" y="13" width="18" height="6.5" rx="1.8"/><path d="M6.8 7.7h.01M6.8 16.2h.01"/></svg>Personal Node</button>
@@ -181,6 +196,7 @@
     <section class="view on" id="view-feed" data-view-panel="feed" aria-label="タイムライン">
       <header class="page-header" hidden><h2 class="page-title">タイムライン</h2></header>
       <div class="layout-list" id="feed-body">
+        <div class="rank-choice" id="feed-rank-choice" hidden></div>
         <p class="meta" id="feed-state" aria-live="polite">読み込み中…</p>
         <p class="meta source-summary" id="feed-sources" aria-live="polite"></p>
       <div class="feed-fresh" id="feed-fresh" hidden><button type="button" class="approve" id="feed-fresh-show"></button></div>
@@ -238,6 +254,7 @@
         <form id="browser-form">
           <button id="browser-scheme" type="button" aria-label="サイトの情報" title="サイトの情報" aria-controls="browser-menu"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3.5" y="7" width="9" height="6.2" rx="1.5"/><path d="M5.5 7V5a2.5 2.5 0 0 1 5 0v2"/></svg></button>
           <input id="browser-url" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="Webアドレス または Web検索" aria-label="WebアドレスまたはWeb検索" aria-keyshortcuts="Control+L" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="browser-suggestions">
+          <button id="browser-zoom" type="button" hidden aria-label="100%に戻す" title="100%に戻す Ctrl+0" aria-keyshortcuts="Control+0">100%</button>
           <button id="browser-fav" type="button" aria-label="お気に入りに追加" title="お気に入りに追加"><svg class="ic" viewBox="0 0 24 24"><path d="m12 4 2.4 5 5.6.7-4.1 3.9 1 5.6-4.9-2.7-4.9 2.7 1-5.6L4 9.7l5.6-.7z"/></svg></button>
         </form>
         </div>
@@ -245,7 +262,6 @@
         <button id="browser-tab-search" type="button" title="タブを検索" aria-label="タブを検索" aria-keyshortcuts="Control+Shift+A" aria-controls="browser-menu"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M7 4v4h10"/><circle cx="16.5" cy="16.5" r="3.5"/><path d="m19 19 2.5 2.5"/></svg></button>
         <button id="browser-history" type="button" hidden aria-label="履歴" title="履歴・お気に入り"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 11a9 9 0 1 1 2.5 7"/><path d="M3 5v6h6M12 7v5l3 2"/></svg></button>
         <button id="browser-find" type="button" hidden aria-label="ページ内検索" title="ページ内検索 Ctrl+F"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg></button>
-        <button id="browser-zoom" type="button" hidden aria-label="ページの拡大縮小">100%</button>
         <button id="browser-tools" type="button" title="ブラウザのメニュー" aria-expanded="false" aria-controls="browser-menu" aria-label="ブラウザの操作と設定"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
         <button id="browser-ai" type="button" aria-label="このページをAIへ送る" title="このページをAIへ送る"><svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect class="ai-chip" x="3" y="3" width="18" height="18" rx="5"/><path fill="none" d="M7.5 16.5 10.25 8l2.75 8.5M8.5 13.3H12M16.5 8v8.5"/></svg></button>
       </div>
@@ -258,25 +274,24 @@
         <span id="browser-find-status" role="status"></span>
         <button id="browser-find-previous" type="button" aria-label="前の一致箇所">↑</button><button id="browser-find-next" type="button" aria-label="次の一致箇所">↓</button><button id="browser-find-close" type="button" aria-label="ページ内検索を閉じる">×</button>
       </div>
-      <div class="browser-blocked" id="browser-blocked" hidden><p>HubのWeb版はアプリ内ブラウザでは開きません。</p><button id="browser-blocked-open" class="head-action" type="button">既定のブラウザで開く</button></div>
+      <div class="browser-blocked" id="browser-blocked" hidden><p>右列ではHubを開きません。</p><button id="browser-blocked-open" class="head-action" type="button">タブで開く</button></div>
       <p id="browser-error" class="browser-error" role="alert" hidden></p>
       <div id="browser-stage">
         <section id="browser-reader" aria-label="読みやすく表示" hidden></section>
-        <div class="browser-hint" id="browser-empty"><p>ブラウザを開いています。外部のページは、この窓のタブとして描かれます。</p></div>
+        <div class="browser-hint" id="browser-empty"><p>ブラウザを開いています…</p></div>
       </div>
     </section>
 
 
-    <section class="view" id="view-purchased" data-view-panel="purchased">
+    <section class="view" id="view-purchased" data-view-panel="purchased" data-mode="purchased">
       <div class="view-head"><h2>ライブラリ</h2></div>
-      <div class="page-tabs" role="tablist"><button role="tab" aria-selected="false" data-market-tab="market">マーケット</button><button role="tab" aria-selected="true" data-market-tab="purchased">ライブラリ</button></div>
       <div id="purchased-items"></div>
-      <div class="hero-card"><h3>注文履歴</h3><p>この端末から購入した商品の支払い・配送状態を確認します。注文の確認はCommerceが発行するトークンで行い、この端末の外には出しません。</p><div class="segmented" id="orders-filter" hidden><button type="button" data-filter="all" class="on">すべて</button><button type="button" data-filter="attention">要対応</button><button type="button" data-filter="open">進行中</button><button type="button" data-filter="done">完了・終了</button></div><p class="meta" id="orders-state" aria-live="polite" hidden></p><div id="orders-list"></div></div>
+      <div class="hero-card orders-pane"><div class="segmented" id="orders-filter" hidden><button type="button" data-filter="all" class="on">すべて</button><button type="button" data-filter="attention">要対応</button><button type="button" data-filter="open">進行中</button><button type="button" data-filter="done">完了・終了</button></div><p class="meta" id="orders-state" aria-live="polite" hidden></p><div id="orders-list"></div></div>
       <div class="locked-card"><span class="lock-icon"><svg class="ic" viewBox="0 0 24 24"><rect x="5" y="10.5" width="14" height="9.5" rx="2"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/></svg></span><h3 data-account="title">ログインが必要です</h3><p data-account="copy">Commerceが発行した購入済み項目を表示するには、この端末をHubアカウントへ接続してください。</p><button class="approve" data-account="login" type="button">Desktopを接続</button></div>
     </section>
 
     <section class="view" id="view-community" data-view-panel="community">
-      <div class="view-head"><h2>コミュニティ</h2><div class="view-head-actions"><button id="community-create-toggle" class="approve" type="button">＋作成</button></div></div>
+      <div class="view-head"><h2>コミュニティ</h2><div class="view-head-actions"><button id="community-create-toggle" class="approve" type="button">作る</button></div></div>
       <form id="community-create" class="card detail-form" hidden>
         <input type="text" name="name" maxlength="100" placeholder="コミュニティ名（3〜100字）" required>
         <textarea name="description" rows="3" maxlength="2000" placeholder="説明（10〜2000字）" required></textarea>
@@ -314,7 +329,7 @@
     </section>
 
     <section class="view layout-grid" id="view-articles" data-view-panel="articles">
-      <div class="view-head page-header"><h2 class="page-title">記事</h2><div class="view-head-actions page-actions"><button id="articles-saved" type="button" class="ghost btn btn-ghost">保存した記事</button><button id="articles-drafts" type="button" class="ghost btn btn-ghost">下書き</button><button id="articles-series" type="button" class="ghost btn btn-ghost icon-button" title="シリーズ（Web版で開く）" aria-label="シリーズ"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7.5l9 4.5 9-4.5L12 3ZM3 12l9 4.5 9-4.5M3 16.5 12 21l9-4.5"/></svg></button><button id="articles-stats" type="button" class="ghost btn btn-ghost icon-button" title="統計（Web版で開く）" aria-label="統計"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></button><button id="articles-create-toggle" class="ghost btn btn-ghost icon-button" type="button" title="書く" aria-label="書く"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7M18.4 2.6a1 1 0 0 1 3 3l-9 9a2 2 0 0 1-.9.5l-2.9.8a.5.5 0 0 1-.6-.6l.8-2.9a2 2 0 0 1 .5-.9Z"/></svg></button></div></div>
+      <div class="view-head page-header"><h2 class="page-title">記事</h2><div class="view-head-actions page-actions"><button id="articles-saved" type="button" class="ghost btn btn-ghost">保存した記事</button><button id="articles-drafts" type="button" class="ghost btn btn-ghost">下書き</button><button id="articles-series" type="button" class="ghost btn btn-ghost icon-button" title="シリーズ（Web版で開く）" aria-label="シリーズ"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 3 7.5l9 4.5 9-4.5L12 3ZM3 12l9 4.5 9-4.5M3 16.5 12 21l9-4.5"/></svg></button><button id="articles-stats" type="button" class="ghost btn btn-ghost icon-button" title="統計（Web版で開く）" aria-label="統計"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></button><button id="articles-create-toggle" class="btn btn-primary" type="button">書く</button></div></div>
       <form id="articles-search" class="searchbar" hidden role="search"><input id="articles-query" type="search" maxlength="100" placeholder="記事名・著者・タグを検索" aria-label="記事を検索"><button class="head-action" type="submit">検索</button></form>
       <form id="articles-create" class="card detail-form" hidden>
         <input type="text" name="title" maxlength="240" placeholder="記事の題名" required>
@@ -336,17 +351,22 @@
         <div id="videos-results" class="result-grid"></div><button id="video-more" type="button" class="head-action" hidden>続きを表示</button>
       </div>
       <div id="video-watch" hidden>
-        <button id="video-watch-back" class="video-back" type="button">← 動画一覧へ</button>
+        <button id="video-watch-back" class="video-back" type="button" aria-label="戻る" title="戻る"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>戻る</button>
         <div class="video-watch-layout"><div id="video-watch-main"></div><aside id="video-watch-related" aria-label="関連動画"></aside></div>
       </div>
       <div id="video-studio" hidden>
-        <button id="video-studio-back" class="video-back" type="button">← 動画一覧へ</button>
+        <button id="video-studio-back" class="video-back" type="button" aria-label="戻る" title="戻る"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>戻る</button>
         <div id="video-studio-body" aria-live="polite"></div>
       </div>
       <div id="video-channel" hidden>
-        <button id="video-channel-back" class="video-back" type="button">← 戻る</button>
+        <button id="video-channel-back" class="video-back" type="button" aria-label="戻る" title="戻る"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg>戻る</button>
         <div id="video-channel-body" aria-live="polite"></div>
       </div>
+    </section>
+
+    <section class="view layout-grid" id="view-illust" data-view-panel="illust">
+      <div class="view-head page-header"><h2 class="page-title">作品</h2><div class="view-head-actions page-actions"><button id="illust-new" type="button" class="head-action approve">投稿</button></div></div>
+      <div id="illust-host"></div>
     </section>
 
     <section class="view layout-grid" id="view-music" data-view-panel="music">
@@ -386,13 +406,13 @@
         <p class="meta" id="shop-filter" hidden></p>
         <div id="shop-results" class="result-grid layout-grid"></div>
         </div>
-        <nav class="market-web-links" aria-label="Webのマーケットの売り場"><span class="market-web-title">ほかの売り場（Webで開く）</span><button type="button" class="market-web-link btn btn-ghost" data-market-web="/v2/market/digital">デジタル ↗</button><button type="button" class="market-web-link btn btn-ghost" data-market-web="/v2/market/digital?view=articles">有料記事 ↗</button><button type="button" class="market-web-link btn btn-ghost" data-market-web="/v2/market/tickets">予約・チケット ↗</button><button type="button" class="market-web-link btn btn-ghost" data-market-web="/v2/work">仕事 ↗</button></nav>
       </div>
       <div id="market-games" hidden>
         <div class="shop-toolbar filter-row"><input id="market-games-query" type="search" maxlength="80" placeholder="ゲームを検索" aria-label="ゲームを検索"></div>
         <div id="market-games-main"></div>
       </div>
       <div id="market-api" hidden></div>
+      <div id="market-p2p" hidden></div>
       <div id="market-listings" hidden>
         <h3 class="rail-title">予約・チケット</h3><p class="meta" id="market-tickets-state" aria-live="polite"></p><div id="market-tickets" class="result-grid"></div>
         <form id="market-search" class="searchbar" hidden><input id="market-query" type="search" maxlength="100" placeholder="商品やサービスを検索"><button class="approve" type="submit">検索</button></form>
@@ -419,6 +439,7 @@
               <div class="detail-form-row">
                 <label class="field"><span class="meta">配送方式</span><select name="fulfillmentType"><option value="seller_shipping">販売者が発送</option><option value="platform_3pl">委託倉庫から発送</option><option value="pickup">受け取り</option></select></label>
                 <label class="field"><span class="meta">公開状態</span><select name="status"><option value="active">公開</option><option value="draft">下書き</option></select></label>
+                <label class="field"><span class="meta">送り先の国（実物・ISO 2字をカンマで区切る）</span><input type="text" name="shipsTo" maxlength="240" placeholder="JP, US" pattern="[A-Za-z, 、]*"></label>
                 <label class="field"><span class="meta">Hub商品ID（任意・紐付け用）</span><input type="text" name="hubProductId" maxlength="100" pattern="[\x20-\x7E]*"></label>
               </div>
               <div class="detail-form-row">
@@ -451,13 +472,13 @@
     </section>
 
     <section class="view" id="view-order" data-view-panel="order">
-      <div class="view-head mk-view-head"><button id="order-back" class="mk-back" type="button" aria-label="ライブラリへ戻る" title="ライブラリへ戻る"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h2>注文詳細</h2></div>
+      <div class="view-head mk-view-head"><button id="order-back" class="mk-back" type="button" aria-label="戻る" title="戻る"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h2>注文詳細</h2></div>
       <p class="meta" id="order-state" aria-live="polite"></p>
       <div id="order-detail"></div>
     </section>
 
     <section class="view" id="view-cart" data-view-panel="cart">
-      <div class="view-head mk-view-head"><button id="cart-back" class="mk-back" type="button" aria-label="マーケットへ戻る" title="マーケットへ戻る"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h2>カート</h2></div>
+      <div class="view-head mk-view-head"><button id="cart-back" class="mk-back" type="button" aria-label="戻る" title="戻る"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button><h2>カート</h2></div>
       <p class="meta" id="cart-state" aria-live="polite"></p>
       <div id="cart-lines"></div>
       <div id="cart-summary" class="card" hidden>
@@ -562,6 +583,9 @@
       <p class="meta" id="wallet-state" aria-live="polite"></p><div id="wallet-results" class="wallet-list"></div>
     </section>
 
+    <section class="view" data-feature="dex" id="view-swap" data-view-panel="swap" aria-label="交換・ブリッジ">
+      <div id="swap-view-root"></div>
+    </section>
     <section class="view" id="view-node" data-view-panel="node">
       <div class="view-head"><h2>Personal Node</h2><div class="view-head-actions"><button id="node-refresh" type="button" class="ghost btn-icon" aria-label="更新" title="更新"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 3.5v3.7h-3.7"/></svg></button></div></div>
       <div id="personal-node-dashboard"></div>
@@ -596,62 +620,21 @@
     <section class="view" id="view-messages" data-view-panel="messages" aria-label="メッセージ">
       <div class="view-head page-header"><h2 class="page-title">メッセージ</h2><div class="view-head-actions page-actions"><button id="messages-refresh" type="button" class="ghost btn btn-ghost btn-icon" aria-label="更新" title="更新"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 3.5v3.7h-3.7"/></svg></button></div></div>
       <div class="messages-layout">
-        <div class="messages-side"><p class="meta" id="messages-state" aria-live="polite">読み込み中…</p><div id="messages-list"></div></div>
+        <div class="messages-side"><p class="meta" id="messages-state" aria-live="polite">読み込み中…</p><div id="messages-list"></div><div id="messages-groups"></div></div>
         <div class="messages-thread">
-          <button id="thread-back" class="thread-back" type="button" aria-label="会話の一覧へ" title="会話の一覧へ"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
+          <button id="thread-back" class="thread-back" type="button" aria-label="戻る" title="戻る"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
           <p class="meta" id="thread-state"></p>
           <div id="thread-list"></div>
-          <form id="thread-form" hidden><span id="thread-attach"></span><textarea id="thread-input" maxlength="280" rows="1" placeholder="メッセージを書く" aria-label="メッセージ（Enterで送信、Shift+Enterで改行）" autocomplete="off"></textarea><button class="approve dm-send" type="submit" aria-label="送信" title="送信"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12V3.5M3.5 8 8 3.5 12.5 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></form>
+          <div id="messages-files"></div><div id="messages-stickers"></div><div id="messages-group-thread"></div>
+          <form id="thread-form" hidden><textarea id="thread-input" maxlength="4000" rows="1" placeholder="メッセージを書く" aria-label="メッセージ（Enterで送信、Shift+Enterで改行）" autocomplete="off"></textarea><button class="approve dm-send" type="submit" aria-label="送信" title="送信"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12V3.5M3.5 8 8 3.5 12.5 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button></form>
         </div>
       </div>
     </section>
 
-    <section class="view" id="view-mail" data-view-panel="mail">
-      <div class="view-head"><h2>メール</h2><div class="view-head-actions"><span class="meta" id="mail-address"></span><button id="mail-compose" type="button" class="approve" hidden>新規作成</button><button id="mail-refresh" type="button" class="ghost btn-icon" aria-label="更新" title="更新"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 3.5v3.7h-3.7"/></svg></button></div></div>
-      <p class="meta" id="mail-state" aria-live="polite"></p>
-      <div id="mail-gate"></div>
-      <div id="mail-setup" class="card" hidden>
-        <h3>Hubメールを始める</h3>
-        <p class="meta">メールは独立したMailサービスで保管され、Hub内のDMとは分離されます。</p>
-        <div class="detail-form-row">
-          <div class="field"><label for="mail-local-part">希望するメールアドレス</label><input id="mail-local-part" type="text" maxlength="32" autocomplete="off" spellcheck="false" placeholder="jkamma"></div>
-          <button id="mail-create" class="approve" type="button">作成</button>
-        </div>
-        <p class="meta" id="mail-setup-state" aria-live="polite"></p>
-      </div>
-      <div id="mail-main" hidden>
-        <div class="scopes" id="mail-folders" role="group" aria-label="メールのフォルダ">
-          <button type="button" class="scope on" data-mail-folder="inbox" aria-pressed="true">受信</button><button type="button" class="scope" data-mail-folder="sent" aria-pressed="false">送信済み</button><button type="button" class="scope" data-mail-folder="drafts" aria-pressed="false">下書き</button><button type="button" class="scope" data-mail-folder="archive" aria-pressed="false">アーカイブ</button><button type="button" class="scope" data-mail-folder="spam" aria-pressed="false">迷惑メール</button><button type="button" class="scope" data-mail-folder="trash" aria-pressed="false">ゴミ箱</button>
-        </div>
-        <div class="mail-layout">
-          <div class="mail-list-col">
-            <div id="mail-list"></div>
-            <div class="feed-more" id="mail-more-wrap" hidden><button id="mail-more" type="button" class="head-action">もっと見る</button></div>
-          </div>
-          <div class="mail-reader" id="mail-reader">
-            <button id="mail-reader-back" class="thread-back" type="button" aria-label="メールの一覧へ" title="メールの一覧へ"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg></button>
-            <p class="meta" id="mail-reader-state">メールを選択するか、新規作成してください</p>
-            <article id="mail-message" hidden></article>
-            <form id="mail-form" class="detail-form" hidden>
-              <h3 id="mail-form-title">新しいメール</h3>
-              <div class="field"><label for="mail-to">宛先</label><input id="mail-to" type="text" maxlength="320" autocomplete="off" spellcheck="false" required></div>
-              <div class="field"><label for="mail-subject">件名</label><input id="mail-subject" type="text" maxlength="998" required></div>
-              <textarea id="mail-text" rows="10" maxlength="100000" placeholder="本文" required></textarea>
-              <div class="detail-form-row"><button id="mail-discard" type="button" class="deny">破棄</button><button id="mail-draft-save" type="button" class="head-action">下書き保存</button><button class="approve" type="submit">送信内容を確認</button></div>
-            </form>
-            <section id="mail-preview" class="card" hidden>
-              <h3>送信前の確認</h3>
-              <p class="meta">宛先: <span id="mail-preview-to"></span></p>
-              <p class="meta">件名: <span id="mail-preview-subject"></span></p>
-              <p id="mail-preview-text" class="mail-preview-text"></p>
-              <p class="meta" id="mail-preview-expiry"></p>
-              <p class="meta warning" id="mail-preview-state" aria-live="polite"></p>
-              <div class="actions"><button id="mail-preview-back" type="button" class="deny">戻る</button><button id="mail-preview-send" type="button" class="approve">この内容で送信</button></div>
-            </section>
-          </div>
-        </div>
-      </div>
-      <p class="meta" id="mail-notice" role="status" aria-live="polite"></p>
+    <section class="view" id="view-me" data-view-panel="me">
+      <div class="view-head"><h2>自分</h2></div>
+      <div id="me-library" class="me-library"></div>
+      <div id="me-links" class="me-links"></div>
     </section>
 
     <section class="view" id="view-profile" data-view-panel="profile">
@@ -700,12 +683,10 @@
           </div>
           <div data-settings-panel="appearance" hidden>
             <h3 class="settings-panel-title">表示</h3>
-            <p class="subtle">この端末だけの設定です。アカウントやほかの端末には影響しません。</p>
             <div class="card"><div id="settings-appearance"></div></div>
           </div>
           <div data-settings-panel="notifications" hidden>
             <h3 class="settings-panel-title">通知</h3>
-            <p class="subtle">どんなときに通知を受け取るかを選びます。</p>
             <div class="card">
               <p class="meta" id="settings-state"></p>
               <div id="settings-notifications" class="settings-rows"></div>
@@ -714,23 +695,36 @@
           </div>
           <div data-settings-panel="privacy" hidden>
             <h3 class="settings-panel-title">プライバシーと安全</h3>
-            <p class="subtle">誰からのメッセージを受けるか、どんな投稿を見るかを決めます。</p>
             <div class="card">
               <p class="meta" id="settings-state-safety"></p>
-              <div class="setting-row" data-setting="ダイレクトメッセージ" data-keywords="DM メッセージ 受信 相互フォロー"><span class="setting-text"><span class="setting-label">ダイレクトメッセージを受け取る相手</span><span class="setting-desc">この範囲の人からだけ、メッセージが届きます。</span></span><span class="setting-control"><select id="settings-dm" aria-label="ダイレクトメッセージを受け取る相手"><option value="mutuals">相互フォローのみ</option><option value="following">フォロー中の人から</option><option value="nobody">受け取らない</option></select></span></div>
+              <div class="setting-row is-stacked" id="settings-dm" data-setting="DMを受け付ける" data-keywords="DM メッセージ 受信 Tor 相互フォロー フォロワー 全員"><span class="setting-text"><span class="setting-label">DMを受け付ける</span></span><span class="setting-control" id="settings-dm-control"></span></div>
+              <div class="setting-row is-stacked" id="settings-dm-more" data-setting="端末と既読" data-keywords="端末 連携 留守番 既読 入力中 QR"><span class="setting-text"><span class="setting-label">端末と既読</span></span><span class="setting-control" id="settings-dm-devices"></span><span class="setting-control" id="settings-dm-receipts"></span><span class="setting-control" id="settings-dm-relay"></span></div>
+              <div class="setting-row is-stacked" data-setting="並べ方" data-keywords="並べ方 おすすめ 人気 新着 発見 近い人 ランキング"><span class="setting-text"><span class="setting-label">並べ方</span></span><div class="rank-choice" id="settings-rank-choice"></div></div>
               <div class="setting-row is-stacked" data-setting="ミュートする言葉" data-keywords="ミュート 非表示 ブロック ワード 禁止語"><span class="setting-text"><span class="setting-label">ミュートする言葉</span><span class="setting-desc">この言葉を含む投稿を見えなくします。1行に1語、50語までです。</span></span><textarea id="settings-muted" rows="3" maxlength="4000" placeholder="1行に1語" aria-label="ミュートする言葉"></textarea></div>
               <label class="setting-row" data-setting="センシティブな内容" data-keywords="センシティブ 表示 成人 注意"><span class="setting-text"><span class="setting-label">センシティブな内容を表示する</span><span class="setting-desc">オフのあいだは、注意が必要な内容が伏せて表示されます。</span></span><span class="setting-control"><input type="checkbox" id="settings-sensitive" role="switch"></span></label>
+              <label class="setting-row" data-setting="R-18" data-keywords="R-18 成人 年齢 18歳 作品"><span class="setting-text"><span class="setting-label">18歳以上です。R-18 を表示する</span></span><span class="setting-control"><input type="checkbox" id="settings-adult" role="switch"></span></label>
               <div class="actions"><button class="btn btn-secondary" id="settings-save-safety" type="button" disabled>保存</button></div>
             </div>
           </div>
           <div data-settings-panel="ai" hidden>
             <h3 class="settings-panel-title">AI</h3>
-            <p class="subtle">AIの画面で使う接続を決めます。接続はこの端末の中だけで扱います。</p>
             <div id="settings-ai"></div>
+            <!-- AI の設定は全部ここ（2026-11-22 所有者「1か所にまとめる」）。下の2枚は app.js が #settings-ai の作業記録の前へ移す。 -->
+            <div class="card" id="settings-ai-translate" data-setting="翻訳" data-keywords="翻訳 モデル PLaMo Gemma TranslateGemma GGUF llama 端末内翻訳">
+              <h3 class="setting-label">翻訳</h3>
+              <div id="settings-local-translate"></div>
+            </div>
+            <div class="card" id="settings-ai-web-search" data-setting="AIのWeb検索" data-keywords="Brave 検索 APIキー Web検索">
+              <h3 class="setting-label">Web検索（Brave・任意）</h3>
+              <div class="actions">
+                <input id="pi-work-web-search-brave-key" type="password" autocomplete="off" spellcheck="false" aria-label="Brave Search APIキー" placeholder="Brave Search APIキー">
+                <button id="pi-work-web-search-brave-save" type="button" class="btn btn-secondary">保存</button><button id="pi-work-web-search-brave-clear" type="button" class="btn btn-ghost">削除</button>
+              </div>
+              <span id="pi-work-web-search-brave-state" class="meta"></span>
+            </div>
           </div>
           <div data-settings-panel="wallet" hidden>
             <h3 class="settings-panel-title">ウォレット</h3>
-            <p class="subtle">残高の確認や送金は、ウォレットの画面で行います。</p>
             <div class="card">
               <div class="setting-row" data-setting="ウォレット" data-keywords="残高 送金 受け取り 暗号資産 ネットワーク 支払い"><span class="setting-text"><span class="setting-label">ウォレット</span><span class="setting-desc">残高を見て、送金や受け取りをします。送金のたびに、ネットワーク・宛先・金額の確認が出ます。</span></span><span class="setting-control"><button class="open-view btn btn-secondary" data-open-view="wallet" data-title="ウォレット" type="button">開く</button></span></div>
             </div>
@@ -741,31 +735,25 @@
           </div>
           <div data-settings-panel="device" hidden>
             <h3 class="settings-panel-title">この端末</h3>
-            <p class="subtle">この端末に置くデータと、ほかの端末とのやり取りです。</p>
             <div class="card">
               <div class="setting-row" data-setting="Personal Node" data-keywords="保管 同期 公開 原本 ノード バックアップ"><span class="setting-text"><span class="setting-label">Personal Node（この端末の保管庫）</span><span class="setting-desc">作品の原本の置き場。</span></span><span class="setting-control"><button class="open-view btn btn-secondary" data-open-view="node" data-title="Personal Node" type="button">開く</button></span></div>
             </div>
             <div id="settings-media-p2p"></div>
-            <div class="card" data-setting="端末内翻訳" data-keywords="翻訳 モデル PLaMo Gemma TranslateGemma GGUF llama">
-              <h3 class="setting-label">端末内翻訳</h3>
-              <div id="settings-local-translate"></div>
-            </div>
             <div id="settings-storage"></div>
             <div id="settings-local-data"></div>
             <div id="settings-cache"></div>
           </div>
           <div data-settings-panel="advanced" hidden>
             <h3 class="settings-panel-title">詳細とアプリ情報</h3>
-            <p class="subtle">ふだんは変えなくてよい設定と、右列の情報パネルの切り替えです。</p>
             <div class="card">
-              <div class="setting-row" data-setting="情報パネル" data-keywords="右列 情報 パネル 概要 サイドバー"><span class="setting-text"><span class="setting-label">情報パネル</span><span class="setting-desc">右列に情報を出します。</span></span><span class="setting-control"><button id="settings-about-panel" class="btn btn-secondary desktop-rail-toggle" type="button" aria-expanded="false">情報パネルを開く</button></span></div>
+              <div class="setting-row" data-setting="情報パネル" data-keywords="右列 情報 パネル 概要 サイドバー"><span class="setting-text"><span class="setting-label">情報パネル</span></span><span class="setting-control"><button id="settings-about-panel" class="btn btn-secondary desktop-rail-toggle" type="button" aria-expanded="false">情報パネルを開く</button></span></div>
             </div>
             <div class="card">
-              <div class="setting-header" data-setting="引っ越し用の署名鍵" data-settings-anchor="identity" data-keywords="did:key 根鍵 身元の鍵 引っ越し 署名 アカウント移行 公開鍵"><h3 class="setting-label">引っ越し用の署名鍵</h3><p class="setting-desc">別のハブへ移っても同じ人だと示すための鍵です。公開鍵の確認と、署名ができます。</p></div>
+              <div class="setting-header" data-setting="引っ越し用の署名鍵" data-settings-anchor="identity" data-keywords="did:key 根鍵 身元の鍵 引っ越し 署名 アカウント移行 公開鍵"><h3 class="setting-label">引っ越し用の署名鍵</h3></div>
               <div id="settings-identity"></div>
             </div>
             <div class="card">
-              <div class="setting-row" data-setting="テスト用ネットワーク" data-keywords="開発者 テストネット Fuji Amoy Sepolia Kairos ウォレット"><span class="setting-text"><span class="setting-label">テスト用ネットワーク</span><span class="setting-desc">本物のお金を使わず試すための設定です。ウォレット画面の「開発者向け設定」で切り替えます。</span></span><span class="setting-control"><button class="open-view btn btn-secondary" data-open-view="wallet" data-title="ウォレット" type="button">ウォレットを開く</button></span></div>
+              <div class="setting-row" data-setting="テスト用ネットワーク" data-keywords="開発者 テストネット Fuji Amoy Sepolia Kairos ウォレット"><span class="setting-text"><span class="setting-label">テスト用ネットワーク</span></span><span class="setting-control"><button class="open-view btn btn-secondary" data-open-view="wallet" data-title="ウォレット" type="button">ウォレットを開く</button></span></div>
             </div>
             <div id="settings-about" data-settings-anchor="about"></div>
           </div>
@@ -776,10 +764,10 @@
       <div class="music-player-art"><span aria-hidden="true">♪</span><img id="music-player-art" alt="" hidden></div>
       <div class="music-player-text"><strong id="music-player-title"></strong><span id="music-player-artist" class="meta"></span><span id="music-more-slot"></span></div>
       <div class="music-player-controls">
-        <div class="music-player-buttons"><button id="music-prev" type="button" aria-label="前の曲">⏮</button><button id="music-toggle" type="button" aria-label="再生">▶</button><button id="music-next" type="button" aria-label="次の曲">⏭</button><button id="music-queue-toggle" type="button" aria-label="再生待ちを表示" aria-controls="music-queue-panel" aria-expanded="false" title="再生待ち">☷</button></div>
+        <div class="music-player-buttons"><button id="music-shuffle" class="music-mode" type="button" aria-label="シャッフル" title="シャッフル" aria-pressed="false"></button><button id="music-prev" type="button" aria-label="前の曲">⏮</button><button id="music-toggle" type="button" aria-label="再生">▶</button><button id="music-next" type="button" aria-label="次の曲">⏭</button><button id="music-repeat" class="music-mode" type="button" aria-label="リピート" title="リピート" aria-pressed="false"></button><button id="music-queue-toggle" type="button" aria-label="再生待ちを表示" aria-controls="music-queue-panel" aria-expanded="false" title="再生待ち">☷</button></div>
         <div class="music-progress"><span id="music-current-time">0:00</span><input id="music-seek" type="range" min="0" max="100" value="0" aria-label="再生位置"><span id="music-total-time">0:00</span></div>
       </div>
-      <label class="music-volume">音量 <input id="music-volume" type="range" min="0" max="100" value="80" aria-label="音量"></label>
+      <div class="music-volume"><button id="music-mute" class="music-mode" type="button" aria-label="ミュート" title="ミュート"></button><input id="music-volume" type="range" min="0" max="100" value="80" aria-label="音量"></div>
       <p id="music-playback-state" class="meta" role="status"></p>
       <section id="music-queue-panel" class="music-queue-panel" aria-label="再生待ち" hidden></section>
       <audio id="music-player-audio" preload="none"></audio>
@@ -789,7 +777,7 @@
 
   <aside class="rail" aria-label="並べて見る">
     <div class="rail-body">
-      <div class="rail-activity-head"><div class="rail-history-nav"><button id="rail-back" class="rb-button rail-nav-button" type="button" aria-label="右列で戻る" title="戻る" disabled><svg class="ic" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><button id="rail-forward" class="rb-button rail-nav-button" type="button" aria-label="右列で進む" title="進む" disabled><svg class="ic" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div><div class="rail-activity-heading"><h2 id="rail-view-title" class="rail-view-name" aria-live="polite">ブラウザ</h2><span id="rail-ai-conv" class="rail-ai-conv" hidden><i id="rail-ai-dot" class="piw-dot" aria-hidden="true"></i><span id="rail-ai-conv-title"></span></span></div><div class="rail-activity-actions"><button id="rail-ai-history" type="button" class="btn-icon" hidden aria-label="AIの作業履歴" title="作業履歴" aria-expanded="false" aria-controls="rail-ai-workspace-host"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 4v4.2h4.2"/><path d="M12 7.5V12l3 2"/></svg></button><button id="rail-ai-new" type="button" class="btn-icon" hidden aria-label="新しい作業を始める" title="新しい作業"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button id="rail-open-ai-full" type="button" class="btn-icon" hidden aria-label="AI画面を広げる" title="広げる"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg></button><button id="rail-mark-all" type="button" hidden>すべて既読</button><button id="rail-refresh" type="button" class="btn-icon" hidden aria-label="更新" title="更新"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 3.5v3.7h-3.7"/></svg></button></div></div>
+      <div class="rail-activity-head"><div class="rail-history-nav"><button id="rail-back" class="rb-button rail-nav-button" type="button" aria-label="戻る" title="戻る" disabled><svg class="ic" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button><button id="rail-forward" class="rb-button rail-nav-button" type="button" aria-label="右列で進む" title="進む" disabled><svg class="ic" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button></div><div class="rail-activity-heading"><h2 id="rail-view-title" class="rail-view-name" aria-live="polite">ブラウザ</h2><span id="rail-ai-conv" class="rail-ai-conv" hidden><i id="rail-ai-dot" class="piw-dot" aria-hidden="true"></i><span id="rail-ai-conv-title"></span></span></div><div class="rail-activity-actions"><button id="rail-ai-history" type="button" class="btn-icon" hidden aria-label="AIの作業履歴" title="作業履歴" aria-expanded="false" aria-controls="rail-ai-workspace-host"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 4v4.2h4.2"/><path d="M12 7.5V12l3 2"/></svg></button><button id="rail-ai-more" type="button" class="btn-icon" hidden aria-label="その他" title="その他" aria-haspopup="menu" aria-expanded="false" aria-controls="sidebar-ai-other"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/></svg></button><button id="rail-ai-new" type="button" class="btn-icon" hidden aria-label="新しい作業を始める" title="新しい作業"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button id="rail-open-ai-full" type="button" class="btn-icon" hidden aria-label="AI画面を広げる" title="広げる"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7"/></svg></button><button id="rail-mark-all" type="button" hidden>すべて既読</button><button id="rail-refresh" type="button" class="btn-icon" hidden aria-label="更新" title="更新"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3"/><path d="M19.5 3.5v3.7h-3.7"/></svg></button></div></div>
       <div id="pc-dock-bar" class="pc-dock-bar" role="status" aria-live="polite" hidden></div>
       <div id="rail-browser-reference" hidden></div>
       <section class="rail-view rail-view--browser" data-rail-view="browser" aria-label="ブラウザ" hidden>
@@ -798,8 +786,8 @@
             <button id="rb-back" class="rb-button" type="button" aria-label="戻る" title="戻る" disabled><svg class="ic" viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
             <button id="rb-forward" class="rb-button" type="button" aria-label="進む" title="進む" disabled><svg class="ic" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
             <button id="rb-reload" class="rb-button" type="button" aria-label="再読み込み" title="再読み込み" disabled><svg class="ic" viewBox="0 0 24 24"><path d="M19 12a7 7 0 1 1-2.1-5M19 4v4h-4"/></svg></button>
-            <form id="rb-form" class="rb-form" role="search" autocomplete="off"><input id="rb-address" class="rb-address" type="text" inputmode="url" spellcheck="false" maxlength="2048" placeholder="検索またはアドレス" aria-label="右列のアドレスと検索"></form>
             <button id="rb-center" class="rb-button" type="button" aria-label="中央で開く" title="中央で開く" disabled><svg class="ic" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16M13 12h5M16 9l3 3-3 3"/></svg></button>
+            <form id="rb-form" class="rb-form" role="search" autocomplete="off"><input id="rb-address" class="rb-address" type="text" inputmode="url" spellcheck="false" maxlength="2048" placeholder="検索またはアドレス" aria-label="右列のアドレスと検索"></form>
           </div>
           <p id="rb-title" class="rb-title" aria-live="polite"></p>
         </div>
@@ -814,8 +802,8 @@
         <p id="rail-search-state" class="meta" role="status"></p><div id="rail-search-results" class="rail-list"></div>
       </section>
       <section class="rail-view" data-rail-view="notifications" hidden><div id="rail-notifications" class="rail-list"></div></section>
-      <section class="rail-view" data-rail-view="messages" hidden><div id="rail-messages-tabs"></div><div id="rail-messages" class="rail-list"></div><div id="rail-mail" class="rail-list" hidden></div></section>
-      <section class="rail-view" data-rail-view="music" hidden><div id="rail-playing" class="rail-list"></div><div id="rail-music-yt" class="rail-music-yt" hidden></div><div id="rail-music" class="rail-list"></div></section>
+      <section class="rail-view" data-rail-view="messages" hidden><div id="rail-messages" class="rail-list"></div></section>
+      <section class="rail-view" data-rail-view="music" hidden><div id="rail-playing" class="rail-list"></div><div id="rail-music-top" class="rail-music-top"></div><div id="rail-music-yt" class="rail-music-yt" hidden></div><div id="rail-music" class="rail-list"></div></section>
       <section class="rail-view rail-view--video" data-rail-view="video" aria-label="動画" hidden><div id="rail-video" class="rail-video"></div></section>
       <section class="rail-view rail-view--wallet" data-rail-view="wallet" hidden><div id="rail-wallet" class="rail-wallet"></div></section>
       <section class="rail-view rail-view--ai" data-rail-view="ai"><div id="rail-ai-workspace-host"></div></section>
@@ -834,6 +822,13 @@
     </nav>
   </aside>
   <div id="rail-resizer" class="column-resizer" role="separator" tabindex="0" aria-orientation="vertical" aria-label="右列の幅" title="ドラッグで幅を変更・細くすると閉じる・ダブルクリックで元に戻す"></div>
+  <div class="window-strip" hidden>
+    <div class="window-controls">
+      <button id="window-minimize" class="window-control" type="button" aria-label="最小化" title="最小化"><span class="caption-glyph" aria-hidden="true">&#xE921;</span></button>
+      <button id="window-maximize" class="window-control" type="button" aria-label="最大化" title="最大化"><span class="caption-glyph" aria-hidden="true">&#xE922;</span></button>
+      <button id="window-close" class="window-control window-control-close" type="button" aria-label="閉じる" title="閉じる"><span class="caption-glyph" aria-hidden="true">&#xE8BB;</span></button>
+    </div>
+  </div>
 </div>
 
 <nav class="mobile-nav" aria-label="スマホ用メインナビゲーション">
@@ -848,34 +843,36 @@
   <div class="dialog-shell">
     <header class="dialog-head"><div><h2 id="harness-title">Hubハーネス</h2><p class="subtle">作業の入口・承認・検証・履歴をHubに集約します</p></div><button id="return-to-hub" type="button" class="deny">Hubに戻る</button><button type="button" class="deny dialog-close" data-close="harness-dialog" aria-label="閉じる">閉じる</button></header>
     <div class="harness-layout">
-      <aside class="harness-history" aria-label="AI実行履歴"><h3>作業フォルダ</h3><input id="pi-work-history-search" class="piw-history-search" type="search" placeholder="作業を検索…" aria-label="AIの作業履歴を検索" autocomplete="off"><div id="pi-work-history" class="piw-history-list"><p class="meta">作業履歴はまだありません</p></div></aside>
+      <aside class="harness-history" aria-label="作業の一覧">
+        <div class="piw-history-top"><input id="pi-work-history-search" class="piw-history-search" type="search" placeholder="作業を検索" aria-label="作業を検索" autocomplete="off"><button id="sidebar-ai-new" type="button" class="piw-history-new" aria-label="新しい作業" title="新しい作業"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button><button id="sidebar-ai-more" type="button" class="piw-history-new" aria-label="その他" title="その他" aria-haspopup="menu" aria-expanded="false" aria-controls="sidebar-ai-other"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="12" cy="12" r="1.6" fill="currentColor" stroke="none"/><circle cx="19" cy="12" r="1.6" fill="currentColor" stroke="none"/></svg></button></div>
+        <div id="pi-work-history" class="piw-history-list"><p class="meta piw-history-empty"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3.5 4v4.2h4.2M12 7.5V12l3 2"/></svg>作業はまだありません</p></div>
+      </aside>
+      <div id="sidebar-ai-other" class="piw-other-menu" role="menu" aria-label="その他" hidden><button id="sidebar-ai-goals" type="button" role="menuitem" class="piw-history-other-item"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg><span>目標</span></button><button id="sidebar-ai-ideas" type="button" role="menuitem" class="piw-history-other-item"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.7.7 1 1.5 1 2.5h6c0-1 .3-1.800 1-2.500A6 6 0 0 0 12 3Z"/></svg><span>アイデア</span></button><button id="sidebar-ai-library" type="button" role="menuitem" class="piw-history-other-item"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h6v6H4zM14 5h6v6h-6zM4 15h6v4H4zM14 15h6v4h-6z"/></svg><span>ライブラリ</span></button><button id="ai-more-open" type="button" role="menuitem" class="piw-history-other-item ai-more-open" aria-haspopup="dialog" aria-controls="ai-more"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.4 2.4-2.6-.6-.6-2.6Z"/></svg><span>環境とツール</span></button></div>
       <div class="harness-main">
-    <section id="pi-work" aria-labelledby="pi-work-title"><div class="piw-shell">
+    <section id="pi-work" aria-labelledby="pi-work-title"><section id="pi-work-page" class="piw-page" aria-live="polite" hidden></section><div class="piw-shell">
       <header class="piw-head">
         <div class="piw-title"><button id="pi-work-workspace" class="piw-workspace" type="button" title="作業フォルダを設定" aria-label="作業フォルダを設定"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3V7Z"/></svg><span id="pi-work-workspace-label">作業フォルダを設定</span></button><span class="piw-crumb" aria-hidden="true">›</span><h2 id="pi-work-title">AI</h2><span id="pi-work-status" class="piw-status" aria-live="polite">確認中…</span></div>
-        <button id="pi-work-new" type="button" class="head-action" aria-label="新しい作業を始める">＋ 新規</button>
+        <div class="piw-head-actions"><button id="pi-work-toggle-diff" type="button" class="piw-toggle" aria-pressed="false" aria-controls="pi-work-diff" hidden>変更</button><button id="pi-work-toggle-detail" type="button" class="piw-toggle" aria-pressed="false" aria-controls="pi-work-rail" hidden>詳細</button></div>
+        <button id="pi-work-new" type="button" class="head-action" aria-label="新しい作業を始める" hidden>＋ 新規</button>
       </header>
-      <div class="piw-timeline-wrap"><div id="pi-work-timeline" class="piw-timeline" aria-live="polite"><div class="piw-empty"><svg class="piw-empty-icon ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H10l-5 4Z"/></svg><strong>AIに何を依頼しますか？</strong><span>作業フォルダを選んでください</span></div></div><button id="pi-work-latest" class="piw-latest" type="button" hidden>最新へ ↓</button></div>
+      <section id="pi-work-goal-panel" class="piw-goal" aria-label="目標" hidden></section>
+      <div class="piw-timeline-wrap"><div id="pi-work-timeline" class="piw-timeline" aria-live="polite"><div class="piw-empty"><svg class="piw-empty-icon ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H10l-5 4Z"/></svg><strong>何をしますか？</strong><span>作業フォルダを選んでください</span></div></div><button id="pi-work-latest" class="piw-latest" type="button" hidden>最新へ ↓</button></div>
       <div id="pi-work-error" class="warning" role="alert"></div>
       <div id="pi-work-resume" class="piw-resume" hidden><div class="piw-resume-copy"><span id="pi-work-resume-text"></span><p id="pi-work-resume-source" hidden>履歴の作業フォルダ <code id="pi-work-resume-path"></code></p></div><div class="piw-resume-actions"><button id="pi-work-resume-workspace" type="button" class="approve" hidden>このフォルダに切り替える</button><button id="pi-work-resume-clear" type="button" class="deny">新しい作業に戻す</button></div></div>
       <div id="pi-work-finished" class="piw-finished" hidden><span id="pi-work-finished-text"></span><button id="pi-work-finished-post" type="button" class="ghost head-action" hidden>投稿の下書きにする</button><button id="pi-work-finished-action" type="button" class="approve"></button></div>
       <div id="pi-work-approval-seat" class="piw-approval-seat" hidden></div>
+      <aside id="pi-work-rail" class="piw-rail" aria-label="詳細" hidden></aside>
+      <aside id="pi-work-diff" class="piw-rail piw-diff" aria-label="変更" hidden></aside>
+      <div id="pi-work-queue" class="piw-queue" aria-label="待ち行列" hidden></div>
       <div class="piw-composer">
-        <textarea id="pi-work-prompt" rows="3" maxlength="16000" placeholder="AIにやってほしいことを入力" aria-label="Hubハーネスの依頼内容" title="Enterで送信 · Shift+Enterで改行"></textarea>
+        <div id="pi-work-noconn" class="piw-noconn" role="status" hidden><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 7V3M15 7V3M7 7h10v4a5 5 0 0 1-10 0V7ZM12 16v5"/></svg><span class="piw-noconn-text">AIの接続がありません</span><button id="pi-work-noconn-add" type="button" class="piw-noconn-add">接続を追加</button></div>
+        <textarea id="pi-work-prompt" rows="2" maxlength="16000" placeholder="AIにやってほしいことを入力" aria-label="Hubハーネスの依頼内容" title="Enterで送信 · Shift+Enterで改行"></textarea>
         <p id="pi-work-draft-limit" class="meta warning" role="status" aria-live="polite" hidden></p>
         <div class="piw-composer-bar">
-          <button id="pi-work-composer-workspace" class="piw-chip" type="button" title="作業フォルダを設定" aria-label="作業フォルダを選ぶ"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3V7Z"/></svg><span id="pi-work-composer-workspace-label">作業フォルダ</span></button>
+          <span class="piw-bar-start"><button id="pi-work-goal" class="piw-chip piw-goal-chip" type="button" aria-pressed="false" title="目標：終わるまで、AI が回を重ねて進めます（最大5回）"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/></svg><span>目標</span></button></span>
+          <span class="piw-bar-end">
           <span class="piw-pop">
-            <button id="pi-work-model-chip" class="piw-chip" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="pi-work-model-popover" aria-label="モデルを選ぶ"><span id="pi-work-model-chip-label">既定のモデル</span><span class="piw-caret" aria-hidden="true">▾</span></button>
-            <label class="piw-model" hidden><span class="meta">モデル</span><input id="pi-work-model" type="text" list="pi-work-model-list" placeholder="既定のモデル" autocomplete="off" spellcheck="false" tabindex="-1"><datalist id="pi-work-model-list"></datalist></label>
-            <div id="pi-work-model-popover" class="piw-popover" role="dialog" aria-label="モデルを選ぶ" hidden>
-              <input id="pi-work-model-search" class="piw-popover-search" type="search" placeholder="モデルを検索" aria-label="モデルを検索" autocomplete="off" spellcheck="false">
-              <div id="pi-work-model-options" class="piw-model-options" role="listbox" aria-label="モデル"></div>
-              <div class="piw-popover-foot"><button id="pi-work-model-refresh" type="button" class="piw-chip" aria-label="モデル候補を再検出" title="モデル候補を再検出">候補を再検出</button><p id="pi-work-model-status" class="meta" role="status" aria-live="polite"></p></div>
-            </div>
-          </span>
-          <span class="piw-pop">
-            <button id="pi-work-perm-chip" class="piw-chip" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="pi-work-perm-popover" aria-label="権限: 都度承認"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6l-7-3Z"/></svg><span id="pi-work-perm-chip-label">都度承認</span><span class="piw-caret" aria-hidden="true">▾</span></button>
+            <button id="pi-work-perm-chip" class="piw-chip" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="pi-work-perm-popover" aria-label="確認の方式: 都度承認"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6l-7-3Z"/></svg><span id="pi-work-perm-chip-label">都度承認</span><span class="piw-caret" aria-hidden="true">▾</span></button>
             <div id="pi-work-perm-popover" class="piw-popover piw-perm-popover" role="dialog" aria-label="権限" hidden>
               <div class="piw-preset-list" role="radiogroup" aria-label="権限プリセット">
                 <button type="button" class="piw-preset" role="radio" aria-checked="true" data-preset="ask"><strong>都度承認</strong><span>ファイルの読み取りのみ自動。書き込みは1件ずつ承認します。</span></button>
@@ -885,6 +882,7 @@
               </div>
               <div id="pi-work-write-confirm" class="piw-confirm" role="alert" hidden><p>このセッションでは書き込みの承認が省略されます。</p><div class="piw-confirm-actions"><button id="pi-work-write-confirm-cancel" type="button" class="deny">やめる</button><button id="pi-work-write-confirm-ok" type="button" class="approve">許可する</button></div></div>
               <p id="pi-work-perm-lock" class="meta" role="status" hidden>作業中は変更できません</p>
+              <details id="pi-work-advanced" class="piw-advanced"><summary>詳しい設定</summary>
               <section class="piw-verify" aria-labelledby="pi-work-verify-title">
                 <h4 id="pi-work-verify-title">完了の検証（任意）</h4>
                 <label>完了に必要な検証コマンド<input id="pi-work-verify-program" type="text" placeholder="例: node" autocomplete="off" spellcheck="false"></label>
@@ -903,26 +901,40 @@
               <section class="piw-verify piw-connection" aria-labelledby="pi-work-connection-title">
                 <h4 id="pi-work-connection-title">AIの接続（任意）</h4>
                 <label>作業に使う接続<select id="pi-work-connection"><option value="">使わない（上のモデル欄）</option></select></label>
+                <button id="pi-work-connection-add" type="button" class="btn btn-ghost">＋ 接続を追加</button>
                 <label>モデル（空欄で接続の既定）<input id="pi-work-connection-model" type="text" autocomplete="off" spellcheck="false" disabled></label>
                 <p id="pi-work-connection-note" class="meta" hidden></p>
                 <label class="piw-hubpedia-ask"><input id="pi-work-hubpedia-ask" type="checkbox"> ハブペディアに聞く（モデル欄の接続で、ハブペディアの資料だけから答える）</label>
                 <p id="pi-work-hubpedia-ask-note" class="meta" hidden></p>
                 <label class="piw-web-search"><input id="pi-work-web-search" type="checkbox"> Web検索（この会話だけ。送るたびに検索語と検索先を確認します）</label>
                 <p id="pi-work-web-search-note" class="meta"></p>
-                <details class="piw-web-search-brave"><summary>Brave Searchを使う（任意・自分のAPIキー）</summary>
-                  <input id="pi-work-web-search-brave-key" type="password" autocomplete="off" spellcheck="false" aria-label="Brave Search APIキー">
-                  <button id="pi-work-web-search-brave-save" type="button">保存</button><button id="pi-work-web-search-brave-clear" type="button">削除</button>
-                  <span id="pi-work-web-search-brave-state" class="meta"></span>
-                </details>
               </section>
+              </details>
               <div class="piw-perm-source" hidden aria-hidden="true"><input id="pi-work-allow-write" type="checkbox" tabindex="-1"><input id="pi-work-allow-exec" type="checkbox" tabindex="-1"><input id="pi-work-allow-http" type="checkbox" tabindex="-1"></div>
+            </div>
+          </span>
+          <span class="piw-pop">
+            <button id="pi-work-model-chip" class="piw-chip" type="button" aria-haspopup="dialog" aria-expanded="false" aria-controls="pi-work-model-popover" aria-label="モデルを選ぶ"><span id="pi-work-model-chip-label">既定</span><span class="piw-caret" aria-hidden="true">▾</span></button>
+            <label class="piw-model" hidden><span class="meta">モデル</span><input id="pi-work-model" type="text" list="pi-work-model-list" placeholder="既定のモデル" autocomplete="off" spellcheck="false" tabindex="-1"><datalist id="pi-work-model-list"></datalist></label>
+            <div id="pi-work-model-popover" class="piw-popover" role="dialog" aria-label="モデルを選ぶ" hidden>
+              <input id="pi-work-model-search" class="piw-popover-search" type="search" placeholder="モデルを検索" aria-label="モデルを検索" autocomplete="off" spellcheck="false">
+              <div id="pi-work-model-options" class="piw-model-options" role="listbox" aria-label="モデル"></div>
+              <section id="pi-work-engine-wrap" class="piw-engine" aria-labelledby="pi-work-engine-title" hidden>
+                <h4 id="pi-work-engine-title">エンジン</h4>
+                <select id="pi-work-engine-choice" aria-label="新しい作業で使うエンジン"><option value="">標準</option></select>
+                <p id="pi-work-engine-note" class="meta" hidden></p>
+              </section>
+              <div class="piw-popover-foot"><button id="pi-work-model-refresh" type="button" class="piw-chip" aria-label="モデル候補を再検出" title="モデル候補を再検出">候補を再検出</button><p id="pi-work-model-status" class="meta" role="status" aria-live="polite"></p></div>
             </div>
           </span>
           <span id="pi-work-shortcut" class="piw-shortcut" hidden>Enterで送信 · Shift+Enterで改行</span>
           <button id="pi-work-cancel" type="button" class="piw-stop" disabled hidden aria-label="作業を中断" title="作業を中断"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="4" width="8" height="8" rx="1.5" fill="currentColor"/></svg></button>
           <button id="pi-work-start" type="button" class="piw-send" aria-label="依頼内容を入力してください" title="依頼内容を入力してください" disabled><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 12V3.5M3.5 8 8 3.5 12.5 8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg></button>
+          </span>
         </div>
       </div>
+      <!-- 作業フォルダは上の「hub › 新しい作業」の行で選ぶ。入力欄の下の同じボタンは重なるので出さない（2026-11-21）。 -->
+      <p class="piw-folder-line" hidden><button id="pi-work-composer-workspace" class="piw-chip" type="button" title="作業フォルダを設定" aria-label="作業フォルダを選ぶ"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v10H3V7Z"/></svg><span id="pi-work-composer-workspace-label">作業フォルダ</span></button></p>
     </div></section>
     <section id="subscription-usage" class="card" aria-labelledby="subscription-usage-title">
       <div class="run-head"><div><h2 id="subscription-usage-title">サブスクの使用量</h2><p class="subtle">この端末のCLIでログインしているアカウントの利用枠です。</p></div><button id="subscription-usage-refresh" type="button" class="deny">更新</button></div>
@@ -942,17 +954,6 @@
     <section><h2>ファイル保存の承認待ち</h2><div id="writes" class="empty">保存リクエストはありません</div></section>
       </div>
     </div>
-  </div>
-</dialog>
-
-<dialog id="wallet-confirm-dialog" aria-labelledby="wallet-confirm-title" aria-describedby="wallet-confirm-summary">
-  <div class="dialog-shell">
-    <header class="dialog-head"><div><h2 id="wallet-confirm-title">ウォレット操作の確認</h2><p class="subtle">この端末のウォレットへの要求です。内容を確かめてから承認してください。</p></div></header>
-    <div id="wallet-confirm-content" tabindex="0" aria-label="ウォレット要求の全内容">
-      <p id="wallet-confirm-summary"></p>
-      <pre id="wallet-confirm-detail" class="confirm-detail"></pre>
-    </div>
-    <div class="actions"><button type="button" class="deny" id="wallet-confirm-deny" disabled>拒否</button><button type="button" class="approve" id="wallet-confirm-approve" disabled>承認</button></div>
   </div>
 </dialog>
 

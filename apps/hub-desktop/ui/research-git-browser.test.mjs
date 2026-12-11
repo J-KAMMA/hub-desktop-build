@@ -38,7 +38,7 @@ test('prepared detail shows literal metadata, files and diff, clipped full subje
   assert.match(view.root.textContent, /最初の親コミットとの比較/); assert.match(view.root.textContent, /一部を省略/); assert.deepEqual(discussion, []);
   discuss.click(); assert.deepEqual(discussion, [[projectId, a]]);
   const anchor = [...view.root.querySelectorAll('a')].find(item => item.textContent === 'このコミットのURL');
-  assert.equal(anchor.getAttribute('href'), `/v2/research/${encodeURIComponent(projectId)}?commit=${a}#git`); anchor.click(); assert.deepEqual(web, [anchor.getAttribute('href')]); assert.ok(view.reads.every(read => read.name === 'hub_detail')); view.dispose();
+  assert.equal(anchor.getAttribute('href'), `/research/${encodeURIComponent(projectId)}?commit=${a}#git`); anchor.click(); assert.deepEqual(web, [anchor.getAttribute('href')]); assert.ok(view.reads.every(read => read.name === 'hub_detail')); view.dispose();
 });
 
 test('fallback selection collapses history, focuses detail and follows parent without fetching history again', async () => {
@@ -183,7 +183,7 @@ function gitShareFixture(t,{oid=a,base,prepared=shareDetail(oid,base),state={},i
 test('verified public Git commit and ordered comparison share only their exact 40/64 OID page reference',async t=>{
  for(const [oid,base]of [[a,undefined],['e'.repeat(64),undefined],[b,a],['e'.repeat(64),'f'.repeat(64)]]){
   const f=gitShareFixture(t,{oid,base});await f.ready;const share=button(f.root,'投稿で紹介');assert.ok(share);assert.equal(share.disabled,false);assert.deepEqual(f.shares,[]);share.click();await tick();
-  assert.equal(f.shares.length,1);assert.equal(f.shares[0].href,`/v2/research/${shareProjectId}?commit=${oid}${base?`&base=${base}`:''}#git`);assert.deepEqual(Object.keys(f.shares[0]).sort(),['href','isCurrent','title']);assert.equal(f.shares[0].isCurrent(),true);
+  assert.equal(f.shares.length,1);assert.equal(f.shares[0].href,`/research/${shareProjectId}?commit=${oid}${base?`&base=${base}`:''}#git`);assert.deepEqual(Object.keys(f.shares[0]).sort(),['href','isCurrent','title']);assert.equal(f.shares[0].isCurrent(),true);
   assert.equal(f.shares[0].title.includes('コミットメッセージ'),false);assert.equal(f.shares[0].href.includes('変更'),false);assert.ok(f.reads.every(read=>read.name==='hub_detail'));
  }
 });

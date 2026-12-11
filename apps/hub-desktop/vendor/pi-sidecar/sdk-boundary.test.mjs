@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 const bundle = fileURLToPath(new URL("./pi-sidecar.mjs", import.meta.url));
 // The thin engine's tools: Pi's native read/edit/write/ls, which do their IO only through
 // Hub (hub_fs / hub_fs_write), plus hub_search. No bash without exec, no grep/find.
-const HUB_TOOLS = new Set(["read", "edit", "write", "ls", "hub_search"]);
+const HUB_TOOLS = new Set(["read", "edit", "write", "ls", "hub_search", "hub_todo", "hub_feed", "hub_draft"]);
 
 // Pi 1.x ships built-in extensions (codemode, tool_search, MCP, llama.cpp) and project
 // settings/MCP files. None may load or add tools inside Hub's SDK session.

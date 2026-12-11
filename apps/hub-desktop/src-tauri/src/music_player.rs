@@ -21,9 +21,7 @@ fn track_id(value: &str) -> Option<&str> {
 }
 
 fn client(seconds: u64) -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(seconds))
-        .build()
+    crate::anon_http::shared_client(crate::tor_net::Dest::Music, std::time::Duration::from_secs(seconds), false)
         .map_err(|_| "取りに行けません".to_owned())
 }
 

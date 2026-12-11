@@ -9,7 +9,7 @@ const user = (id, parentId) => ({ type: "message", id, parentId, message: { role
 const header = { type: "session", id: "s" };
 
 test("side-effect set is exactly the mutating Hub tools, thin native writes included", () => {
-  assert.deepEqual([...SIDE_EFFECT_TOOLS].sort(), ["hub_edit", "hub_exec", "hub_fs_write", "hub_http", "hub_pay", "hub_test", "hub_write"]);
+  assert.deepEqual([...SIDE_EFFECT_TOOLS].sort(), ["hub_browser", "hub_draft", "hub_edit", "hub_exec", "hub_fs_write", "hub_http", "hub_pay", "hub_test", "hub_write", "market_call", "p2p_act", "p2p_buy", "p2p_deliver", "p2p_list", "p2p_request_delivery", "p2p_withdraw", "shop_buy"]);
   for (const name of ["hub_fs", "hub_read", "hub_read_range", "hub_search", "hub_list", "hub_catalog_search", "hub_product_read", "hub_todo", "", undefined, null])
     assert.equal(isSideEffectTool(name), false);
   assert.equal(isSideEffectTool("hub_pay"), true);

@@ -22,15 +22,15 @@ async function removeAiConnections(invoke) {
 
 /** 消せる種類。順番は画面の並びと実行の順。 */
 export const LOCAL_DATA_KINDS = Object.freeze([
-  { key: 'history', label: '閲覧履歴', desc: 'ページとダウンロードの記録。前回のタブも開き直しません。',
+  { key: 'history', label: '閲覧履歴', desc: '',
     run: (invoke) => invoke('browser_clear_browsing_data', { kinds: ['history', 'downloads_history'] }) },
-  { key: 'cookies', label: 'Cookie とサイトデータ', desc: 'ログイン中のサイトからはログアウトされます。',
+  { key: 'cookies', label: 'Cookie とサイトデータ', desc: '',
     run: (invoke) => invoke('browser_clear_browsing_data', { kinds: ['cookies', 'site_storage'] }) },
-  { key: 'cache', label: 'キャッシュ', desc: '次に開くとまた読み込みます。',
+  { key: 'cache', label: 'キャッシュ', desc: '',
     run: (invoke) => invoke('browser_clear_browsing_data', { kinds: ['cache'] }) },
-  { key: 'ai', label: 'AIの作業記録', desc: 'AIとの作業の会話・添付した画像・作業の一覧と、開発CLIの実行記録です。実行中の作業は残ります。',
+  { key: 'ai', label: 'AIの作業記録', desc: '',
     run: (invoke) => invoke('pi_work_delete_all') },
-  { key: 'keys', label: 'AIの接続（キー）', desc: '登録したAPIキーと接続の設定です。使うには、もう一度登録します。',
+  { key: 'keys', label: 'AIの接続（キー）', desc: '',
     run: removeAiConnections },
   { key: 'node', label: 'Personal Node のデータ', desc: 'Node の記録・作品・受け取った曲と、Node の鍵です。次に起動したときに消えます。鍵を残したいときは、先に下で控えを書き出してください。',
     run: (invoke) => invoke('local_data_schedule_wipe', { kinds: ['node'] }) },
@@ -129,7 +129,7 @@ function passwordField(document, label, autocomplete) {
 
 function backupCard(document, invoke) {
   const card = make(document, 'div', undefined, 'card');
-  card.append(settingHeader(document, { label: 'Node の鍵の控え', desc: 'Personal Node の身元の鍵と暗号の鍵を、パスワードをかけたファイルに書き出します。この端末の鍵が読めなくなっても、取り込めば同じ Node に戻れます。', keywords: 'バックアップ 書き出し 取り込み 鍵 Node 復元' }));
+  card.append(settingHeader(document, { label: 'Node の鍵の控え', keywords: 'バックアップ 書き出し 取り込み 鍵 Node 復元' }));
   card.append(make(document, 'p', 'このファイルとパスワードの両方を持つ人は、あなたの Node になりすませます。ファイルとパスワードは別々の場所に置いてください。パスワードを忘れると、控えは使えません。', 'meta'));
   const first = passwordField(document, 'パスワード（12文字以上）', 'new-password');
   const second = passwordField(document, 'もう一度入力', 'new-password');
@@ -226,7 +226,7 @@ function walletCard(document, invoke, openWallet) {
 /** 設定「AI」の「AIの作業記録をすべて消す」。 */
 export function createAiRecordsPanel({ document, invoke, onDeleted = () => {} }) {
   const element = make(document, 'div', undefined, 'card');
-  element.append(settingHeader(document, { label: 'AIの作業記録', desc: 'AIとの作業の会話・添付した画像・作業の一覧は、90日たつと自動で消えます。ファイルの変更前の版は、ファイルごとに新しい20件まで残します。', keywords: '作業記録 履歴 削除 保存期間 90日' }));
+  element.append(settingHeader(document, { label: 'AIの作業記録', desc: '90日たつと自動で消えます。', keywords: '作業記録 履歴 削除 保存期間 90日' }));
   const actions = make(document, 'div', undefined, 'actions');
   const clear = make(document, 'button', 'AIの作業記録をすべて消す', 'deny btn btn-ghost'); clear.type = 'button';
   actions.append(clear);

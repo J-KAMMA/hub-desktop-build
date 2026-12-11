@@ -1,3 +1,4 @@
+import { withoutV2Prefix } from './hub-legacy-path.mjs';
 export const HUB_NETWORK_KINDS = ['post', 'research'] as const;
 export type HubNetworkKind = typeof HUB_NETWORK_KINDS[number];
 export type HubNetworkItem = {id:string; title:string; summary:string; path:string; updatedAt:string; origin:string};
@@ -34,7 +35,7 @@ export function parseHubCatalog(body:unknown, origin:string, kind:HubNetworkKind
   return catalog.items.map(item => {
     if(!item || typeof item.id !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(item.id) || seen.has(item.id) ||
       typeof item.title !== 'string' || item.title.length > 240 || typeof item.summary !== 'string' || item.summary.length > 5000 ||
-      item.path !== `/v2/${paths[kind]}/${item.id}` || typeof item.updatedAt !== 'string' || item.updatedAt.length > 64)
+      typeof item.path !== 'string' || withoutV2Prefix(item.path) !== `/${paths[kind]}/${item.id}` || typeof item.updatedAt !== 'string' || item.updatedAt.length > 64)
       throw Error('Hubの公開一覧を確認できません。');
     seen.add(item.id);
     return {id:item.id, title:item.title, summary:item.summary, path:item.path, updatedAt:item.updatedAt, origin:normalizeHubOrigin(origin)};

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { createPiModelPicker } from './pi-model-picker.mjs';
+import { createPiModelPicker, shortModelName } from './pi-model-picker.mjs';
 const { JSDOM } = createRequire(new URL('../../../package.json',import.meta.url))('jsdom');
 const tick = () => new Promise(setImmediate);
 const deferred = () => { let resolve, reject; const promise = new Promise((done, fail) => { resolve = done; reject = fail; }); return { promise, resolve, reject }; };
@@ -86,13 +86,62 @@ test('popover chip lists catalog models grouped by provider, filters by search, 
     invoke: async () => ({ models: ['ollama/local', 'cloud/a', 'cloud/b'], ready: ['ollama/local'], default: 'ollama/local', locations: { 'ollama/local': 'local' } }) });
   t.after(() => { picker.destroy(); dom.window.close(); });
   await picker.ready;
-  assert.equal(el('label').textContent, 'ollama/local'); assert.equal(el('pop').hidden, true);
+  assert.equal(el('label').textContent, 'local'); assert.equal(el('label').title, 'ollama/local'); assert.equal(el('pop').hidden, true);
   el('chip').click(); assert.equal(el('pop').hidden, false); assert.equal(el('chip').getAttribute('aria-expanded'), 'true');
+  // 何も打っていない間は使えるモデルだけ。認証が要るものは下の1行から開く。
+  assert.deepEqual([...el('options').querySelectorAll('.piw-model-group')].map(g => g.getAttribute('aria-label')).sort(), ['ollama']);
+  assert.match(el('options').querySelector('.piw-model-more').textContent, /認証が要るモデルも表示（2件）/);
+  el('options').querySelector('.piw-model-more').click();
   assert.deepEqual([...el('options').querySelectorAll('.piw-model-group')].map(g => g.getAttribute('aria-label')).sort(), ['cloud', 'ollama']);
+  assert.match(el('options').querySelector('[data-model="cloud/a"] small').textContent, /要認証/);
   el('search').value = 'cloud/b'; el('search').dispatchEvent(new dom.window.Event('input'));
   assert.deepEqual([...el('options').querySelectorAll('.piw-model-option')].map(o => o.dataset.model), ['cloud/b']);
   el('options').querySelector('.piw-model-option').click();
-  assert.equal(el('model').value, 'cloud/b'); assert.equal(el('label').textContent, 'cloud/b'); assert.equal(el('pop').hidden, true);
+  assert.equal(el('model').value, 'cloud/b'); assert.equal(el('label').textContent, 'b'); assert.equal(el('label').title, 'cloud/b'); assert.equal(el('pop').hidden, true);
   el('chip').click(); d.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true })); assert.equal(el('pop').hidden, true);
-  el('chip').click(); el('options').querySelector('[data-model=""]').click(); assert.equal(el('model').value, ''); assert.equal(el('label').textContent, 'ollama/local');
+  el('chip').click(); el('options').querySelector('[data-model=""]').click(); assert.equal(el('model').value, ''); assert.equal(el('label').textContent, 'local'); assert.equal(el('label').title, 'ollama/local');
+});
+
+test('the list stays short: shared provider notes appear once, recent picks come first, the selected model is never hidden', async t => {
+  const dom = new JSDOM('<body><button id="chip"><span id="label"></span></button><div id="pop" hidden><input id="search" type="search"><div id="options"></div></div><input id="model"><datalist id="models"></datalist><button id="refresh"></button><p id="status"></p></body>', { url: 'http://localhost/' });
+  const d = dom.window.document, el = id => d.getElementById(id);
+  const picker = createPiModelPicker(d, { input: el('model'), list: el('models'), refreshButton: el('refresh'), status: el('status'),
+    ui: { chip: el('chip'), chipLabel: el('label'), popover: el('pop'), search: el('search'), options: el('options') },
+    privacyOf: model => model.startsWith('bench/') ? '学習利用: なし' : null,
+    invoke: async () => ({ models: ['bench/a', 'bench/b', 'ollama/local', 'cloud/x'], ready: ['bench/a', 'bench/b', 'ollama/local'], default: 'ollama/local', locations: { 'ollama/local': 'local', 'bench/a': 'api', 'bench/b': 'api' } }) });
+  t.after(() => { picker.destroy(); dom.window.close(); });
+  await picker.ready;
+  el('chip').click();
+  const bench = el('options').querySelector('.piw-model-group[aria-label="bench"]');
+  assert.equal(bench.querySelectorAll('.piw-model-group-note').length, 1); assert.equal(bench.querySelector('.piw-model-group-note').textContent, '学習利用: なし');
+  assert.deepEqual([...bench.querySelectorAll('.piw-model-option small')].map(n => n.textContent), ['API', 'API'], 'rows do not repeat the note or say 利用可能');
+  assert.equal(el('options').querySelector('.piw-model-group[aria-label="最近使った"]'), null);
+  bench.querySelector('[data-model="bench/b"]').click();
+  el('chip').click();
+  assert.deepEqual([...el('options').querySelectorAll('.piw-model-group[aria-label="最近使った"] .piw-model-option')].map(n => n.dataset.model), ['bench/b']);
+  // 認証が要るモデルを名前で探して選んだあとは、既定の一覧でも隠さない。
+  el('search').value = 'cloud/x'; el('search').dispatchEvent(new dom.window.Event('input'));
+  el('options').querySelector('[data-model="cloud/x"]').click();
+  el('chip').click();
+  assert.ok(el('options').querySelector('.piw-model-group[aria-label="cloud"] [data-model="cloud/x"]'));
+  assert.equal(el('options').querySelector('.piw-model-more'), null, 'nothing else is hidden');
+});
+
+test('advancedInUse: the optional settings stay folded only while every one is at its default', async () => {
+  const { advancedInUse } = await import('./pi-model-picker.mjs');
+  const dom = new JSDOM('<body><input id="pi-work-verify-program"><textarea id="pi-work-verify-args"></textarea><select id="pi-work-best-of"><option>1</option><option>3</option></select><select id="pi-work-connection"><option value="">x</option><option value="c">c</option></select><input id="pi-work-fast-check" type="checkbox" checked><input id="pi-work-web-search" type="checkbox"><div id="pi-work-verify-warning" hidden></div></body>');
+  const d = dom.window.document;
+  assert.equal(advancedInUse(d), false);
+  d.getElementById('pi-work-verify-program').value = ' node '; assert.equal(advancedInUse(d), true); d.getElementById('pi-work-verify-program').value = '';
+  d.getElementById('pi-work-best-of').selectedIndex = 1; assert.equal(advancedInUse(d), true); d.getElementById('pi-work-best-of').selectedIndex = 0;
+  d.getElementById('pi-work-fast-check').checked = false; assert.equal(advancedInUse(d), true); d.getElementById('pi-work-fast-check').checked = true;
+  d.getElementById('pi-work-web-search').checked = true; assert.equal(advancedInUse(d), true); d.getElementById('pi-work-web-search').checked = false;
+  d.getElementById('pi-work-verify-warning').hidden = false; assert.equal(advancedInUse(d), true);
+  dom.window.close();
+});
+
+test('model names show only the last part', () => {
+  assert.equal(shortModelName('openrouter/anthropic/claude-sonnet-4-5'), 'claude-sonnet-4-5');
+  assert.equal(shortModelName('anthropic/claude-sonnet-4-5'), 'claude-sonnet-4-5');
+  assert.equal(shortModelName('qwen2.5:3b'), 'qwen2.5:3b');
 });

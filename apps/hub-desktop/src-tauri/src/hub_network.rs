@@ -36,6 +36,19 @@ fn track_path_id<'a>(path:&'a str,tail:&str)->Option<&'a str> {
     let rest=path.strip_prefix("/music/api/tracks/")?.strip_suffix(tail)?;
     token_ok(rest,1,128).then_some(rest)
 }
+/// 古い版の Hub は約束の値に /v2 を付けて出し、新しい版は付けない（2026-11-16）。
+/// 照合は両方を通す。受け取った値は書き換えず、比べるときだけ /v2 を外す。
+pub(crate) fn without_v2_prefix(path:&str)->std::borrow::Cow<'_,str> {
+    match path.strip_prefix("/v2") {
+        Some("")=>"/".into(),
+        Some(rest) if rest.starts_with('/')=>rest.into(),
+        Some(rest) if rest.starts_with('?')||rest.starts_with('#')=>format!("/{rest}").into(),
+        _=>path.into(),
+    }
+}
+pub(crate) fn same_wire_path(received:&str,expected:&str)->bool {
+    without_v2_prefix(received)==without_v2_prefix(expected)
+}
 fn music_item_ok(item:&Item)->bool {
     let Some(media)=&item.media else {return false};
     if media.channel.is_some()||media.duration.is_some() {return false;}
@@ -46,14 +59,14 @@ fn music_item_ok(item:&Item)->bool {
         if audio.flatten().is_none()||track_path_id(art,"/artwork")!=audio.flatten() {return false;}
     }
     match (&media.youtube_id,audio) {
-        (Some(y),None)=>y.len()==11&&token_ok(y,11,11)&&item.path==format!("/v2/music/works/{}",item.id),
-        (None,Some(Some(id)))=>id==item.id&&item.path==format!("/v2/music/works/music:{}",item.id),
+        (Some(y),None)=>y.len()==11&&token_ok(y,11,11)&&same_wire_path(&item.path,&format!("/music/works/{}",item.id)),
+        (None,Some(Some(id)))=>id==item.id&&same_wire_path(&item.path,&format!("/music/works/music:{}",item.id)),
         _=>false,
     }
 }
 /// A video item is only a reference to an external platform: optional YouTube id, channel and duration text.
 fn video_item_ok(item:&Item)->bool {
-    if item.path!=format!("/v2/videos/{}",item.id) {return false;}
+    if !same_wire_path(&item.path,&format!("/videos/{}",item.id)) {return false;}
     let Some(media)=&item.media else {return true};
     if media.audio_path.is_some()||media.artwork_path.is_some()||media.artist.is_some() {return false;}
     if media.youtube_id.as_ref().is_some_and(|y|!token_ok(y,11,11)) {return false;}
@@ -92,7 +105,7 @@ fn research_query(raw:&str)->Result<&str,String> {
     Ok(query)
 }
 fn prefix(kind:&str) -> Result<&'static str,String> {
-    match kind { "post"=>Ok("/v2/posts/"), "research"=>Ok("/v2/research/"), "music"=>Ok("/v2/music/works/"), "video"=>Ok("/v2/videos/"), _=>Err("対象の種類が不正です".into()) }
+    match kind { "post"=>Ok("/posts/"), "research"=>Ok("/research/"), "music"=>Ok("/music/works/"), "video"=>Ok("/videos/"), _=>Err("対象の種類が不正です".into()) }
 }
 // Retry only anonymous, idempotent reads; preserve the per-attempt deadline and redirect policy.
 async fn public_response(client:&reqwest::Client,url:&str)->Result<reqwest::Response,String>{
@@ -117,8 +130,7 @@ pub async fn read_query(raw:&str, kind:&str, query:&str) -> Result<Catalog,Strin
     let term=research_query(query)?;
     if kind!="research"&&!term.is_empty() {return Err("検索語を指定できるのは研究だけです".into());}
     // No assertion, cookie, user identity, redirect, or caller-selected API path.
-    let client=reqwest::Client::builder().timeout(std::time::Duration::from_secs(8))
-        .redirect(reqwest::redirect::Policy::none()).build().map_err(|_|"接続を開始できません")?;
+    let client=crate::anon_http::shared_client(crate::tor_net::Dest::Hub, std::time::Duration::from_secs(8), true).map_err(|_|"接続を開始できません")?;
     let mut url=reqwest::Url::parse(&format!("{base}/api/network/v1/catalog")).map_err(|_|"接続を開始できません")?;
     url.query_pairs_mut().append_pair("kind",kind);
     if kind=="research"&&!term.is_empty() {url.query_pairs_mut().append_pair("q",term);}
@@ -136,7 +148,7 @@ pub async fn read_query(raw:&str, kind:&str, query:&str) -> Result<Catalog,Strin
     for item in &catalog.items {
         if !(!item.id.is_empty()&&item.id.len()<=128&&item.id.bytes().all(|b|b.is_ascii_alphanumeric()||b==b'_'||b==b'-'))
             ||item.title.chars().count()>240||item.summary.chars().count()>5000||item.updated_at.len()>40
-            ||(if kind=="music"{!music_item_ok(item)}else if kind=="video"{!video_item_ok(item)}else{item.media.is_some()||item.path!=format!("{path}{}",item.id)}) {
+            ||(if kind=="music"{!music_item_ok(item)}else if kind=="video"{!video_item_ok(item)}else{item.media.is_some()||!same_wire_path(&item.path,&format!("{path}{}",item.id))}) {
             return Err("Hubの一覧に不正な項目があります".into());
         }
     }
@@ -155,8 +167,7 @@ pub async fn audio(raw:&str,path:&str)->Result<Vec<u8>,String> {
     if path.len()>200||track_path_id(path,"/audio").is_none() {return Err("音声の場所が不正です".into());}
     let known=seen_audio().lock().unwrap_or_else(|e|e.into_inner()).iter().any(|(o,p)|o==&base&&p==path);
     if !known {return Err("このHubの音楽一覧に無い音声です".into());}
-    let client=reqwest::Client::builder().timeout(std::time::Duration::from_secs(60))
-        .redirect(reqwest::redirect::Policy::none()).build().map_err(|_|"接続を開始できません")?;
+    let client=crate::anon_http::shared_client(crate::tor_net::Dest::Hub, std::time::Duration::from_secs(60), true).map_err(|_|"接続を開始できません")?;
     let mut response=public_response(&client,&format!("{base}{path}")).await?;
     if !response.status().is_success() {return Err("Hubが音声を返せませんでした".into());}
     let audio_type=response.headers().get(reqwest::header::CONTENT_TYPE).and_then(|v|v.to_str().ok())
@@ -168,6 +179,86 @@ pub async fn audio(raw:&str,path:&str)->Result<Vec<u8>,String> {
         if bytes.len() as u64+chunk.len() as u64>MAX_AUDIO {return Err("音声が大きすぎます".into());} bytes.extend_from_slice(&chunk);
     }
     Ok(bytes)
+}
+// ---- Public product list of an added Hub (2026-12-12, owner-approved: the market shows every connected Hub) ----
+// One fixed path, GET only, anonymous, no redirect. Only q / kind / shipTo / sort / before may be sent. Every item is
+// rebuilt from a whitelist (no image URL, no link, no unknown field); malformed items are dropped, a malformed envelope fails.
+const MARKET_PATH:&str="/shopping/api/commerce/api/v1/products";
+const MARKET_MAX_BYTES:usize=2*1024*1024;
+const MARKET_MAX_ITEMS:usize=100;
+#[derive(Debug, Default, Deserialize)]
+pub struct MarketQuery { pub query:Option<String>, pub kind:Option<String>, pub ship_to:Option<String>, pub sort:Option<String>, pub before:Option<String> }
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(rename_all="camelCase")]
+pub struct MarketPage { pub items:Vec<serde_json::Value>, pub next_cursor:Option<String>, pub has_more:bool, pub dropped:usize }
+fn plain_text(s:&str,max:usize)->bool { s.chars().count()<=max&&!s.chars().any(|c|c.is_control()) }
+fn market_cursor_ok(s:&str)->bool { !s.is_empty()&&s.len()<=256&&s.bytes().all(|b|b.is_ascii_alphanumeric()||matches!(b,b'-'|b'_'|b':'|b'.'|b'|'|b'+')) }
+fn market_url(base:&str,q:&MarketQuery)->Result<reqwest::Url,String> {
+    let mut url=reqwest::Url::parse(&format!("{base}{MARKET_PATH}")).map_err(|_|"接続を開始できません")?;
+    {
+        let mut pairs=url.query_pairs_mut();
+        if let Some(term)=q.query.as_deref().map(str::trim).filter(|t|!t.is_empty()) {
+            if term.chars().count()>100||term.chars().any(|c|c.is_control()) {return Err("検索語が不正です".into());}
+            pairs.append_pair("q",term);
+        }
+        match q.kind.as_deref().filter(|v|!v.is_empty()) { None=>(), Some(k@("physical"|"digital"|"pickup"))=>{pairs.append_pair("kind",k);}, Some(_)=>return Err("種別が不正です".into()) }
+        match q.ship_to.as_deref().filter(|v|!v.is_empty()) { None=>(), Some(c) if c.len()==2&&c.bytes().all(|b|b.is_ascii_alphabetic())=>{pairs.append_pair("shipTo",&c.to_ascii_uppercase());}, Some(_)=>return Err("届け先が不正です".into()) }
+        match q.sort.as_deref().filter(|v|!v.is_empty()) { None=>(), Some(s@("new"|"price_asc"|"price_desc"|"popular"))=>{pairs.append_pair("sort",s);}, Some(_)=>return Err("並べ替えが不正です".into()) }
+        match q.before.as_deref().filter(|v|!v.is_empty()) { None=>(), Some(c) if market_cursor_ok(c)=>{pairs.append_pair("before",c);}, Some(_)=>return Err("ページ指定が不正です".into()) }
+    }
+    if url.query()==Some("") {url.set_query(None);}
+    Ok(url)
+}
+fn market_int(v:Option<&serde_json::Value>)->Option<u64> { v?.as_u64().filter(|n|*n<=1_000_000_000_000) }
+fn market_item(v:&serde_json::Value)->Option<serde_json::Value> {
+    let o=v.as_object()?;
+    let id=o.get("id")?.as_str().filter(|s|token_ok(s,1,128))?;
+    let title=o.get("title")?.as_str()?.trim();
+    if title.is_empty()||!plain_text(title,240) {return None;}
+    let fulfillment=o.get("fulfillmentType")?.as_str().filter(|f|matches!(*f,"seller_shipping"|"platform_3pl"|"pickup"|"digital"))?;
+    let created=o.get("createdAt")?.as_str().filter(|s|!s.is_empty()&&s.len()<=40&&plain_text(s,40))?;
+    let mut out=serde_json::json!({"id":id,"title":title,"fulfillmentType":fulfillment,"priceJpyc":market_int(o.get("priceJpyc"))?,"createdAt":created});
+    if let Some(stock)=market_int(o.get("stockQuantity")) {out["stockQuantity"]=stock.into();}
+    if let Some(shipping)=market_int(o.get("shippingJpyc")) {out["shippingJpyc"]=shipping.into();}
+    if let Some(description)=o.get("description").and_then(|d|d.as_str()) {
+        if description.chars().count()<=2000&&!description.chars().any(|c|c.is_control()&&c!='\n') {out["description"]=description.into();}
+    }
+    if let Some(tax)=o.get("taxIncluded").and_then(|t|t.as_object()) {
+        if tax.get("status").and_then(|s|s.as_str())==Some("determined") {
+            if let Some(price) = market_int(tax.get("priceJpyc")) {
+                let mut t=serde_json::json!({"status":"determined","priceJpyc":price});
+                if let Some(s)=market_int(tax.get("shippingJpyc")) {t["shippingJpyc"]=s.into();}
+                out["taxIncluded"]=t;
+            }
+        }
+    }
+    if let Some(name)=o.get("seller").and_then(|s|s.get("publicName")).and_then(|n|n.as_str()).map(str::trim).filter(|n|!n.is_empty()&&plain_text(n,120)) {
+        out["seller"]=serde_json::json!({"publicName":name});
+    }
+    Some(out)
+}
+fn market_page(bytes:&[u8])->Result<MarketPage,String> {
+    let body:serde_json::Value=serde_json::from_slice(bytes).map_err(|_|"対応するHubの一覧ではありません")?;
+    let rows=body.get("products").and_then(|p|p.as_array()).filter(|r|r.len()<=MARKET_MAX_ITEMS).ok_or("Hubの形式が対応していません")?;
+    let next_cursor=match body.get("nextCursor") { None|Some(serde_json::Value::Null)=>None, Some(serde_json::Value::String(s)) if market_cursor_ok(s)=>Some(s.clone()), _=>return Err("Hubの形式が対応していません".into()) };
+    let mut seen=std::collections::HashSet::new();
+    let items:Vec<_>=rows.iter().filter_map(market_item).filter(|i|seen.insert(i["id"].as_str().unwrap_or_default().to_owned())).collect();
+    let has_more=next_cursor.is_some()&&body.get("hasMore").and_then(|b|b.as_bool()).unwrap_or(true);
+    Ok(MarketPage{dropped:rows.len()-items.len(),items,next_cursor:if has_more{next_cursor}else{None},has_more})
+}
+pub async fn market_read(raw:&str,q:&MarketQuery)->Result<MarketPage,String> {
+    let base=origin(raw)?;
+    let url=market_url(&base,q)?;
+    // No assertion, cookie, user identity, redirect, caller-selected path or extra header.
+    let client=crate::anon_http::shared_client(crate::tor_net::Dest::Hub, std::time::Duration::from_secs(8), true).map_err(|_|"接続を開始できません")?;
+    let mut response=public_response(&client,url.as_str()).await?;
+    if !response.status().is_success() {return Err("Hubが一覧を返せませんでした".into());}
+    if response.content_length().unwrap_or(0)>MARKET_MAX_BYTES as u64 {return Err("Hubの応答が大きすぎます".into());}
+    let mut bytes=Vec::new();
+    while let Some(chunk)=response.chunk().await.map_err(|_|"一覧を受信できません")? {
+        if bytes.len()+chunk.len()>MARKET_MAX_BYTES {return Err("Hubの応答が大きすぎます".into());} bytes.extend_from_slice(&chunk);
+    }
+    market_page(&bytes)
 }
 #[cfg(test)]
 mod tests {
@@ -315,8 +406,7 @@ pub async fn account_sources(base: &str, expected: &str, action: &str, raw: Opti
     let assertion = crate::desktop_account::assertion(&base).await.map_err(assertion_error)?;
     // Account lookup and assertion issuance await network I/O; never use a different local owner.
     require_source_owner(&base, expected)?;
-    let client = reqwest::Client::builder().timeout(std::time::Duration::from_secs(12))
-        .redirect(reqwest::redirect::Policy::none()).build().map_err(|_| "network_unavailable")?;
+    let client = crate::anon_http::shared_client(crate::tor_net::Dest::Hub, std::time::Duration::from_secs(12), true).map_err(|_| "network_unavailable")?;
     let url = format!("{base}/api/client/network/sources");
     let request = match body { Some(body) => client.post(url).json(&body), None => client.get(url) };
     let mut response = request.bearer_auth(assertion).send().await.map_err(|_| "network_unavailable")?;
@@ -361,8 +451,7 @@ mod source_tests {
 
 pub async fn post_manifest(raw: &str) -> Result<serde_json::Value, String> {
     let base=origin(raw)?;
-    let client=reqwest::Client::builder().timeout(std::time::Duration::from_secs(8))
-        .redirect(reqwest::redirect::Policy::none()).build().map_err(|_|"network_unavailable")?;
+    let client=crate::anon_http::shared_client(crate::tor_net::Dest::Hub, std::time::Duration::from_secs(8), true).map_err(|_|"network_unavailable")?;
     let response=public_response(&client,&format!("{base}/api/network/v1/catalog?kind=post&manifest=1")).await?;
     let body=bounded_peer_json(response,4096).await?;
     if body["protocol"]!="hub.post-manifest.v1" || body["origin"]!=base
@@ -413,8 +502,7 @@ pub async fn peer_control(base:&str,expected:&str,input:&serde_json::Value)->Res
     require_source_owner(&base,expected)?;
     let assertion=crate::desktop_account::assertion(&base).await.map_err(assertion_error)?;
     require_source_owner(&base,expected)?;
-    let client=reqwest::Client::builder().timeout(std::time::Duration::from_secs(10))
-        .redirect(reqwest::redirect::Policy::none()).build().map_err(|_|"network_unavailable")?;
+    let client=crate::anon_http::shared_client(crate::tor_net::Dest::Hub, std::time::Duration::from_secs(10), true).map_err(|_|"network_unavailable")?;
     let response=client.post(format!("{base}/api/client/network/peers")).bearer_auth(assertion).json(&body).send().await.map_err(|_|"network_unavailable")?;
     let result=bounded_peer_json(response,2*1024*1024).await?;
     require_source_owner(&base,expected)?;Ok(result)
@@ -477,7 +565,7 @@ mod music_tests {
     #[tokio::test] async fn media_is_refused_on_other_kinds() {
         let body=serde_json::json!({"protocol":"hub.catalog.v1","kind":"post","items":[{"id":"p","title":"T","summary":"","path":"/v2/posts/p","updatedAt":"x","media":{"youtubeId":"dQw4w9WgXcQ"}}]}).to_string();
         let base=serve_once(body.into_bytes(),"application/json").await;assert!(read(&base,"post").await.is_err());
-        assert_eq!(prefix("music").unwrap(),"/v2/music/works/");
+        assert_eq!(prefix("music").unwrap(),"/music/works/");
     }
     #[tokio::test] async fn peer_audio_is_limited_to_paths_the_catalog_named_and_audio_content() {
         use tokio::{net::TcpListener,io::{AsyncReadExt,AsyncWriteExt}};
@@ -532,6 +620,101 @@ mod music_tests {
         // video-only fields are refused on music items
         let mut m=track(TRACK);m["media"]["channel"]="C".into();
         let base=serve_once(music_body(serde_json::json!([m])).into_bytes(),"application/json").await;assert!(read(&base,"music").await.is_err());
-        assert_eq!(prefix("video").unwrap(),"/v2/videos/");
+        assert_eq!(prefix("video").unwrap(),"/videos/");
+    }
+}
+
+#[cfg(test)]
+mod wire_path_tests {
+    use super::*;
+    const TRACK:&str="0f8fad5b-d9cb-469f-a165-70867728950c";
+    fn item(path:&str,id:&str,media:serde_json::Value)->Item {
+        serde_json::from_value(serde_json::json!({"id":id,"title":"T","summary":"","path":path,"updatedAt":"2026-10-01","media":media})).unwrap()
+    }
+    #[test] fn v2_prefix_is_removed_only_at_a_path_boundary() {
+        assert_eq!(without_v2_prefix("/v2/posts/a"),"/posts/a");
+        assert_eq!(without_v2_prefix("/posts/a"),"/posts/a");
+        assert_eq!(without_v2_prefix("/v2"),"/");
+        assert_eq!(without_v2_prefix("/v2?x=1"),"/?x=1");
+        assert_eq!(without_v2_prefix("/v2#git"),"/#git");
+        assert_eq!(without_v2_prefix("/v2beta/a"),"/v2beta/a");
+        assert_eq!(without_v2_prefix("/x/v2/a"),"/x/v2/a");
+        assert!(same_wire_path("/v2/videos/a","/videos/a")&&same_wire_path("/videos/a","/v2/videos/a"));
+        assert!(!same_wire_path("/v2/videos/a","/videos/b"));
+    }
+    #[test] fn music_paths_are_accepted_with_and_without_v2() {
+        let yt=serde_json::json!({"youtubeId":"dQw4w9WgXcQ"});
+        let audio=serde_json::json!({"audioPath":format!("/music/api/tracks/{TRACK}/audio")});
+        for path in ["/v2/music/works/w","/music/works/w"] {assert!(music_item_ok(&item(path,"w",yt.clone())),"{path}");}
+        for path in [format!("/v2/music/works/music:{TRACK}"),format!("/music/works/music:{TRACK}")] {assert!(music_item_ok(&item(&path,TRACK,audio.clone())),"{path}");}
+        for path in [format!("/music/works/{TRACK}"),format!("/v2/music/works/{TRACK}"),"/music?work=w".to_owned()] {assert!(!music_item_ok(&item(&path,TRACK,audio.clone())),"{path}");}
+    }
+    #[test] fn video_paths_are_accepted_with_and_without_v2() {
+        for path in ["/v2/videos/a","/videos/a"] {assert!(video_item_ok(&item(path,"a",serde_json::json!({}))),"{path}");}
+        for path in ["/v2/videos/b","/music/works/a","/v2/music/works/a"] {assert!(!video_item_ok(&item(path,"a",serde_json::json!({}))),"{path}");}
+    }
+}
+
+#[cfg(test)]
+mod market_tests {
+    use super::*;
+    fn product(id:&str)->serde_json::Value { serde_json::json!({"id":id,"title":"T","description":"d","imageUrl":"https://evil.example/x.png","priceJpyc":100,"fulfillmentType":"digital","createdAt":"2026-12-01T00:00:00.000Z","stockQuantity":3,"seller":{"publicName":"S","payoutWallet":"0x1","legalDisplayUrl":"https://evil.example"},"payoutWallet":"0x1","link":"https://evil.example"}) }
+    #[test] fn url_is_one_fixed_path_with_only_the_allowed_parameters() {
+        let q=MarketQuery{query:Some(" a&b=1 ".into()),kind:Some("digital".into()),ship_to:Some("jp".into()),sort:Some("price_asc".into()),before:Some("2026-12-01T00:00:00.000Z|0f8fad5b-d9cb-469f-a165-70867728950c".into())};
+        let url=market_url("https://other.example",&q).unwrap();
+        assert_eq!(url.path(),"/shopping/api/commerce/api/v1/products");assert_eq!(url.host_str(),Some("other.example"));
+        let keys:Vec<_>=url.query_pairs().map(|(k,_)|k.into_owned()).collect();assert_eq!(keys,["q","kind","shipTo","sort","before"]);
+        assert_eq!(url.query_pairs().next().unwrap().1,"a&b=1");assert!(url.as_str().contains("a%26b%3D1"));
+        assert_eq!(market_url("https://other.example",&MarketQuery::default()).unwrap().as_str(),"https://other.example/shopping/api/commerce/api/v1/products");
+    }
+    #[test] fn bad_parameters_are_refused_before_any_request() {
+        for q in [MarketQuery{kind:Some("a&x=1".into()),..Default::default()},MarketQuery{sort:Some("relevance".into()),..Default::default()},MarketQuery{ship_to:Some("JPN".into()),..Default::default()},
+            MarketQuery{before:Some("a&b".into()),..Default::default()},MarketQuery{before:Some("x".repeat(257)),..Default::default()},MarketQuery{query:Some("a\nb".into()),..Default::default()},MarketQuery{query:Some("a".repeat(101)),..Default::default()}] {
+            assert!(market_url("https://other.example",&q).is_err(),"{q:?}");
+        }
+        assert!(origin("https://other.example/api/admin").is_err());
+    }
+    #[test] fn items_are_rebuilt_from_a_whitelist_and_malformed_ones_are_dropped() {
+        let mut bad_id=product("a/b");bad_id["id"]="a/b".into();
+        let mut no_title=product("t");no_title["title"]="  ".into();
+        let mut bad_kind=product("k");bad_kind["fulfillmentType"]="evil".into();
+        let mut bad_price=product("p");bad_price["priceJpyc"]=(-1).into();
+        let mut ctl=product("c");ctl["title"]="a\u{0}b".into();
+        let body=serde_json::json!({"products":[product("ok"),bad_id,no_title,bad_kind,bad_price,ctl,product("ok")],"nextCursor":"2026-12-01T00:00:00.000Z|u","hasMore":true}).to_string();
+        let page=market_page(body.as_bytes()).unwrap();
+        assert_eq!(page.items.len(),1);assert_eq!(page.dropped,6);assert!(page.has_more);assert_eq!(page.next_cursor.as_deref(),Some("2026-12-01T00:00:00.000Z|u"));
+        let item=&page.items[0];let keys:std::collections::BTreeSet<_>=item.as_object().unwrap().keys().map(String::as_str).collect();
+        assert_eq!(keys,["createdAt","description","fulfillmentType","id","priceJpyc","seller","stockQuantity","title"].into_iter().collect());
+        assert_eq!(item["seller"],serde_json::json!({"publicName":"S"}));assert!(!item.to_string().contains("evil.example"));
+    }
+    #[test] fn envelope_must_be_valid() {
+        assert!(market_page(b"{}").is_err());assert!(market_page(br#"{"products":{}}"#).is_err());
+        assert!(market_page(br#"{"products":[],"nextCursor":"a b"}"#).is_err());assert!(market_page(br#"{"products":[],"nextCursor":5}"#).is_err());
+        let many=serde_json::json!({"products":vec![serde_json::json!({});101]}).to_string();assert!(market_page(many.as_bytes()).is_err());
+        let last=market_page(br#"{"products":[],"nextCursor":null}"#).unwrap();assert!(!last.has_more&&last.next_cursor.is_none());
+        assert!(market_page(br#"{"products":[],"nextCursor":"abc","hasMore":false}"#).unwrap().next_cursor.is_none());
+    }
+    #[tokio::test] async fn transport_sends_a_bare_get_to_the_one_path_and_no_credentials() {
+        use tokio::{net::TcpListener,io::{AsyncReadExt,AsyncWriteExt}};
+        let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();let base=format!("http://{}",listener.local_addr().unwrap());
+        let server=tokio::spawn(async move {
+            let (mut stream,_)=listener.accept().await.unwrap();let mut buf=[0u8;8192];let n=stream.read(&mut buf).await.unwrap();let request=String::from_utf8_lossy(&buf[..n]).to_string();
+            let body=serde_json::json!({"products":[product("p1")],"nextCursor":null}).to_string();
+            let _=stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",body.len()).as_bytes()).await;request
+        });
+        let page=market_read(&base,&MarketQuery{sort:Some("new".into()),..Default::default()}).await.unwrap();assert_eq!(page.items.len(),1);
+        let request=server.await.unwrap();let lower=request.to_ascii_lowercase();
+        assert!(request.starts_with("GET /shopping/api/commerce/api/v1/products?sort=new "),"{request}");
+        for header in ["authorization:","cookie:","x-hub-","origin:"] {assert!(!lower.contains(header),"{header}");}
+    }
+    #[tokio::test] async fn redirects_and_oversized_bodies_fail() {
+        use tokio::{net::TcpListener,io::{AsyncReadExt,AsyncWriteExt}};
+        let target=TcpListener::bind("127.0.0.1:0").await.unwrap();
+        for (status,extra,body) in [(302,format!("Location: http://{}/steal\r\n",target.local_addr().unwrap()),String::new()),(200,String::new(),"x".repeat(MARKET_MAX_BYTES+1))] {
+            let listener=TcpListener::bind("127.0.0.1:0").await.unwrap();let base=format!("http://{}",listener.local_addr().unwrap());
+            let server=tokio::spawn(async move {let (mut s,_)=listener.accept().await.unwrap();let mut b=[0u8;4096];let _=s.read(&mut b).await;let _=s.write_all(format!("HTTP/1.1 {status} T\r\nContent-Length: {}\r\n{extra}Connection: close\r\n\r\n{body}",body.len()).as_bytes()).await;});
+            assert!(market_read(&base,&MarketQuery::default()).await.is_err());let _=server.await;
+        }
+        assert!(tokio::time::timeout(std::time::Duration::from_millis(40),target.accept()).await.is_err());
     }
 }

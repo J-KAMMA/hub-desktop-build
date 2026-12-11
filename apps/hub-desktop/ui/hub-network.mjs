@@ -2,8 +2,9 @@ import {isTransientReadError} from './hub-read-recovery.mjs';
 import {createPeerCatalog,peerReadText} from './hub-peer-catalog.mjs';
 import {createSourceSync,normalizeHubOrigin} from './hub-network-sync.mjs';
 import {contentShareReference} from './content-share-contract.mjs';
+import {withoutV2Prefix} from './hub-legacy-path.mjs';
 export {normalizeHubOrigin} from './hub-network-sync.mjs';
-const paths={post:'/v2#compose',research:'/v2/research'};
+const paths={post:'/#compose',research:'/research'};
 const titles={post:'投稿',research:'プロジェクト作成'};
 export function hubCatalogResearchQuery(value='') {
   if(typeof value!=='string'||value.length>100||/[\u0000-\u001f\u007f-\u009f]/.test(value)||/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(value))throw Error('検索語は100文字・8語以内で、制御文字を含めず指定してください。');
@@ -15,8 +16,9 @@ export function mergeHubItems(groups) {
 }
 export function createHubNetwork({document,invoke,storage,changed,openWeb,manage,openResearchFork,onShare,isCurrent=()=>true,getAccount=()=>({state:"signed_out"})}) {
   let base='',sources=[],sourceScope='',epoch=0,sync,peers;
-  const reads={post:0,research:0,music:0,video:0},errors={post:[],research:[],music:[],video:[]},failedOrigins={post:[],research:[],music:[],video:[]};
-  const selected={post:'all',research:'all',music:'all',video:'all'},bars=new Map(); // music and video have no bar: their home shelves read every connected Hub
+  const reads={post:0,research:0,music:0,video:0,market:0},errors={post:[],research:[],music:[],video:[],market:[]},failedOrigins={post:[],research:[],music:[],video:[],market:[]};
+  const hubListeners=new Set();
+  const selected={post:'all',research:'all',music:'all',video:'all',market:'all'},bars=new Map(); // music and video have no bar: their home shelves read every connected Hub. market follows the top-bar Hub switch (the feed filter): all Hubs by default, one Hub when picked.
   const invalidateRead=kind=>{reads[kind]++;errors[kind]=[];failedOrigins[kind]=[];const bar=bars.get(kind);if(bar){bar.status.textContent='';bar.retryRead.hidden=true;bar.retryRead.disabled=false;}};
   const node=(tag,text,cls)=>{const e=document.createElement(tag);if(text)e.textContent=text;if(cls)e.className=cls;return e;};
   const origins=()=>[base,...sources].filter(Boolean);
@@ -31,11 +33,12 @@ export function createHubNetwork({document,invoke,storage,changed,openWeb,manage
   const update=()=>{
     for(const [kind,bar] of bars){
       for(const select of [bar.filter,bar.destination]){const value=select.value;select.replaceChildren();if(select===bar.filter)select.append(new document.defaultView.Option('すべてのHub','all'));for(const origin of origins())select.append(new document.defaultView.Option(label(origin),origin));select.value=[...select.options].some(o=>o.value===value)?value:select===bar.filter?'all':base;}
-      selected[kind]=bar.filter.value;if(bar.peerPanel)bar.peerPanel.hidden=!sources.length;
+      selected[kind]=bar.filter.value;if(kind==='post')selected.market=bar.filter.value;if(bar.peerPanel)bar.peerPanel.hidden=!sources.length;
       bar.hint.textContent=`この画面での作成は ${label(base)} に保存します。別のHubには以下のWeb画面から保存します。`;
     }
     list.replaceChildren(...sources.map(origin=>{const row=node('div',null,'hub-network-source');const remove=node('button','接続を外す');remove.type='button';remove.disabled=!sync||sync.state.busy||!['local','synced'].includes(sync.state.mode);remove.onclick=async()=>{try{await sync.change('remove',origin);}catch(error){notice.textContent=error.message;}};row.append(node('span',label(origin)),remove);return row;}));
     if(!sources.length)list.append(node('p','追加したHubはありません。URLで接続先を追加できます。','meta'));
+    for(const fn of hubListeners){try{fn();}catch{}}
   };
 
   const manager=node('section',null,'card hub-network-manager');manager.id='hub-network-manager';manager.append(node('h3','接続するHub'),node('p','同じHubプロフィールで接続先を共有できます。ログイン情報は他のHubへ渡しません。公開一覧は各Hubから直接取得します。','meta'));
@@ -61,7 +64,7 @@ export function createHubNetwork({document,invoke,storage,changed,openWeb,manage
     bar.append(controls,feedback);const tools=kind==='research'?target.querySelector('.research-index-tools'):null;if(tools)tools.append(bar);else target.querySelector('.view-head')?.after(bar);
     let peerPanel,peerSummary,peerDetails;
     if(kind==='post'){peerPanel=node('details',null,'hub-peer-status');peerSummary=node('summary','公開投稿の取得はまだありません。');peerDetails=node('div');const settings=node('button','端末間共有の設定');settings.type='button';settings.onclick=()=>manage();peerPanel.append(peerSummary,peerDetails,settings);peerPanel.hidden=true;options.append(peerPanel);}
-    bars.set(kind,{filter,destination,status,hint,retryRead,peerPanel,peerSummary,peerDetails});filter.onchange=()=>{selected[kind]=filter.value;reads[kind]++;status.textContent='';retryRead.hidden=true;changed(kind);};
+    bars.set(kind,{filter,destination,status,hint,retryRead,peerPanel,peerSummary,peerDetails});filter.onchange=()=>{selected[kind]=filter.value;if(kind==='post'){selected.market=filter.value;reads.market++;}reads[kind]++;status.textContent='';retryRead.hidden=true;changed(kind);};
   }
   const ready=invoke('hub_origin').then(async origin=>{
     base=normalizeHubOrigin(origin);
@@ -97,10 +100,18 @@ export function createHubNetwork({document,invoke,storage,changed,openWeb,manage
   }).catch(()=>{notice.textContent='標準Hubの接続先を取得できませんでした。';});
   return {
     ready,
+    // 上の帯の「接続するHub」ボタン用（2026-12-07）。表示元はフィードの絞り込みと同じ値。
+    hubs:()=>({base,sources:[...sources],selected:selected.post}),
+    selectFeedHub(value){const bar=bars.get('post');if(!bar||![...bar.filter.options].some(o=>o.value===value))return false;bar.filter.value=value;bar.filter.onchange();for(const fn of hubListeners){try{fn();}catch{}}return true;},
+    onHubs(fn){hubListeners.add(fn);return()=>hubListeners.delete(fn);},
+    manage:()=>manage(),
     context:kind=>JSON.stringify([epoch,selected[kind]]),
     errors:kind=>[...errors[kind]],
     failedOrigins:(kind,transientOnly=false)=>failedOrigins[kind].filter((_origin,index)=>!transientOnly||isTransientReadError(errors[kind][index])),
     includePrimary:kind=>selected[kind]==='all'||selected[kind]===base,
+    // マーケット：いま読む出どころ（主なHub＋選んだ追加Hub）。主なHubの商品は commerce_catalog、追加Hubは固定の公開読み（hub_network_market_read）。
+    marketSources(){const all=selected.market==='all';const list=[];if(all||selected.market===base)list.push({origin:''});for(const origin of sources)if(all||selected.market===origin)list.push({origin});return list;},
+    async readMarket(origin,params){await ready;if(!sources.includes(origin))throw Error('このHubは接続していません。');return invoke('hub_network_market_read',{origin,query:params.query||null,kind:params.kind||null,shipTo:params.shipTo||null,sort:params.sort||null,before:params.before||null});},
     invalidate:invalidateRead,
     async load(kind,query=''){const term=kind==='research'?hubCatalogResearchQuery(query):'',read=++reads[kind];await ready;if(read!==reads[kind])return [];const version=epoch;const targets=sources.filter(origin=>selected[kind]==='all'||selected[kind]===origin);const bar=bars.get(kind);if(bar){bar.status.textContent=targets.length?'各Hubを確認しています…':'';bar.retryRead.disabled=true;}
       const results=await Promise.allSettled(targets.map(async origin=>{const catalog=await (kind==='post'&&peers?peers.read(origin):invoke('hub_network_read',{origin,kind,...(kind==='research'&&term?{query:term}:{})}));if(kind==='research'&&(catalog.query!==undefined&&catalog.query!==term||term&&catalog.query!==term))throw Error('このHubは指定した研究検索に対応していません。');return {origin,items:catalog.items};}));
@@ -113,7 +124,7 @@ export function createHubNetwork({document,invoke,storage,changed,openWeb,manage
     },
     card(item){
       let origin='',reference=null;
-      try{origin=normalizeHubOrigin(item.origin);const match=typeof item.path==='string'&&item.path.match(/^\/v2\/(posts|research)\/([A-Za-z0-9_-]{1,128})$/);if(origin===item.origin&&match&&match[2]===item.id)reference=contentShareReference(origin+item.path);}catch{/* Invalid catalog references cannot open or share. */}
+      try{origin=normalizeHubOrigin(item.origin);const match=typeof item.path==='string'&&withoutV2Prefix(item.path).match(/^\/(posts|research)\/([A-Za-z0-9_-]{1,128})$/);if(origin===item.origin&&match&&match[2]===item.id)reference=contentShareReference(origin+item.path);}catch{/* Invalid catalog references cannot open or share. */}
       const frozen=Object.freeze({...item,origin}),kind=reference?.kind==='project'?'research':reference?.kind;
       const version=epoch,read=reads[kind],selection=selected[kind];
       const actor=()=>JSON.stringify([getAccount()?.state,getAccount()?.deviceId,sync?.state.scope]),owner=actor();

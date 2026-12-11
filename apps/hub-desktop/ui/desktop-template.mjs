@@ -6,11 +6,12 @@ export const TEMPLATES = Object.freeze(["stream", "wide", "reading", "split", "s
 
 const BY_VIEW = Object.freeze({
   home: "stream", feed: "stream", search: "stream", notifications: "stream", profile: "stream",
-  threads: "stream", hubpedia: "stream", research: "stream", contacts: "stream", bookmarks: "stream", lists: "stream",
-  articles: "wide", code: "wide", community: "stream",
+  threads: "stream", hubpedia: "stream", contacts: "stream", bookmarks: "stream", lists: "stream",
+  // 研究の一覧は、検索・表示元・作成が1段に並ぶ道具の行を持つ。600 では折れて窮屈なので、記事と同じ広い型にする（2026-11-12）。
+  articles: "wide", code: "wide", research: "wide", community: "stream",
   videos: "wide", music: "wide", market: "wide", purchased: "wide", games: "wide", books: "wide",
   ranking: "wide", services: "wide", compute: "wide", node: "wide", ai: "wide",
-  messages: "split", mail: "split",
+  messages: "split",
   settings: "settings", wallet: "settings", cart: "settings", order: "settings",
   browser: "browser",
 });
@@ -18,6 +19,7 @@ const BY_VIEW = Object.freeze({
 const BY_DETAIL = Object.freeze({
   article: "reading", hubpedia_article: "reading", book: "reading", book_chapter: "reading",
   ranking_item: "stream", service_item: "stream",
+  research_project: "wide",
   video: "wide", music_artist: "wide", music_album: "wide", listing: "wide", commerce_product: "wide",
 });
 

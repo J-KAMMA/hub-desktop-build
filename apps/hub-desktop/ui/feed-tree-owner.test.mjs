@@ -121,3 +121,29 @@ test("the リスト root opens the all-lists view through the icon rail", async 
   assert.deepEqual(hits, ["lists"]);
   f.dom.window.close();
 });
+
+test("the 自分 rows ブックマーク and リスト open their views with the feed tree in place; the label is not a button (2026-11-20)", async () => {
+  {
+    const f = await feedWithTree();
+    const hits = watch(f, "bookmarks");
+    byText(f, "ブックマーク").click();
+    assert.deepEqual(hits, ["bookmarks"], "ブックマーク asks for bookmarks");
+    f.dom.window.close();
+  }
+  for (const [label, view] of [["リスト", "lists"]]) {
+    const f = await feedWithTree();
+    const hits = watch(f, view);
+    byText(f, label).click();
+    assert.deepEqual(hits, [view], `${label} asks for ${view}`);
+    f.show(view);
+    await settle();
+    assert.deepEqual(roots(f), FEED_ROOTS, label);
+    assert.ok(current(f).includes(label), `${label} is current`);
+    f.dom.window.close();
+  }
+  const f = await feedWithTree();
+  const calls = f.calls.length;
+  f.document.querySelector("#sidebar-context .sidebar-tree-group-label").click();
+  assert.equal(f.calls.length, calls, "clicking the 自分 label does nothing");
+  f.dom.window.close();
+});

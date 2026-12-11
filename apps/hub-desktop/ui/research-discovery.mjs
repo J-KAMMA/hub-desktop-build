@@ -1,4 +1,5 @@
 import {contentShareReference} from './content-share-contract.mjs';
+import {withoutV2Prefix} from './hub-legacy-path.mjs';
 const names=Object.freeze({article:'research_backlinks_article',video:'research_backlinks_video',music:'research_backlinks_music',hubpedia:'research_backlinks_hubpedia',thread:'research_backlinks_thread',community:'research_backlinks_community'});
 const FEED_UPDATES_COLLAPSED_KEY='hub.desktop.feedUpdatesCollapsed',FEED_UPDATES_PREVIEW=5;
 const labels={article:'記事',video:'動画',music:'音楽',hubpedia:'資料・知識',thread:'スレッド',community:'コミュニティ'};
@@ -8,7 +9,7 @@ const invalid=()=>{throw Error('関連プロジェクトの内容を確認でき
 function projects(value){
   if(!value||Array.isArray(value)||typeof value!=='object'||Object.keys(value).length!==1||!Array.isArray(value.projects)||value.projects.length>20)invalid();
   const seen=new Set();return value.projects.map(project=>{
-    if(!project||typeof project!=='object'||Array.isArray(project)||!Object.keys(project).every(key=>['id','title','href'].includes(key))||typeof project.id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(project.id)||!cleanText(project.title)||!project.title.trim()||project.title.length>240||seen.has(project.id)||Object.hasOwn(project,'href')&&project.href!==`/v2/research/${project.id}`)invalid();
+    if(!project||typeof project!=='object'||Array.isArray(project)||!Object.keys(project).every(key=>['id','title','href'].includes(key))||typeof project.id!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(project.id)||!cleanText(project.title)||!project.title.trim()||project.title.length>240||seen.has(project.id)||Object.hasOwn(project,'href')&&withoutV2Prefix(project.href)!==`/research/${project.id}`)invalid();
     seen.add(project.id);return {id:project.id,title:project.title};
   });
 }
@@ -19,14 +20,14 @@ export function appendResearchUpdates(target,updates,{isCurrent=()=>true,openLin
   try{
     if(!Array.isArray(updates)||updates.length>20)invalid();const seen=new Set();
     const found=updates.map(item=>{
-      if(!item||typeof item!=='object'||Array.isArray(item)||!['research','article','video','music'].includes(item.kind)||typeof item.id!=='string'||!(item.kind==='music'?contentShareReference(`/v2/music/works/${encodeURIComponent(item.id)}`):/^[A-Za-z0-9_-]{1,128}$/.test(item.id))||!cleanText(item.title)||!item.title.trim()||item.title.length>240||!cleanText(item.updatedAt)||!item.updatedAt.trim()||item.updatedAt.length>64||!Number.isFinite(Date.parse(item.updatedAt)))invalid();
+      if(!item||typeof item!=='object'||Array.isArray(item)||!['research','article','video','music'].includes(item.kind)||typeof item.id!=='string'||!(item.kind==='music'?contentShareReference(`/music/works/${encodeURIComponent(item.id)}`):/^[A-Za-z0-9_-]{1,128}$/.test(item.id))||!cleanText(item.title)||!item.title.trim()||item.title.length>240||!cleanText(item.updatedAt)||!item.updatedAt.trim()||item.updatedAt.length>64||!Number.isFinite(Date.parse(item.updatedAt)))invalid();
       let href,key=`${item.kind}:${item.id}`;
       if(item.kind==='research'){
         if(typeof item.projectId!=='string'||!/^[A-Za-z0-9_-]{1,128}$/.test(item.projectId)||!cleanText(item.projectTitle)||!item.projectTitle.trim()||item.projectTitle.length>240||!Number.isSafeInteger(item.version)||item.version<1)invalid();
-        const legacy=`/v2/research/${item.projectId}?document=${item.id}`;href=`${legacy}&version=${item.version}`;key+=`:${item.projectId}`;
-        if(item.href!==href&&item.href!==legacy)invalid();
+        const legacy=`/research/${item.projectId}?document=${item.id}`;href=`${legacy}&version=${item.version}`;key+=`:${item.projectId}`;
+        if(withoutV2Prefix(item.href)!==withoutV2Prefix(href)&&withoutV2Prefix(item.href)!==withoutV2Prefix(legacy))invalid();
       }else{
-        href=item.kind==='music'?`/v2/music/works/${encodeURIComponent(item.id)}`:`/v2/${item.kind==='article'?'articles':'videos'}/${item.id}`;if(item.href!==href&&!(item.kind==='music'&&item.href===`/v2/music?q=${encodeURIComponent(item.title)}`))invalid();
+        href=item.kind==='music'?`/music/works/${encodeURIComponent(item.id)}`:`/${item.kind==='article'?'articles':'videos'}/${item.id}`;if(withoutV2Prefix(item.href)!==withoutV2Prefix(href)&&!(item.kind==='music'&&withoutV2Prefix(item.href)===`/music?q=${encodeURIComponent(item.title)}`))invalid();
       }
       if(seen.has(key))invalid();seen.add(key);
       return {href,title:item.title,kind:{research:'研究',article:'記事',video:'動画',music:'音楽作品'}[item.kind],text:item.kind==='research'?`${item.title} · v${item.version} — ${item.projectTitle}`:item.title};

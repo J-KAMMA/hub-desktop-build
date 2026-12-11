@@ -1,5 +1,5 @@
 // 音楽の内側左列の木（2026-11-02、旦那様の決定：列は木で、押しても列は変わらない）。
-// 根：ホーム / ライブラリ（枝：お気に入り・プレイリスト（各プレイリストがその子）・アーティスト）/ アップロード（できる人だけ）。
+// 行：ホーム（新着・人気）/ フォロー中 / アーティスト / 押せない分類名「自分」（お気に入り・プレイリスト（各プレイリストがその子）・履歴・スタジオ。サインイン時だけ）/ アップロード（できる人だけ）。2026-11-19 Web と同じ形。
 // 枝は曲がり線でぶら下がる（フィードの木と同じ class：sidebar-tree / sidebar-tree-root / sidebar-tree-children / is-tree-first / is-tree-last）。
 // 行を押すと onGo(route) を呼ぶだけで、列は作り直さない。選択中の行だけ select(route) で付け替える。
 import { sidebarIcon } from './sidebar-media.mjs';
@@ -9,23 +9,47 @@ export const sameRoute = (a, b) => Boolean(a && b) && a.page === b.page && (a.id
 export const routeKey = route => `${route.page}${route.id ? `:${route.id}` : ''}`;
 
 /** 木の定義。playlists は [{id, title}]。canUpload が偽ならアップロードの根は無い。 */
-export function musicTreeModel({ playlists = [], canUpload = false } = {}) {
+export function musicTreeModel({ playlists = [], canUpload = false, signedIn = false } = {}) {
   const roots = [
-    { label: 'ホーム', icon: 'home', route: { page: 'home' }, children: null },
     {
-      label: 'ライブラリ', icon: 'tracks', route: { page: 'favorites' },
+      label: 'ホーム', icon: 'home', route: { page: 'home' },
+      // 並びはホームの下の行（2026-11-19）。本文の上のタブは置かない。ホームは既定の見え方のときだけ現在になる。
+      children: [{ label: '新着', route: { page: 'new' } }, { label: '人気', route: { page: 'popular' } }],
+    },
+  ];
+  if (signedIn) roots.push({ label: 'フォロー中', icon: 'community', route: { page: 'following' }, children: null });
+  // アーティストは自分のものではなく探す行なので、自分のまとまりの外（Web と同じ、2026-11-20）。サインインなしでも出す。
+  roots.push({ label: 'アーティスト', icon: 'channel', route: { page: 'artists' }, children: null });
+  if (signedIn) {
+    roots.push({
+      group: '自分',
       children: [
         { label: 'お気に入り', icon: 'favorite', route: { page: 'favorites' } },
         {
           label: 'プレイリスト', icon: 'playlist', route: { page: 'playlists' },
           children: playlists.filter(item => item && typeof item.id === 'string').map(item => ({ label: item.title || 'プレイリスト', route: { page: 'playlist', id: item.id } })),
         },
-        { label: 'アーティスト', icon: 'channel', route: { page: 'artists' } },
+        { label: '履歴', icon: 'history', route: { page: 'history' } },
+        { label: 'スタジオ', icon: 'settings', route: { page: 'studio' } },
       ],
-    },
-  ];
+    });
+  }
   if (canUpload) roots.push({ label: 'アップロード', icon: 'upload', route: { page: 'upload' }, children: null });
   return roots;
+}
+
+/**
+ * 公開曲の並び。new は取得した順（新しい順）のまま。popular は曲が持つ再生数・お気に入り数の大きい順（同数は元の順）。
+ * Hub の公開曲の一覧はまだ人気の数を返さない：数が無いときは new と同じ並びになる（作り物の順位は付けない）。
+ */
+export function sortMusicTracks(tracks, sort) {
+  const list = Array.isArray(tracks) ? [...tracks] : [];
+  if (sort !== 'popular') return list;
+  const heat = track => {
+    const value = Number(track?.playCount ?? track?.favoriteCount ?? 0);
+    return Number.isFinite(value) && value > 0 ? value : 0;
+  };
+  return list.map((track, index) => ({ track, index })).sort((a, b) => heat(b.track) - heat(a.track) || a.index - b.index).map(item => item.track);
 }
 
 /** 枝の最初と最後に印を付ける（線の上端と、最後の行の曲がり角）。app.js の markTreeEdges と同じ規則。 */
@@ -62,12 +86,18 @@ export function renderMusicTree({ document, host, model, route, onGo }) {
   for (const root of model) {
     const group = document.createElement('div');
     group.className = 'sidebar-tree';
-    row(group, root, 'sidebar-nav-row sidebar-tree-root');
+    if (root.group) {
+      // 押せない分類名。行は枝だけ。
+      const head = document.createElement('div');
+      head.className = 'sidebar-tree-group-label';
+      head.textContent = root.group;
+      group.append(head);
+    } else row(group, root, 'sidebar-nav-row sidebar-tree-root');
     if (root.children) {
       const kids = document.createElement('div');
       kids.className = 'sidebar-tree-children';
       kids.setAttribute('role', 'group');
-      kids.setAttribute('aria-label', root.label);
+      kids.setAttribute('aria-label', root.group ?? root.label);
       for (const child of root.children) {
         row(kids, child, child.icon ? 'sidebar-nav-row' : '');
         if (child.children?.length) {
@@ -87,7 +117,7 @@ export function renderMusicTree({ document, host, model, route, onGo }) {
   }
   host.append(...groups);
 
-  // ライブラリの根と、その子「お気に入り」は同じ route。選択中の印は、より深い行（子）に付ける。
+  // 同じ route の行が複数あっても、選択中の印は最も深い（後ろの）1行だけに付ける。
   function select(next) {
     let marked = false;
     for (const item of [...rows].reverse()) {

@@ -56,6 +56,9 @@ struct CipherParams {
 struct Sealed {
     identity_pkcs8_pem: String,
     encryption_pkcs8_pem: String,
+    /// 耐量子の鍵（ML-DSA-65）の記録。旧い控えには無い。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pq_record: Option<String>,
 }
 
 /// PBKDF2 (RFC 8018) with HMAC-SHA256, one 32-byte block.
@@ -87,6 +90,10 @@ fn associated_data(iterations: u32, salt: &str) -> Vec<u8> {
 }
 
 pub(crate) fn seal(identity: &str, encryption: &str, password: &str, iterations: u32) -> Result<Vec<u8>, String> {
+    seal_with_pq(identity, encryption, None, password, iterations)
+}
+
+pub(crate) fn seal_with_pq(identity: &str, encryption: &str, pq_record: Option<&str>, password: &str, iterations: u32) -> Result<Vec<u8>, String> {
     check_password(password)?;
     let mut salt = [0u8; 16];
     let mut nonce = [0u8; 12];
@@ -94,7 +101,7 @@ pub(crate) fn seal(identity: &str, encryption: &str, password: &str, iterations:
     rand::thread_rng().fill_bytes(&mut nonce);
     let salt_text = STANDARD.encode(salt);
     let key = pbkdf2_sha256(password.as_bytes(), &salt, iterations);
-    let plaintext = serde_json::to_vec(&Sealed { identity_pkcs8_pem: identity.into(), encryption_pkcs8_pem: encryption.into() })
+    let plaintext = serde_json::to_vec(&Sealed { identity_pkcs8_pem: identity.into(), encryption_pkcs8_pem: encryption.into(), pq_record: pq_record.map(str::to_owned) })
         .map_err(|_| "backup_encode_failed")?;
     let cipher = Aes256Gcm::new_from_slice(&key).map_err(|_| "backup_encrypt_failed")?;
     let aad = associated_data(iterations, &salt_text);
@@ -113,6 +120,10 @@ pub(crate) fn seal(identity: &str, encryption: &str, password: &str, iterations:
 /// Returns (identity PEM, encryption PEM). A wrong password and a damaged file
 /// give the same answer.
 pub(crate) fn open(bytes: &[u8], password: &str, min_iterations: u32) -> Result<(String, String), String> {
+    open_with_pq(bytes, password, min_iterations).map(|(identity, encryption, _)| (identity, encryption))
+}
+
+pub(crate) fn open_with_pq(bytes: &[u8], password: &str, min_iterations: u32) -> Result<(String, String, Option<String>), String> {
     if password.is_empty() || password.len() > MAX_PASSWORD_BYTES { return Err("backup_password_wrong".into()); }
     let file: BackupFile = serde_json::from_slice(bytes).map_err(|_| "backup_file_invalid")?;
     if file.format != FORMAT || file.version != VERSION || file.kdf.name != KDF || file.cipher.name != CIPHER
@@ -129,7 +140,7 @@ pub(crate) fn open(bytes: &[u8], password: &str, min_iterations: u32) -> Result<
     let plaintext = cipher.decrypt(Nonce::from_slice(&nonce), Payload { msg: &ciphertext, aad: &aad })
         .map_err(|_| "backup_password_wrong")?;
     let sealed: Sealed = serde_json::from_slice(&plaintext).map_err(|_| "backup_file_invalid")?;
-    Ok((sealed.identity_pkcs8_pem, sealed.encryption_pkcs8_pem))
+    Ok((sealed.identity_pkcs8_pem, sealed.encryption_pkcs8_pem, sealed.pq_record))
 }
 
 fn main_window(window: &tauri::Webview) -> Result<(), String> {
@@ -154,7 +165,7 @@ pub async fn node_key_backup_export(window: tauri::Webview, app: tauri::AppHandl
     let path = chosen.as_path().map(std::path::Path::to_path_buf).ok_or("backup_path_unavailable")?;
     tokio::task::spawn_blocking(move || -> Result<(), String> {
         let (identity, encryption) = crate::personal_node::read_key_pems()?;
-        let bytes = seal(&identity, &encryption, &password, ITERATIONS)?;
+        let bytes = seal_with_pq(&identity, &encryption, crate::personal_node::read_pq_record().as_deref(), &password, ITERATIONS)?;
         std::fs::write(&path, bytes).map_err(|_| "backup_write_failed".to_owned())
     }).await.map_err(|_| "backup_write_failed")??;
     Ok(serde_json::json!({ "saved": true }))
@@ -178,8 +189,10 @@ pub async fn node_key_backup_import(window: tauri::Webview, app: tauri::AppHandl
             return Err("backup_file_invalid".into());
         }
         let bytes = std::fs::read(&path).map_err(|_| "backup_file_unavailable")?;
-        let (identity, encryption) = open(&bytes, &password, ITERATIONS)?;
-        crate::personal_node::replace_key_pems(&identity, &encryption)
+        let (identity, encryption, pq_record) = open_with_pq(&bytes, &password, ITERATIONS)?;
+        crate::personal_node::replace_key_pems(&identity, &encryption)?;
+        // 控えに PQ 鍵があればそれを戻す。無ければ今の PQ 鍵を退避し、次の起動で新しい根鍵のために作り直す。
+        crate::personal_node::replace_pq_record(pq_record.as_deref())
     }).await.map_err(|_| "backup_import_failed")??;
     Ok(serde_json::json!({ "imported": true, "restartRequired": true }))
 }
@@ -212,6 +225,18 @@ mod tests {
         let mut file: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         file["kdf"]["iterations"] = serde_json::json!(999);
         assert!(open(&serde_json::to_vec(&file).unwrap(), "correct horse battery", 1).is_err());
+    }
+
+    #[test]
+    fn the_ml_dsa_key_travels_in_the_backup_and_an_old_backup_without_one_still_opens() {
+        let identity = crate::node_identity::NodeKey::create().to_pkcs8_pem().unwrap();
+        let encryption = crate::content_e2ee::NodeEncryptionKey::create().to_pkcs8_pem().unwrap();
+        let record = crate::personal_node::pq_record_for(&crate::pq_identity::PqKey::create(), "2026-12-03T00:00:00.000Z");
+        let bytes = seal_with_pq(&identity, &encryption, Some(&record), "correct horse battery", 1000).unwrap();
+        assert!(!String::from_utf8(bytes.clone()).unwrap().contains("mldsa65-seed"), "sealed, not readable");
+        assert_eq!(open_with_pq(&bytes, "correct horse battery", 1000).unwrap(), (identity.clone(), encryption.clone(), Some(record)));
+        let old = seal(&identity, &encryption, "correct horse battery", 1000).unwrap();
+        assert_eq!(open_with_pq(&old, "correct horse battery", 1000).unwrap().2, None);
     }
 
     #[test]

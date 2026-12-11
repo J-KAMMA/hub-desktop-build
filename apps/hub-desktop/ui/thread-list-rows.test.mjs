@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 
-const app = readFileSync(new URL('./app.js', import.meta.url), 'utf8');
+// Windows で取り出すと改行が CRLF になる。正規表現は \n で書いてあるので揃えてから読む。
+const app = readFileSync(new URL('./app.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const css = readFileSync(new URL('./desktop-social.css', import.meta.url), 'utf8');
 
 test('thread rows show the title, quiet type, reply count, solved mark and relative time', () => {
@@ -25,17 +26,19 @@ test('thread meta: type, reply count, 解決済み and N分前 / N時間前 / N�
   assert.doesNotMatch(text({ threadType: 'chat', postCount: 2, updatedAt: 'c' }), /解決済み|板|board/);
 });
 
-test('the thread list has no count line and no big title; sort and category chips sit above the list', () => {
+test('the thread list has no count line and no big title; category chips sit above the list', () => {
   assert.match(app, /view === "threads" \? "" : page\.loading/);
-  assert.ok(app.includes('renderChipRow(document, host, { label: "並び替えと分類", chips, onSelect: (chip) => {'));
+  assert.ok(app.includes('renderChipRow(document, host, { label: "分類", chips, onSelect: (chip) => {'));
   assert.match(css, /#view-threads > \.view-head > h2/);
 });
 
-test('sort and category are chips above the list, not rows in the left column (owner 2026-11-11)', () => {
+test('sort is a row under its root in the left column, like the feed; category stays a chip (owner 2026-11-14, replaces 2026-11-11)', () => {
   assert.match(app, /THREAD_SORTS = \[\["recommended", "おすすめ"\], \["mine", "参加中・追跡中"\], \["popular", "人気"\]\]/);
   assert.match(app, /thread_rankings_\$\{sort\}/);
   assert.doesNotMatch(app, /threadFilterRows|readingFilterRows/);
-  assert.match(app, /\(isThread \? THREAD_SORTS : COMMUNITY_SORTS\)\.map\(\(\[key, label\]\) => \(\{ key, label, kind: "sort"/);
+  assert.match(app, /sorts = \{ threads: THREAD_SORTS, community: COMMUNITY_SORTS \}/);
+  assert.match(app, /button\.dataset\.sortRow = `\$\{target\}:\$\{key\}`/);
+  assert.doesNotMatch(app, /kind: "sort"/);
 });
 
 test('row styling uses semantic tokens only', () => {

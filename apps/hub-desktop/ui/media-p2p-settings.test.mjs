@@ -55,6 +55,19 @@ test('cancel leaves seed off and makes no write',async()=>{
   f.action('cancel').click();await settle();assert.equal(f.sets().length,0);assert.equal(f.box('seed').checked,false);assert.equal(f.notice().hidden,true);
 });
 
+test('posts exchange is its own opt-in: off by default, needs the IP-address notice, and changes nothing else',async()=>{
+  const f=fixture();await f.widget.refresh();
+  assert.equal(f.box('posts').checked,false);
+  await f.toggle('posts',true);
+  assert.match(f.notice().textContent,/IPアドレス/u);assert.match(f.notice().textContent,/門つき/u);assert.equal(f.sets().length,0);assert.equal(f.box('posts').checked,false);
+  f.action('cancel').click();await settle();assert.equal(f.sets().length,0);
+  await f.toggle('posts',true);f.action('confirm').click();await settle();
+  assert.equal(f.sets().length,1);const saved=f.sets()[0].args.settings;
+  assert.equal(saved.posts,true);assert.equal(saved.seed,false);assert.equal(saved.receiveFromPeers,false);assert.equal(saved.relayOnly,true);
+  assert.equal(f.box('posts').checked,true);
+  await f.toggle('posts',false);assert.equal(f.sets().at(-1).args.settings.posts,false);
+});
+
 test('receive and seed are independent: confirming one does not enable the other',async()=>{
   const f=fixture();await f.widget.refresh();await f.toggle('seed',true);f.action('confirm').click();await settle();
   assert.equal(f.stored().seed,true);assert.equal(f.stored().receive,false);assert.equal(f.box('receive').checked,false);
@@ -79,7 +92,7 @@ test('quota and usage come from the Rust settings and media_cache_usage',async()
 });
 
 test('helpers normalize untrusted values',()=>{
-  assert.deepEqual(normalizeMediaP2pSettings({receive:'yes',seed:1,quotaBytes:-1,usedBytes:1.5}),{receive:false,seed:false,relayOnly:false,quotaBytes:0,usedBytes:0,seedingTracks:0,sentBytes:0});
+  assert.deepEqual(normalizeMediaP2pSettings({receive:'yes',seed:1,quotaBytes:-1,usedBytes:1.5}),{receive:false,seed:false,posts:false,relayOnly:false,anonymous:false,quotaBytes:0,usedBytes:0,seedingTracks:0,sentBytes:0});
   assert.equal(formatBytes(1536),'1.5 KiB');assert.ok(MEDIA_P2P_NOTICE.common.includes('IPアドレス'));
 });
 
@@ -122,4 +135,60 @@ test('wiring: app mounts the section in the device settings panel and plays thro
   assert.match(html,/data-settings-panel="device"[\s\S]*id="settings-media-p2p"/u);
   assert.match(app,/createMediaP2pSettings\(\{ document, invoke/u);assert.match(app,/hubTrackAudio\.resolve\(/u);
   assert.doesNotMatch(app,/musicAudio\.src = url;/u);
+});
+
+function anonFixture(stateName){
+  const calls=[];let stored={receiveFromPeers:false,seed:false,relayOnly:true,anonymous:false,cacheLimitMib:2048};let anon=stateName;
+  const invoke=async(command,args)=>{calls.push({command,args:args?structuredClone(args):undefined});
+    if(command==='media_p2p_settings_get')return{...stored};
+    if(command==='media_p2p_settings_set'){stored={...args.settings};return{...stored};}
+    if(command==='media_cache_usage')return[0,0];
+    if(command==='anon_status')return{state:anon};
+    throw Error('unexpected');};
+  const dom=new JSDOM('<main></main>'),document=dom.window.document;
+  const widget=createMediaP2pSettings({document,invoke});document.querySelector('main').append(widget.element);
+  const box=widget.element.querySelector('[data-media-p2p="anonymous"]'),icon=()=>widget.element.querySelector('.anon-state');
+  return{dom,widget,calls,box,icon,setAnon:v=>{anon=v;},stored:()=>stored};
+}
+
+test('anonymous mode: one toggle, off by default, saved without an IP notice, and the icon shows off',async()=>{
+  const f=anonFixture('off');await f.widget.refresh();
+  assert.equal(f.box.checked,false);assert.equal(f.icon().dataset.state,'off');assert.equal(f.icon().title,'オフ');
+  f.box.checked=true;f.box.dispatchEvent(new f.dom.window.Event('change'));await settle();
+  assert.equal(f.stored().anonymous,true);assert.equal(f.widget.element.querySelector('.media-p2p-notice').hidden,true);
+  assert.equal(f.box.checked,true);
+  f.box.checked=false;f.box.dispatchEvent(new f.dom.window.Event('change'));await settle();assert.equal(f.stored().anonymous,false);
+});
+
+test('anonymous mode: the four states map to one-word titles and no sentence text',async()=>{
+  const titles={off:'オフ',connecting:'接続中',anonymous:'匿名',stopped:'停止'};
+  for(const [state,title] of Object.entries(titles)){
+    const g=anonFixture(state);
+    await g.widget.refresh();g.box.checked=true;g.box.dispatchEvent(new g.dom.window.Event('change'));await settle();
+    assert.equal(g.icon().dataset.state,state);assert.equal(g.icon().title,title);assert.equal(g.icon().getAttribute('aria-label'),title);
+    g.widget.destroy();
+  }
+});
+
+test('anonymous mode: relay-only and seed are greyed while on, and the icon is styled with semantic tokens only',async()=>{
+  const f=anonFixture('anonymous');await f.widget.refresh();
+  f.box.checked=true;f.box.dispatchEvent(new f.dom.window.Event('change'));await settle();
+  assert.equal(f.widget.element.querySelector('[data-media-p2p="relayOnly"]').disabled,true);
+  assert.equal(f.widget.element.querySelector('[data-media-p2p="seed"]').disabled,true);
+  const css=readFileSync(new URL('./desktop-commerce.css',import.meta.url),'utf8');
+  const rules=css.split('\n').filter(l=>l.includes('.anon-state')||l.includes('.anon-control'));
+  assert.equal(rules.length,5);assert.doesNotMatch(rules.join('\n'),/#[0-9a-fA-F]{3,8}\b|\brgba?\(|\bhsla?\(/u);
+  f.widget.destroy();
+});
+
+test('the settings screen shows the real seeded-track count and sent bytes from the bridge',async()=>{
+  const f=fixture({invoke:async(command)=>{
+    if(command==='media_p2p_settings_get')return{receiveFromPeers:false,seed:true,relayOnly:true,cacheLimitMib:2048};
+    if(command==='media_cache_usage')return[0,0];
+    if(command==='media_swarm_status')return{seedingTracks:3,servingLinks:1,sentBytes:5*1024*1024,attached:true};
+    throw Error('unexpected');
+  }});
+  await f.widget.refresh();
+  assert.match(f.widget.element.textContent,/配布中の曲: 3曲/u);
+  assert.match(f.widget.element.textContent,/5 MiB/u);
 });

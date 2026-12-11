@@ -16,9 +16,9 @@ for(const kind of ['article','video'])test(`${kind}: reads status, confirms save
 });
 
 test('read failure and malformed states remain unknown until retry; failed or mismatched mutations preserve confirmed state',async t=>{
-  const f=fixture(t);f.handler=async()=>{throw Error('desktop_authentication_failed');};const control=savedControl(f);await control.ready;const save=f.host.querySelector('button');assert.equal(save.disabled,true);assert.match(f.host.textContent,/再取得/);assert.equal(f.changes.length,0);
-  f.handler=async()=>({saved:'yes'});await find(f.host,'保存状態を再取得').onclick();assert.equal(save.disabled,true);
-  f.handler=async()=>({saved:true});await find(f.host,'保存状態を再取得').onclick();assert.equal(save.getAttribute('aria-pressed'),'true');
+  const f=fixture(t);f.handler=async()=>{throw Error('desktop_authentication_failed');};const control=savedControl(f);await control.ready;const save=f.host.querySelector('button');assert.equal(save.disabled,true);assert.match(f.host.textContent,/再読み込み/);assert.equal(f.changes.length,0);
+  f.handler=async()=>({saved:'yes'});await find(f.host,'再読み込み').onclick();assert.equal(save.disabled,true);
+  f.handler=async()=>({saved:true});await find(f.host,'再読み込み').onclick();assert.equal(save.getAttribute('aria-pressed'),'true');
   f.handler=async()=>{throw Error('unavailable');};await save.onclick();assert.equal(save.getAttribute('aria-pressed'),'true');assert.equal(save.disabled,false);assert.equal(f.changes.length,0);
   f.handler=async()=>({saved:true});await save.onclick();assert.equal(save.getAttribute('aria-pressed'),'true');assert.equal(f.changes.length,0);assert.match(f.host.textContent,/更新できません/);
 });

@@ -234,3 +234,6 @@ html[data-motion="reduce"] *, html[data-motion="reduce"] *::before, html[data-mo
 #hub-shell #view-settings .inner-layout.layout-reading:not(#_):not(#_):not(#_) { max-width: none; padding-inline: 0; }
 #hub-shell #view-settings > .page-header:not(#_):not(#_):not(#_) { padding-inline: 0; }
 #hub-shell #view-settings :is(h3, .settings-panel-title):not(#_):not(#_):not(#_) { padding-inline: 0; }
+
+/* 言語は15個ある。1行に収まらないので折り返す（i18n.mjs の createLanguageSetting）。 */
+#hub-shell .setting-control.language-options.segmented:not(#_):not(#_):not(#_) { flex-wrap: wrap; overflow-x: visible; justify-content: flex-start; }

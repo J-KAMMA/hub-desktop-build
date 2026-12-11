@@ -148,3 +148,27 @@ test('the YouTube mini snaps to a corner on drop and shares the corner key', () 
   assert.ok(dock.element.querySelector('.yt-dock-toggle'));
   dom.window.close();
 });
+
+test('with a mode engine the mini player has shuffle, repeat and mute on their own row, following the shared values', () => {
+  const dom = new JSDOM('<main class="workspace-main"></main>', { url: 'http://localhost', pretendToBeVisual: true });
+  const { document } = dom.window;
+  const mode = { shuffle: false, repeat: 'off' }; let volume = 0.6; const modeListeners = new Set();
+  const notify = () => { for (const fn of modeListeners) fn(); };
+  const engine = {
+    state: () => ({ track, paused: false, currentTime: 0, duration: 60, hasPrev: false, hasNext: true }), subscribe: () => () => {},
+    mode: () => ({ ...mode }), toggleShuffle: () => { mode.shuffle = !mode.shuffle; notify(); }, cycleRepeat: () => { mode.repeat = { off: 'all', all: 'one', one: 'off' }[mode.repeat]; notify(); },
+    volume: () => volume, setVolume: v => { volume = v; notify(); }, subscribeMode: fn => { modeListeners.add(fn); return () => modeListeners.delete(fn); },
+  };
+  const mini = createMiniPlayer({ document, engine });
+  const host = mini.element;
+  assert.deepEqual([...host.querySelectorAll('.mini-bottom button')].map(b => b.getAttribute('aria-label')), ['シャッフル', '前の曲', '一時停止', '次の曲', 'リピート', 'ミュート']);
+  assert.ok(host.querySelector('.mini-seekrow .mini-seek'));
+  host.querySelector('.mini-shuffle').click(); assert.equal(host.querySelector('.mini-shuffle').getAttribute('aria-pressed'), 'true');
+  host.querySelector('.mini-repeat').click(); host.querySelector('.mini-repeat').click();
+  assert.equal(host.querySelector('.mini-repeat').getAttribute('aria-label'), '1曲リピート');
+  host.querySelector('.mini-mute').click(); assert.equal(volume, 0); assert.equal(host.querySelector('.mini-mute').getAttribute('aria-label'), 'ミュートを解除');
+  host.querySelector('.mini-mute').click(); assert.equal(volume, 0.6);
+  mode.shuffle = false; notify(); assert.equal(host.querySelector('.mini-shuffle').getAttribute('aria-pressed'), 'false', 'a change made elsewhere shows here');
+  mini.destroy(); assert.equal(modeListeners.size, 0);
+  dom.window.close();
+});

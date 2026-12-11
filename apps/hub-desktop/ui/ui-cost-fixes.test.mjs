@@ -20,7 +20,7 @@ test('community: the joined list is preselected once when the user has joined gr
   assert.match(load, /view === "community" && !communitySortChosen/);
   assert.match(load, /fetchCommunityRanking\("joined"\)/);
   assert.match(load, /communitySort = "joined"/);
-  assert.match(app, /communitySort = next; communitySortChosen = true;/);
+  assert.match(app, /communitySort = key; communitySortChosen = true;/);
   assert.match(app, /controller\.ready\)\.then\(\(\)=>\{if\(current\(\)&&!disposed&&textarea\.isConnected&&!textarea\.disabled&&!typing\(\)\)textarea\.focus/);
 });
 
@@ -40,13 +40,10 @@ test('reply box and new post: Ctrl+Enter / Cmd+Enter submits the form, plain Ent
   assert.doesNotMatch(block('composer.text.oninput', 200), /Enter/);
 });
 
-test('navigation (IA.md, 2026-11-07): すべて keeps only what no other place reaches in one step; the feed tree has ブックマーク next to リスト', () => {
-  const groups = block('const APP_GROUPS = [', 900);
-  const labels = [...groups.slice(0, groups.indexOf('];')).matchAll(/\["([^"]+)", "([a-z]+)"\]/g)].map((m) => m[2]);
-  assert.deepEqual(labels, ['research', 'games', 'hubpedia', 'books', 'code', 'node', 'compute', 'home', 'ranking', 'services']);
-  assert.match(app, /\[tool\("ブックマーク", "bookmark", "bookmarks"\), tool\("リスト", "list", "lists"\)/);
+test('navigation (2026-12-05): the feed tree has ブックマーク next to リスト; the old destinations stay reachable from the quick switcher', () => {
+  assert.match(app, /\["ブックマーク", "bookmark", \(\) => railGo\("bookmarks", true\)[^\]]*\], \["リスト", "list", \(\) => railGo\("lists", true\)/);
   assert.doesNotMatch(app, /menuAction\("右で読む"/);
   // 外した行き先は、クイック切替え（Ctrl+K）から今までどおり開ける。
   const quick = block('const quickDestinations = [', 900);
-  for (const view of ['community', 'threads', 'mail', 'contacts', 'videos', 'music', 'articles', 'purchased', 'search', 'bookmarks', 'lists', 'settings']) assert.ok(quick.includes(`"${view}"]`), view);
+  for (const view of ['community', 'threads', 'contacts', 'videos', 'music', 'articles', 'purchased', 'search', 'bookmarks', 'lists', 'settings']) assert.ok(quick.includes(`"${view}"]`), view);
 });

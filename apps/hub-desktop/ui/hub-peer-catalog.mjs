@@ -1,3 +1,4 @@
+import {withoutV2Prefix} from './hub-legacy-path.mjs';
 // Shared by the Web UI and bundled Desktop UI. Only public post catalogs can enter this transport.
 const encoder=new TextEncoder(),MAX=1048576,CHUNK=8000,UUID=/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/;
 const hashPattern=/^[a-f0-9]{64}$/;
@@ -9,7 +10,7 @@ export function publicPostText(value){
   if(value?.protocol!=='hub.catalog.v1'||value.kind!=='post'||!Array.isArray(value.items)||value.items.length>30)throw Error('invalid_catalog');
   const ids=new Set();
   const items=value.items.map(p=>{
-    if(!p||typeof p.id!=='string'||!(/^[A-Za-z0-9_-]{1,128}$/).test(p.id)||ids.has(p.id)||typeof p.title!=='string'||p.title.length>240||typeof p.summary!=='string'||p.summary.length>5000||p.path!==`/v2/posts/${p.id}`||typeof p.updatedAt!=='string'||p.updatedAt.length>64)throw Error('invalid_post');
+    if(!p||typeof p.id!=='string'||!(/^[A-Za-z0-9_-]{1,128}$/).test(p.id)||ids.has(p.id)||typeof p.title!=='string'||p.title.length>240||typeof p.summary!=='string'||p.summary.length>5000||withoutV2Prefix(p.path)!==`/posts/${p.id}`||typeof p.updatedAt!=='string'||p.updatedAt.length>64)throw Error('invalid_post');
     ids.add(p.id);return {id:p.id,title:p.title,summary:p.summary,path:p.path,updatedAt:p.updatedAt};
   });
   const text=JSON.stringify({protocol:'hub.catalog.v1',kind:'post',items});if(encoder.encode(text).length>MAX)throw Error('catalog_too_large');return text;

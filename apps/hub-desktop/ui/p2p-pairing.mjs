@@ -1,5 +1,5 @@
 // Only encrypted WebRTC connection metadata passes through the pairing relay.
-export const PAIRING_RELAY_ORIGIN='https://hub-p2p-test.jammakamma0.workers.dev';
+export const PAIRING_RELAY_ORIGIN='https://hub-p2p-test.jkamma-hub.workers.dev';
 const TTL=600000,CLOCK_SKEW=60000,MAX=90000,encoder=new TextEncoder();
 const hex=bytes=>Array.from(bytes,x=>x.toString(16).padStart(2,'0')).join('');
 const unhex=value=>Uint8Array.from(value.match(/../g),x=>parseInt(x,16));

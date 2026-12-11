@@ -1,4 +1,5 @@
 import {researchProposalDiscussions} from './research-proposal-discussions.mjs';
+import {withoutV2Prefix} from './hub-legacy-path.mjs';
 const node = (d, tag, text, cls = '') => { const n = d.createElement(tag); if (text != null) n.textContent = text; n.className = cls; return n; };
 const id = value => typeof value === 'string' && value.length >= 1 && value.length <= 128 && /^[A-Za-z0-9_-]+$/.test(value);
 const uuid = value => typeof value === 'string' && value.length === 36 && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
@@ -8,10 +9,10 @@ const text = (value, max) => typeof value === 'string' && value.length <= max;
 const denied = error => /見つかりませんでした|このアカウントは停止|権限がありません|ハブが (?:401|403|404) を返しています|desktop_not_connected|research_(?:accept|reject)_rejected:(?:401|403|404):/.test(String(error?.message ?? error));
 const statusLabels = {open: '確認待ち', accepted: '採用済み', rejected: '見送り済み'};
 const decisionLabels = {accept: '採用', reject: '見送り'};
-const revisionHref = (p, doc, v) => `/v2/research/${encodeURIComponent(p)}?document=${encodeURIComponent(doc)}&version=${v}`;
+const revisionHref = (p, doc, v) => `/research/${encodeURIComponent(p)}?document=${encodeURIComponent(doc)}&version=${v}`;
 const invalid = () => { throw Error('変更提案の比較内容を確認できませんでした。'); };
 function adopted(value, p, doc, base, contentHash) {
-  if (!value || !version(value.version) || value.version !== base + 1 || !hash(value.contentHash) || value.contentHash !== contentHash || value.href !== revisionHref(p, doc, value.version)) invalid();
+  if (!value || !version(value.version) || value.version !== base + 1 || !hash(value.contentHash) || value.contentHash !== contentHash || withoutV2Prefix(value.href) !== withoutV2Prefix(revisionHref(p, doc, value.version))) invalid();
   return {version: value.version, contentHash: value.contentHash, href: value.href};
 }
 function preparation(value, reference) {

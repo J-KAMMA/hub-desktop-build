@@ -100,7 +100,7 @@ test("length counts Unicode codepoints rather than UTF16 units or graphemes", ()
   assert.equal(piWorkDraftLength("e\u0301"), 2);
   assert.equal(piWorkDraftLength("🇯🇵"), 2);
   assert.equal(piWorkDraftLength("👨‍👩‍👧‍👦"), 7);
-  assert.equal(piWorkDraftLength("😀".repeat(8000)), 8000);
+  assert.equal(piWorkDraftLength("😀".repeat(16000)), 16000);
   for (const value of invalidTexts) assert.throws(() => piWorkDraftLength(value), /ai_draft_invalid/);
 });
 
@@ -114,15 +114,15 @@ test("append adds one blank line and preserves both inputs without mutating save
   assert.equal(drafts.get("r1"), "");
 });
 
-test("append accepts exactly 8000 codepoints including separator and rejects the next", () => {
+test("append accepts exactly 16000 codepoints including separator and rejects the next", () => {
   const drafts = createPiWorkDrafts();
-  assert.equal(drafts.append("", "😀".repeat(8000)).length, 16000);
-  assert.throws(() => drafts.append("", "😀".repeat(8001)), /ai_draft_too_long/);
-  const current = "😀".repeat(7997);
-  assert.equal(piWorkDraftLength(drafts.append(current, "x")), 8000);
+  assert.equal(drafts.append("", "😀".repeat(16000)).length, 32000);
+  assert.throws(() => drafts.append("", "😀".repeat(16001)), /ai_draft_too_long/);
+  const current = "😀".repeat(15997);
+  assert.equal(piWorkDraftLength(drafts.append(current, "x")), 16000);
   assert.throws(() => drafts.append(current, "xy"), /ai_draft_too_long/);
-  assert.equal(piWorkDraftLength(drafts.append("a".repeat(7997), "𠮷")), 8000);
-  assert.throws(() => drafts.append("a".repeat(7998), "𠮷"), /ai_draft_too_long/);
+  assert.equal(piWorkDraftLength(drafts.append("a".repeat(15997), "𠮷")), 16000);
+  assert.throws(() => drafts.append("a".repeat(15998), "𠮷"), /ai_draft_too_long/);
 });
 
 test("invalid append inputs and overflow never save or partially alter a draft", () => {
@@ -134,7 +134,7 @@ test("invalid append inputs and overflow never save or partially alter a draft",
     assert.throws(() => drafts.append("current", value), /ai_draft_invalid/);
   }
   for (const value of ["", " ", "\t\r\n", "\uFEFF"]) assert.throws(() => drafts.append("current", value), /ai_draft_invalid/);
-  assert.throws(() => drafts.append("x".repeat(8000), "y"), /ai_draft_too_long/);
+  assert.throws(() => drafts.append("x".repeat(16000), "y"), /ai_draft_too_long/);
   assert.equal(drafts.get(null), "saved new");
   assert.equal(drafts.get("r1"), "saved run");
 });

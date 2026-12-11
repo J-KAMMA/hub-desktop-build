@@ -43,7 +43,7 @@ if (!existsSync(cli)) {
   });
   await new Promise((done, fail) => { server.once("error", fail); server.listen(1430, "127.0.0.1", done); });
   const config = JSON.stringify({ build: { devUrl: "http://localhost:1430" } });
-  const child = spawn(process.execPath, [cli, "dev", "--config", config, ...process.argv.slice(2)], {
+  const child = spawn(process.execPath, [cli, "dev", "--config", config, "--features", "dex", ...process.argv.slice(2)], {
     cwd: desktop,
     stdio: "inherit",
   });

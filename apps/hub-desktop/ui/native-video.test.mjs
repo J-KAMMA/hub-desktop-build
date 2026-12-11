@@ -15,8 +15,8 @@ test('自作動画だけが「Hub動画」と「Hubで再生」になる', () =>
 });
 
 test('スタジオの行き先は Hub 自身の origin だけ', () => {
-  assert.equal(videoStudioUrl('https://hub.jkamma.com'), 'https://hub.jkamma.com/v2/studio/videos');
-  assert.equal(videoStudioUrl('http://localhost:3020'), 'http://localhost:3020/v2/studio/videos');
+  assert.equal(videoStudioUrl('https://hub.jkamma.com'), 'https://hub.jkamma.com/studio/videos');
+  assert.equal(videoStudioUrl('http://localhost:3020'), 'http://localhost:3020/studio/videos');
   for (const bad of ['https://evil.example', 'https://user:pw@hub.jkamma.com', 'http://hub.jkamma.com', 'not a url', null, undefined, 3]) {
     assert.equal(videoStudioUrl(bad), null, String(bad));
   }

@@ -143,7 +143,7 @@ test('missing account and stale destination cannot add', async t => {
 test('actual detail button guards detached/stale source and duplicates, never accepts research kind', async t => {
   const f = fixture(t), pending = deferred(); let calls = 0;
   const control = attachContentShare({ document: f.document, host: f.detail, kind: 'article', id: 'a', title: '記事', isCurrent: () => f.source,
-    onShare: async input => { calls++; assert.equal(input.href, '/v2/articles/a'); assert.equal(input.isCurrent(), true); return pending.promise; } });
+    onShare: async input => { calls++; assert.equal(input.href, '/articles/a'); assert.equal(input.isCurrent(), true); return pending.promise; } });
   const click = control.element.onclick(); assert.equal(await control.element.onclick(), false); assert.equal(calls, 1);
   pending.resolve(true); assert.equal(await click, true); f.detail.remove(); assert.equal(await control.element.onclick(), false); assert.equal(calls, 1);
   assert.equal(attachContentShare({ document: f.document, host: f.host, kind: 'research', id: 'private', isCurrent: () => true }), null);

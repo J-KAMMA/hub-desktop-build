@@ -50,7 +50,7 @@ test('offline source does not block others, filters keep origin, and destination
  await network.ready;const items=await network.load('research');assert.equal(items.length,1);assert.equal(items[0].origin,'https://b.example');assert.match(dom.window.document.body.textContent,/a.example は接続できません/);
  const filter=dom.window.document.querySelector('[aria-label="プロジェクト作成の表示元"]');filter.value='https://b.example';filter.dispatchEvent(new dom.window.Event('change'));assert.equal(network.includePrimary('research'),false);
  calls.length=0;await network.load('research');assert.deepEqual(calls.map(([,args])=>args.origin),['https://b.example']);
- const destination=dom.window.document.querySelector('[aria-label="プロジェクト作成の保存先"]');destination.value='https://b.example';[...destination.parentElement.querySelectorAll('button')].find(b=>b.textContent==='プロジェクト作成の画面を開く').click();assert.equal(opened[0],'https://b.example/v2/research');
+ const destination=dom.window.document.querySelector('[aria-label="プロジェクト作成の保存先"]');destination.value='https://b.example';[...destination.parentElement.querySelectorAll('button')].find(b=>b.textContent==='プロジェクト作成の画面を開く').click();assert.equal(opened[0],'https://b.example/research');
  const card=network.card(items[0]);assert.equal(card.querySelector('script'),null);card.querySelector('button').click();assert.equal(opened[1],'https://b.example/v2/research/same');
  assert.equal(calls.some(([name])=>name==='hub_client_action'),false);dom.window.close();
 });
@@ -295,4 +295,13 @@ test('research bar lands inside .research-index-tools as a filter-row, and only 
  assert.equal(dom.window.document.querySelectorAll('#view-research .hub-network-bar').length,1);
  assert.ok(bar.querySelector('.hub-network-controls > label > select'),'the source select matches the narrowed selector');
  assert.ok(bar.querySelector('.hub-network-options-body > select'),'the destination select sits outside it');
+});
+
+test('network cards recognize post and project paths with and without the legacy /v2 prefix',async t=>{
+ const f=await sharingFixture(t);
+ for(const path of ['/v2/posts/same','/posts/same','/v2/research/same','/research/same'])await f.share(f.card({path})).onclick();
+ assert.deepEqual(f.shared.map(reference=>reference.href),['https://a.example/v2/posts/same','https://a.example/posts/same','https://a.example/v2/research/same','https://a.example/research/same']);
+ for(const patch of [{path:'/posts/different'},{path:'/articles/same'},{path:'/v2beta/posts/same'},{path:'/x/v2/posts/same'},{path:'/posts/same?x=1'}]){
+  const card=f.card(patch);assert.equal(f.share(card),undefined,patch.path);
+ }
 });

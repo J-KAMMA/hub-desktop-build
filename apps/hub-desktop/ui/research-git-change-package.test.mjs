@@ -52,3 +52,9 @@ test('fatal UTF8 refuses invalid encodings, partial sequences and invalid JSON t
   for(const bytes of [new Uint8Array([255]),new Uint8Array([0xc0,0xaf]),new Uint8Array([0xed,0xa0,0x80]),new Uint8Array([0xe3,0x81])])await assert.rejects(readResearchGitChangeFile(file(bytes)));
   for(const body of ['', '{',JSON.stringify({...signed(),title:'\ud800'}),JSON.stringify({...signed(),summary:'\0'}),'x'.repeat(8192)])await assert.rejects(readResearchGitChangeFile(file(body)));
 });
+
+test('the Git change target is accepted with and without the legacy /v2 prefix',()=>{
+  const projectId=`rp_${'a'.repeat(32)}`,target={origin:'https://original.example',projectId};
+  for(const url of [`https://original.example/v2/research/${projectId}`,`https://original.example/research/${projectId}`,`https://original.example/research/${projectId}#git`])assert.deepEqual(parseResearchGitChangeTarget(url),target,url);
+  for(const url of [`https://original.example/x/research/${projectId}`,`https://original.example/v2beta/research/${projectId}`,`https://original.example/research/${projectId}/`,`https://original.example/research/${projectId}?x=1`,`https://original.example/v2/v2/research/${projectId}`])assert.throws(()=>parseResearchGitChangeTarget(url),url);
+});

@@ -47,7 +47,7 @@ export function dshEnv(paths, token) {
   return engineEnv(paths, { DSH_HOME: paths.engine, DSH_TELEMETRY_MODE: "DISABLED", DSH_TELEMETRY_DISABLED: "1", HUB_ENGINE_MODEL_TOKEN: token });
 }
 
-const HUB_TOOL = /^mcp__hub__[a-z]+$/;
+const HUB_TOOL = /^mcp__hub__[a-z_]+$/;
 
 export function runDsh({ program, jail, node, paths, prompt, connection, token, mcp, sink }) {
   const patch = join(paths.engine, "hub.patch.yml");

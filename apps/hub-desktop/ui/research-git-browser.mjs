@@ -36,7 +36,7 @@ export function parseNativeGitDetail(value, projectId, oid, baseOid) {
 const detail=parseNativeGitDetail;
 const node = (document, tag, value, className = '') => { const result = document.createElement(tag); result.className = className; if (value != null) result.textContent = value; return result; };
 const clipped = value => { const points = Array.from(value); return points.length > 80 ? points.slice(0, 80).join('') + '…' : value; };
-const href = (projectId, oid, base) => `/v2/research/${encodeURIComponent(projectId)}?commit=${oid}${base?`&base=${base}`:''}#git`;
+const href = (projectId, oid, base) => `/research/${encodeURIComponent(projectId)}?commit=${oid}${base?`&base=${base}`:''}#git`;
 const readDenied = error => /見つかりませんでした|このアカウントは停止されているか、権限がありません|ハブが 401 を返しています|desktop_not_connected/.test(String(error?.message ?? error));
 const blockedMessage = '公開範囲または接続を確認できないため、以前の表示を消しました。公開範囲を再確認してください。';
 const fileLabels = {A: '追加', M: '変更', D: '削除', T: '種類変更', R: '名前変更', C: 'コピー'};

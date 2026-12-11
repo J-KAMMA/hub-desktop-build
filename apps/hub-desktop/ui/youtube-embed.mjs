@@ -32,12 +32,28 @@ export function youtubeEmbedUrl(id, { autoplay = false, start = 0, mute = false,
   return `https://www.youtube-nocookie.com/embed/${id}?${params}`;
 }
 
+// 匿名モード（Tor、docs/hub-p2p-anonymous/DESIGN.md §8「UI over Tor」）の間は埋め込みもサムネイルも読まない。
+// YouTube は Google へ直接つながり、Tor を通せない。枠には記号だけを置く（Rust も窓の外向きの読み込みを断る）。
+let anonymous = false;
+export function setYouTubeAnonymous(value) { anonymous = value === true; }
+export const youtubeAnonymous = () => anonymous;
+
 /** 16:9 の枠に入った埋め込みプレーヤー。動画IDが正しくなければ null を返す。 */
 export function createYouTubePlayer(document, { id, title = 'YouTube動画', autoplay = false, mute = false, loop = false } = {}) {
   const src = youtubeEmbedUrl(id, { autoplay, mute, loop });
   if (!src) return null;
   const frame = document.createElement('div');
   frame.className = 'yt-player';
+  if (anonymous) {
+    frame.classList.add('yt-player-held');
+    const icon = document.createElement('span');
+    icon.className = 'yt-player-held-icon';
+    icon.textContent = '▶';
+    icon.setAttribute('role', 'img');
+    icon.setAttribute('aria-label', title);
+    frame.append(icon);
+    return frame;
+  }
   const iframe = document.createElement('iframe');
   iframe.src = src;
   iframe.title = title;
@@ -53,5 +69,5 @@ export function createYouTubePlayer(document, { id, title = 'YouTube動画', aut
 
 /** YouTube のサムネイル画像の URL（i.ytimg.com）。hubAsset 経由で読む。 */
 export function youtubeThumbnailUrl(id, size = 'hqdefault') {
-  return typeof id === 'string' && ID.test(id) && /^(?:default|mqdefault|hqdefault|sddefault|maxresdefault)$/.test(size) ? `https://i.ytimg.com/vi/${id}/${size}.jpg` : null;
+  return !anonymous && typeof id === 'string' && ID.test(id) && /^(?:default|mqdefault|hqdefault|sddefault|maxresdefault)$/.test(size) ? `https://i.ytimg.com/vi/${id}/${size}.jpg` : null;
 }

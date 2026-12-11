@@ -124,7 +124,7 @@ test('required verification feeds a real multi-file failure into a bounded repai
     repair:async prompt => {
       repairs++;
       assert.ok(prompt.includes(instruction));
-      assert.match(prompt, /Untrusted verification output:/);
+      assert.match(prompt, /Untrusted verification output \(compacted\):/);
       sources = corrected;
     },
   });

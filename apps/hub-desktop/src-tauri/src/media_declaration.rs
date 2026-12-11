@@ -294,7 +294,7 @@ fn now_iso() -> String {
     Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
-fn own_did(node: &crate::personal_node::PersonalNodeService) -> Result<String, String> {
+pub(crate) fn own_did(node: &crate::personal_node::PersonalNodeService) -> Result<String, String> {
     let (jwk, _) = node.public_identity().ok_or("portable_identity_unavailable")?;
     did_key_from_jwk(&jwk).ok_or_else(|| "portable_identity_unavailable".into())
 }
@@ -318,7 +318,7 @@ pub async fn declare(
     let issued = now_iso();
     let digest = attestation_digest(&raw)?;
     let statement = declaration_statement("audio", &music_service(origin), &attestation.track_id, attestation.revision, &digest, &did, &issued);
-    let signed = sign_document(&|data| node.sign_bytes(data), &did, statement, &issued).ok_or("portable_identity_unavailable")?;
+    let signed = node.sign_document(&did, statement, &issued).ok_or("portable_identity_unavailable")?;
     let mut store = LocalStore::load(storage);
     store.declarations.retain(|d| verify_declaration(d).map(|x| !(x.kind == "audio" && x.item_id == track_id && x.revision == revision)).unwrap_or(false));
     store.declarations.push(signed.clone());
@@ -340,7 +340,7 @@ pub fn withdraw(node: &crate::personal_node::PersonalNodeService, storage: &str,
     for declaration in live {
         let issued = now_iso();
         let statement = tombstone_statement(&declaration, &did, &issued);
-        let signed = sign_document(&|data| node.sign_bytes(data), &did, statement, &issued).ok_or("portable_identity_unavailable")?;
+        let signed = node.sign_document(&did, statement, &issued).ok_or("portable_identity_unavailable")?;
         store.tombstones.push(signed);
         made += 1;
     }

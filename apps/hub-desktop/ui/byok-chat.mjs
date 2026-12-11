@@ -1,6 +1,6 @@
 // AIの接続（自分のAPIキー / インストール済みCLI）を、AI画面のモデル選択と会話に載せる。
 // キーも会話もここには保存しない。呼び出しはRustが事業者へ直接行い、返答は "byok-chat" イベントで届く。
-import { DISCLOSURE_TEXT, marketAllowsContent, marketErrorText, nativeListing, parseMarketRef } from './ai-market.mjs';
+import { DISCLOSURE_TEXT, isPaymentTaken, marketAllowsContent, marketErrorText, nativeListing, parseMarketRef } from './ai-market.mjs';
 import { runChain, createByokStarter } from './ai-fallback.mjs';
 import { loadRules, resolveChain } from './ai-routing.mjs';
 import { privacyLabel } from './ai-provider-privacy.mjs';
@@ -93,19 +93,19 @@ export function mergeCatalog(base, sources) {
 
 /** Wraps the invoke given to the model picker so `pi_work_models` also lists AI connections. */
 export function createConnectionModels({ invoke, storage = null }) {
-  let groups = {}, providers = {};
+  let groups = {}, providers = {}, last = null;
   const wrapped = async (command, args) => {
     const body = await invoke(command, args);
     if (command !== 'pi_work_models') return body;
     let sources = [];
     try { sources = (await invoke('byok_models', {}))?.sources ?? []; } catch { /* picker still works without connections */ }
     const merged = mergeCatalog(body, sources);
-    groups = merged.groups; providers = merged.providers;
+    groups = merged.groups; providers = merged.providers; last = merged.catalog;
     return merged.catalog;
   };
   const remember = (ref) => { try { if (parseRef(ref)) storage?.setItem(LAST_MODEL_KEY, ref); else storage?.removeItem(LAST_MODEL_KEY); } catch { /* optional */ } };
   const remembered = () => { try { return storage?.getItem(LAST_MODEL_KEY) ?? null; } catch { return null; } };
-  return { invoke: wrapped, groupOf: (ref) => groups[ref] ?? null, remember, remembered, known: (ref) => Object.hasOwn(groups, ref),
+  return { invoke: wrapped, last: () => last, groupOf: (ref) => groups[ref] ?? null, remember, remembered, known: (ref) => Object.hasOwn(groups, ref),
     refs: () => Object.keys(groups), privacyOf: (ref) => (Object.hasOwn(providers, ref) ? privacyLabel(providers[ref]) : null) };
 }
 
@@ -126,7 +126,10 @@ export function createConnectionChat({ document, invoke, listen, host, timeline,
   status.setAttribute('role', 'status');
   const stop = make('button', '停止', 'deny byok-stop');
   stop.type = 'button'; stop.hidden = true;
-  panel.append(note, list, status, stop);
+  // 市場の窓口：済んだ支払いに返事がないとき、同じ会話をもう一度、新しい支払いで送る。
+  const again = make('button', '新しく払う', 'amv-link');
+  again.type = 'button'; again.hidden = true;
+  panel.append(note, list, status, again, stop);
   host.append(panel);
 
   let history = [], current = null, early = [], unlisten = null, searching = false;
@@ -153,6 +156,26 @@ export function createConnectionChat({ document, invoke, listen, host, timeline,
     status.textContent = message;
     if (!ok) assistant?.classList.add('is-failed');
     onChange(true);
+  }
+  async function sendMarket(content, target, label, listing, reply, payAgain) {
+    const allowed = listing ? marketAllowsContent(listing, { private: false }) : { ok: false };
+    again.hidden = true;
+    history.push({ role: 'user', content });
+    reply.classList.remove('is-failed');
+    current = { id: 'market', node: reply, label };
+    stop.hidden = true;
+    status.textContent = `${label || target.model} に問い合わせています…`;
+    onChange(true);
+    try {
+      if (!listing || !allowed.ok) throw new Error('market_listing_invalid');
+      const result = await invoke('ai_market_call', { listing: nativeListing(listing), model: target.model, messages: history.map((m) => ({ ...m })), private: false, ...(payAgain && { payAgain }) });
+      reply.textContent = String(result?.text ?? '');
+      finish('', true);
+    } catch (error) {
+      finish(marketErrorText(error), false);
+      again.hidden = !isPaymentTaken(error);
+      again.onclick = () => { if (!busy()) sendMarket(content, target, label, listing, reply, true); };
+    }
   }
   function handle(payload) {
     if (!current || payload?.requestId !== current.id) return;
@@ -189,7 +212,7 @@ export function createConnectionChat({ document, invoke, listen, host, timeline,
     hide() { if (!busy()) show(false); },
     reset() {
       if (busy()) return false;
-      history = []; list.replaceChildren(); status.textContent = ''; webSearch.reset();
+      history = []; list.replaceChildren(); status.textContent = ''; again.hidden = true; webSearch.reset();
       show(false);
       return true;
     },
@@ -199,28 +222,15 @@ export function createConnectionChat({ document, invoke, listen, host, timeline,
       if (marketTarget && content0 && !busy()) {
         // AI market (testnet): a direct call from this device. The native side judges the quote and asks the wallet.
         const listing = market.listing(marketTarget.id);
-        const allowed = listing ? marketAllowsContent(listing, { private: false }) : { ok: false };
         note.textContent = `${DISCLOSURE_TEXT}。支払いはテスト用ネットワークで、署名の前に上限額と支払い先を確認します。${MEMORY_NOTE}`;
         show(true);
-        history.push({ role: 'user', content: content0 });
         bubble('user', content0);
-        const reply = bubble('assistant', '');
-        current = { id: 'market', node: reply, label };
-        stop.hidden = true;
-        status.textContent = `${label || marketTarget.model} に問い合わせています…`;
-        onChange(true);
-        try {
-          if (!listing || !allowed.ok) throw new Error('market_listing_invalid');
-          const result = await invoke('ai_market_call', { listing: nativeListing(listing), model: marketTarget.model, messages: history.map((m) => ({ ...m })), private: false });
-          reply.textContent = String(result?.text ?? '');
-          finish('', true);
-        } catch (error) {
-          finish(marketErrorText(error), false);
-        }
+        await sendMarket(content0, marketTarget, label, listing, bubble('assistant', ''), false);
         return true;
       }
       const target = parseRef(ref), content = String(text ?? '').trim();
       if (!target || !content || busy()) return false;
+      again.hidden = true;
       searching = true;
       try { await ensureListener(); } finally { searching = false; }
       note.textContent = `${target.source === 'cli' ? CLI_NOTE : BILLING_NOTE} ${MEMORY_NOTE}`;

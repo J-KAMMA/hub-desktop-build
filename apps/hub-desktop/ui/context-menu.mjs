@@ -15,10 +15,10 @@ export function httpUrl(value, base = 'http://tauri.localhost/') {
 }
 
 /**
- * 既定の項目を作る。isHubUrl は Hub の Web ページか（その URL はアプリ内ブラウザで開かず、
- * 既定のブラウザへ渡すだけにする）。
+ * 既定の項目を作る。isHubUrl は Hub の Web ページか（その URL はアプリ内ブラウザの、ほかのサイトと
+ * 分けた Hub 専用プロファイルのタブで開く。2026-12-12）。
  */
-export function defaultItems(target, { selection = '', isHubUrl = () => false, openTab, openExternal, copy, paste, editCommand } = {}) {
+export function defaultItems(target, { selection = '', isHubUrl = () => false, openTab, openHub, openExternal, copy, paste, editCommand } = {}) {
   const items = [];
   const add = (...entries) => { if (items.length && entries.length) items.push('-'); items.push(...entries); };
   const field = target?.closest?.(FIELD);
@@ -36,7 +36,7 @@ export function defaultItems(target, { selection = '', isHubUrl = () => false, o
   const anchor = target?.closest?.('a[href]');
   const link = anchor ? httpUrl(anchor.getAttribute('href'), anchor.baseURI) : null;
   if (link) {
-    if (isHubUrl(link)) add({ label: '既定のブラウザで開く', run: () => openExternal?.(link.href) });
+    if (isHubUrl(link)) add({ label: '新しいタブで開く', run: () => openHub?.(link.href) });
     else add(
       { label: '新しいタブで開く', run: () => openTab?.(link.href) },
       { label: '既定のブラウザで開く', run: () => openExternal?.(link.href) },
@@ -46,7 +46,7 @@ export function defaultItems(target, { selection = '', isHubUrl = () => false, o
   const image = target?.closest?.('img[src]');
   const source = image ? httpUrl(image.currentSrc || image.getAttribute('src'), image.baseURI) : null;
   if (source) {
-    if (isHubUrl(source)) add({ label: '画像を既定のブラウザで開く', run: () => openExternal?.(source.href) });
+    if (isHubUrl(source)) add({ label: '画像を新しいタブで開く', run: () => openHub?.(source.href) });
     else add({ label: '画像を新しいタブで開く', run: () => openTab?.(source.href) });
     add({ label: '画像のアドレスをコピー', run: () => copy?.(source.href) });
   }
@@ -54,7 +54,7 @@ export function defaultItems(target, { selection = '', isHubUrl = () => false, o
   return items;
 }
 
-export function installContextMenu({ document, window = document.defaultView, isHubUrl, openTab, openExternal } = {}) {
+export function installContextMenu({ document, window = document.defaultView, isHubUrl, openTab, openHub, openExternal } = {}) {
   const providers = [];
   let menu = null;
   let opener = null;
@@ -92,7 +92,7 @@ export function installContextMenu({ document, window = document.defaultView, is
       const own = provider(target, event);
       if (Array.isArray(own) && own.length) return own;
     }
-    return defaultItems(target, { selection, isHubUrl, openTab, openExternal, copy, paste, editCommand });
+    return defaultItems(target, { selection, isHubUrl, openTab, openHub, openExternal, copy, paste, editCommand });
   }
   function open(items, x, y) {
     close();

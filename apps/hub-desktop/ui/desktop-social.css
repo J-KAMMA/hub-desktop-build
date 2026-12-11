@@ -907,7 +907,8 @@ dialog.media-lightbox .media-lightbox-count[hidden] { display: none; }
 #hub-shell .post .post-actions:not(#_):not(#_):not(#_) { justify-content: space-between; gap: 0; max-width: 440px; }
 #hub-shell .post .post-actions > *:not(#_):not(#_) { order: 4; margin-left: 0; }
 #hub-shell .post .post-actions > :is([aria-label=返信], [data-ja-label=返信]):not(#_):not(#_) { order: 1; }
-#hub-shell .post .post-actions > .post-repost-wrap:not(#_):not(#_) { order: 2; }
+.post-quote-compose > textarea { display: block; width: 100%; min-height: 84px; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font-size: var(--type-subhead); line-height: 1.5; resize: vertical; }
+#hub-shell .post .post-actions > :is(.post-repost-wrap, [aria-label=リポスト], [data-ja-label=リポスト], [aria-label=引用], [data-ja-label=引用]):not(#_):not(#_) { order: 2; }
 #hub-shell .post .post-actions > :is([aria-label=いいね], [data-ja-label=いいね]):not(#_):not(#_) { order: 3; }
 #hub-shell .post .post-actions > :is([aria-label=ブックマーク], [data-ja-label=ブックマーク]):not(#_):not(#_) { order: 5; }
 #hub-shell .post .post-actions > :is([aria-label=共有], [data-ja-label=共有]):not(#_):not(#_) { order: 6; }

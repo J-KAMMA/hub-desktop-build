@@ -10,7 +10,16 @@ use tauri::webview::{WebviewBuilder, PageLoadEvent};
 use crate::hub_window;
 use crate::browser_bookmarks::{self, Favorite};
 pub(crate) mod reading;
+/// ハーネスの実行（hub_browser）がアクティブタブを読む・押す・入力する道。許可の判断は pi_tools.rs にある。
+pub(crate) mod ai_drive;
+pub(crate) mod capture;
 mod menu;
+#[cfg(windows)]
+mod harden;
+#[cfg(windows)]
+pub(crate) use harden::harden_main as harden_main_window;
+#[cfg(not(windows))]
+pub(crate) fn harden_main_window(_window: &tauri::WebviewWindow) {}
 #[path = "browser_tab_overlay.rs"]
 mod browser_tab_overlay;
 /// 右列ブラウザ（スマホ幅の専用webview）。タブ一覧には入れない。
@@ -127,6 +136,21 @@ fn internal_page_allowed(url: &tauri::Url, dev_origin: Option<&str>) -> bool {
     !is_internal_url(url, dev_origin) || url.path() == "/newtab.html"
 }
 
+/// Bundled pages load in a tab or the rail only when the app started the navigation (2026-12-04).
+pub(crate) static APP_NAVIGATION: crate::browser_hardening::AppNavigation = crate::browser_hardening::AppNavigation::new();
+
+/// External pages load only on a WebView2 runtime at or above the floor.
+fn external_pages_allowed(app: &AppHandle) -> bool {
+    #[cfg(windows)]
+    {
+        if harden::runtime_ok() { return true; }
+        let _ = app.emit_to(MAIN_LABEL, "browser-operation-error", "webview2_outdated");
+        false
+    }
+    #[cfg(not(windows))]
+    { let _ = app; true }
+}
+
 /// このアプリが接続しているHubのオリジン（HUB_APP_URL 考慮済み）。
 fn configured_hub_origin() -> String {
     let raw = hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
@@ -135,21 +159,79 @@ fn configured_hub_origin() -> String {
         .unwrap_or_else(|_| raw.trim_end_matches('/').to_owned())
 }
 
-/// Web版Hubのページか。アプリ内ブラウザは外部サイト専用で、Web版は
-/// 既定ブラウザで開くもの——アプリとWeb版は別製品として分ける。
-/// 接続先のオリジンに加えて本番 origin は常にHubとして扱う。
-fn is_hub_page(url: &tauri::Url) -> bool {
-    let origin = url.origin().ascii_serialization();
+/// Other Hubs' web origins the bundled main window opened (`browser_open_hub`). Kept on disk so restored
+/// tabs come back in the Hub profile. At most 64; the main Hub origins are always included separately.
+const HUB_ORIGINS_FILE: &str = "browser-hub-origins.json";
+static OTHER_HUB_ORIGINS: std::sync::LazyLock<Mutex<Vec<String>>> = std::sync::LazyLock::new(|| {
+    let saved = read_list::<String>(HUB_ORIGINS_FILE);
+    Mutex::new(saved.iter().filter_map(|raw| crate::browser_hardening::hub_origin_acceptable(raw)).take(64).collect())
+});
+/// Each tab's profile, fixed when its first webview is built (2026-12-12). Revived tabs keep it.
+static TAB_PROFILES: Mutex<std::collections::BTreeMap<u64, crate::browser_hardening::TabProfile>> = Mutex::new(std::collections::BTreeMap::new());
+
+fn hub_origins() -> Vec<String> {
+    let mut out = vec!["https://hub.jkamma.com".to_owned(), configured_hub_origin()];
+    if let Ok(others) = OTHER_HUB_ORIGINS.lock() { out.extend(others.iter().cloned()); }
+    out
+}
+
+fn remember_hub_origin(origin: &str) {
+    let Ok(mut others) = OTHER_HUB_ORIGINS.lock() else { return };
+    if hub_origins_contains_main(origin) || others.iter().any(|known| known == origin) { return; }
+    if others.len() >= 64 { others.remove(0); }
+    others.push(origin.to_owned());
+    write_list(HUB_ORIGINS_FILE, &others);
+}
+
+fn hub_origins_contains_main(origin: &str) -> bool {
     origin == "https://hub.jkamma.com" || origin == configured_hub_origin()
 }
 
-/// Hub宛の遷移を止めたことをメイン窓へ告げる。UI側が案内を出す。
-fn emit_hub_blocked(app: &AppHandle, url: &tauri::Url) {
-    let _ = app.emit_to(
-        MAIN_LABEL,
-        "browser-hub-blocked",
-        serde_json::json!({ "url": url.as_str() }),
-    );
+/// Web版Hubのページか（このHub・HUB_APP_URL・アプリが開いた他のHub）。2026-12-12 からアプリ内ブラウザの
+/// 通常のタブで開くが、ほかのサイトと分けた専用プロファイル（`BROWSER_HUB_PROFILE_ID`）に置く。
+/// 右列とAIの操作は引き続きHubを開かない。
+fn is_hub_page(url: &tauri::Url) -> bool {
+    tab_profile_for_url(url) == crate::browser_hardening::TabProfile::Hub
+}
+
+fn tab_profile_for_url(url: &tauri::Url) -> crate::browser_hardening::TabProfile {
+    crate::browser_hardening::profile_for_origin(&url.origin().ascii_serialization(), &hub_origins())
+}
+
+/// The tab's profile; assigned from `url` the first time and fixed afterwards.
+fn tab_profile(id: u64, url: &str) -> crate::browser_hardening::TabProfile {
+    use crate::browser_hardening::TabProfile;
+    let assigned = parse_target(url).map(|url| tab_profile_for_url(&url)).unwrap_or(TabProfile::Web);
+    let Ok(mut map) = TAB_PROFILES.lock() else { return TabProfile::Web };
+    *map.entry(id).or_insert(assigned)
+}
+
+/// Opens a Hub web page (this Hub or another Hub the main window names) in a focused in-app tab in the
+/// Hub profile (2026-12-12, owner-approved: Hub pages use the app's browser, not the OS browser).
+/// The main window switches to the browser view and enters with the URL.
+#[tauri::command]
+pub fn browser_open_hub(app: AppHandle, webview: tauri::Webview, url: String) -> Result<(), String> {
+    if webview.label() != MAIN_LABEL { return Err("browser_unavailable".into()); }
+    open_hub_page(&app, &url)
+}
+
+/// Closes the (unpinned) tabs still showing a page under `prefix`, e.g. a device-link approval page once
+/// the link is made. An empty prefix closes nothing.
+pub(crate) fn close_tabs_at(app: &AppHandle, prefix: &str) {
+    if prefix.is_empty() { return; }
+    let ids: Vec<u64> = with_tabs(|state| state.tabs.iter().filter(|tab| !tab.pinned && tab.url.starts_with(prefix)).map(|tab| tab.id).collect()).unwrap_or_default();
+    if ids.is_empty() { return; }
+    let handle = app.clone();
+    let _ = app.run_on_main_thread(move || { for id in ids { let _ = browser_close_tab(handle.clone(), id); } });
+}
+
+/// Rust-side callers (device-link approval) use the same path; the URL is built by Rust.
+pub(crate) fn open_hub_page(app: &AppHandle, url: &str) -> Result<(), String> {
+    let target = parse_target(url).ok_or("invalid_url")?;
+    let origin = crate::browser_hardening::hub_origin_acceptable(target.as_str()).ok_or("invalid_url")?;
+    remember_hub_origin(&origin);
+    let _ = app.emit_to(MAIN_LABEL, "browser-open-request", serde_json::json!({ "url": target.as_str(), "hub": true }));
+    Ok(())
 }
 
 // Opt-in hook counts only; neither navigation success nor page paint.
@@ -278,6 +360,9 @@ fn sync_fullscreen(app: &AppHandle, id: u64, contains: bool) {
         let _ = app.emit_to(MAIN_LABEL, "browser-operation-error", "fullscreen_failed");
         return;
     }
+    // The strip above the page is drawn by the bundled UI, with the origin the page cannot spoof.
+    let origin = with_tabs(|state| state.tabs.iter().find(|tab| tab.id == id).and_then(|tab| origin_of(&tab.url))).flatten().unwrap_or_default();
+    let _ = app.emit_to(MAIN_LABEL, "browser-fullscreen-notice", origin);
     layout(app);
     relayout_after_transition(app);
 }
@@ -337,6 +422,7 @@ pub fn browser_toggle_fullscreen(app: AppHandle, webview: tauri::Webview) -> Res
 fn leave_fullscreen(app: &AppHandle, id: Option<u64>, exit_page: bool) {
     let session = FULLSCREEN.lock().ok().and_then(|mut state| state.leave(id));
     let Some(session) = session else { return };
+    let _ = app.emit_to(MAIN_LABEL, "browser-fullscreen-notice", Option::<String>::None);
     // Release the state lock before native calls: resizing can reenter layout.
     if exit_page {
         if let Some(view) = app.get_webview(&format!("browser-tab-{}", session.id)) {
@@ -708,10 +794,18 @@ fn build_tab_webview(
         tab.page_load.as_ref().map(|observation| Arc::clone(&observation.child))
     }).flatten();
     let callback_child = load_child.clone();
-    let (private, desired_muted) = with_tabs(|state| state.tabs.iter().find(|tab| tab.id == id).map(|tab| (tab.private, tab.desired_muted))).flatten().unwrap_or_default();
+    let (private, desired_muted, tab_url) = with_tabs(|state| state.tabs.iter().find(|tab| tab.id == id).map(|tab| (tab.private, tab.desired_muted, tab.url.clone()))).flatten().unwrap_or_default();
+    // Hub web pages get their own profile; the rail never shows Hub and stays in the tabs profile.
+    let profile = if rail { crate::browser_hardening::TabProfile::Web } else { tab_profile(id, &tab_url) };
     let requested = target.clone();
     let target = if cfg!(windows) || private || desired_muted { WebviewUrl::App(NEW_TAB_PAGE.into()) } else { target };
-    let builder = WebviewBuilder::new(label, target).incognito(private).background_color(tauri::window::Color(10, 10, 12, 255));
+    // The bundled new-tab page is the app's own navigation; the one external or app load that follows is checked below.
+    APP_NAVIGATION.allow_once(id);
+    // Tabs and the rail keep their cookies and storage in a profile the bundled main window never sees;
+    // Hub web tabs use a second one that other sites' tabs never see (2026-12-12).
+    let builder = WebviewBuilder::new(label, target).incognito(private).profile_identifier(profile.profile_id()).background_color(tauri::window::Color(10, 10, 12, 255))
+        // Pages must not detect Hub Desktop: no Tauri globals (vendored wry origin guard), no chrome.webview.
+        .initialization_script_for_all_frames(crate::browser_hardening::HOST_TRACE_SCRUB);
     let builder = if rail { builder.user_agent(rail::MOBILE_UA) } else { builder };
     let builder = builder
         .on_document_title_changed(move |view, title| {
@@ -758,9 +852,16 @@ fn build_tab_webview(
         if !internal_page_allowed(&target, dev_origin.as_deref()) {
             return false;
         }
-        if !internal && is_hub_page(&target) {
-            emit_hub_blocked(&handle, &target);
-            return false;
+        // A bundled page loads only when the app started it; a page cannot navigate its tab to one.
+        if internal && !APP_NAVIGATION.take(id) { return false; }
+        if !internal && !external_pages_allowed(&handle) { return false; }
+        // A tab never changes profile: crossing between Hub web and other sites moves into a new tab.
+        if !internal {
+            let route = crate::browser_hardening::route_navigation(profile, &target.origin().ascii_serialization(), &hub_origins());
+            if route != crate::browser_hardening::NavigationRoute::Stay {
+                split_navigation(&handle, id, target.as_str());
+                return false;
+            }
         }
         // http/https と同梱ページ（tauri.localhost）以外
         // （data:, javascript:, file: など）は拒否し、外部への遷移だけを
@@ -1148,7 +1249,9 @@ fn layout_main(app: &AppHandle) {
         let inner = window.inner_size().ok()?;
         let monitor = window.current_monitor().ok().flatten().map(|m| (m.size().width, m.size().height));
         let (w, h) = crate::window_fit::fullscreen_extent((inner.width, inner.height), monitor, window.is_fullscreen().unwrap_or(false));
-        Some((id, (w, h)))
+        // A strip at the top stays uncovered: the bundled UI draws the page origin there, outside the page's reach.
+        let (y, h) = crate::browser_hardening::fullscreen_page_band(h, window.scale_factor().unwrap_or(1.0));
+        Some((id, (w, h, y)))
     });
     let labels = with_tabs(|state| {
         state.tabs.iter().map(|tab| (tab.id, tab.label.clone())).collect::<Vec<_>>()
@@ -1158,8 +1261,8 @@ fn layout_main(app: &AppHandle) {
         if let Some(webview) = app.get_webview(&label) {
             let hidden = MODAL_OCCLUDED.load(Ordering::SeqCst) || reading::occluded();
             let (position, size): (tauri::Position, tauri::Size) = match physical {
-                Some((w, h)) => (
-                    if hidden { LogicalPosition::new(-10_000.0, -10_000.0).into() } else { tauri::PhysicalPosition::new(0, 0).into() },
+                Some((w, h, y)) => (
+                    if hidden { LogicalPosition::new(-10_000.0, -10_000.0).into() } else { tauri::PhysicalPosition::new(0, y as i32).into() },
                     tauri::PhysicalSize::new(w, h).into(),
                 ),
                 None => (
@@ -1232,20 +1335,6 @@ pub async fn browser_mini_overlay(app: AppHandle, webview: tauri::Webview, x: f6
     tokio::time::timeout(Duration::from_secs(2), rx).await.map_err(|_| "browser_tab_overlay_unavailable")?.map_err(|_| "browser_tab_overlay_unavailable")?
 }
 
-/// ウォレット確認モーダルのあいだ、子webviewを画面外へ退ける。
-/// モーダルはメイン窓のDOMにあり、子webviewが全面を覆っていると
-/// 押せない・見えない。応答後に layout で元へ戻す。
-pub fn occlude_for_modal(app: &AppHandle, occluded: bool) {
-    if occluded { close_download_history(app); }
-    MODAL_OCCLUDED.store(occluded, Ordering::SeqCst);
-    if !occluded {
-        layout(app);
-        return;
-    }
-    leave_fullscreen(app, None, true);
-    layout(app);
-}
-
 /// 窓のリサイズにブラウザのレイアウトを追従させる。一度だけ登録する。
 /// 合わせ先はページが最後に通知した領域（BOUNDS）なので、窓をリサイズしても
 /// ページ側の ResizeObserver からの更新が届くまで旧領域のままになる。
@@ -1285,16 +1374,14 @@ fn enter(app: &AppHandle, rect: BrowserRect, initial: Option<tauri::Url>) {
                 return;
             };
             hook_resize(&handle, &window);
-            // Web版Hub宛の初期URLは開かない。アプリとWeb版は分けるので、
-            // ブロック通知だけ出して新規タブページへ落とす。
-            let initial = match initial {
-                Some(url) if is_hub_page(&url) => {
-                    emit_hub_blocked(&handle, &url);
-                    None
-                }
-                other => other,
-            };
             let spawned = with_tabs(|state| state.tabs.is_empty()).unwrap_or(true);
+            // A Hub web page, or any URL for the other profile, opens in its own new focused tab instead of
+            // replacing the active tab's page.
+            let active_profile = with_tabs(|state| state.tabs.iter().find(|tab| tab.id == state.active).map(|tab| (tab.id, tab.url.clone()))).flatten().map(|(id, url)| tab_profile(id, &url));
+            let (initial, split) = match initial {
+                Some(url) if !spawned && (is_hub_page(&url) || active_profile != Some(tab_profile_for_url(&url))) => (None, Some(url)),
+                other => (other, None),
+            };
             if spawned {
                 let (target, shown) = match &initial {
                     Some(url) => (WebviewUrl::External(url.clone()), url.to_string()),
@@ -1334,6 +1421,11 @@ fn enter(app: &AppHandle, rect: BrowserRect, initial: Option<tauri::Url>) {
                     if let Some(webview) = active_webview(&handle) {
                         let _ = webview.navigate(url);
                     }
+                }
+            }
+            if let Some(url) = split {
+                if let Err(code) = queue_tab_open(handle.clone(), Some(url.to_string()), false, true, None, None) {
+                    let _ = handle.emit_to(MAIN_LABEL, "browser-operation-error", code);
                 }
             }
             notify_tabs(&handle);
@@ -1722,7 +1814,7 @@ fn link_source(state: &TabState, id: u64) -> Option<&Tab> {
 
 fn popup_target(raw: &str) -> Option<tauri::Url> {
     if raw.len() > 32768 || raw.encode_utf16().count() > 8192 || raw.chars().any(char::is_control) { return None; }
-    tauri::Url::parse(raw).ok().filter(|url| matches!(url.scheme(), "http" | "https") && url.host_str().is_some() && url.username().is_empty() && url.password().is_none() && !is_hub_page(url) && !is_internal_url(url, None))
+    tauri::Url::parse(raw).ok().filter(|url| matches!(url.scheme(), "http" | "https") && url.host_str().is_some() && url.username().is_empty() && url.password().is_none() && !is_internal_url(url, None))
 }
 
 fn place_link_tab(state: &mut TabState, id: u64, source: u64) -> bool {
@@ -1744,9 +1836,29 @@ pub async fn browser_open_tab(app: AppHandle, webview: tauri::Webview, url: Stri
     tauri::async_runtime::spawn_blocking(move || rx.recv_timeout(Duration::from_secs(30))).await.map_err(|_| "tab_creation_failed")?.map_err(|_| "tab_creation_failed")?
 }
 
+/// The tab `id` tried to cross the Hub/web profile boundary: open the target in a new focused tab of the
+/// right profile instead. A blank new-tab page that only served as the starting point is closed afterwards.
+fn split_navigation(app: &AppHandle, id: u64, url: &str) {
+    let (private, blank) = with_tabs(|state| state.tabs.iter().find(|tab| tab.id == id).map(|tab| (tab.private, tab.url.is_empty() && !tab.pinned))).flatten().unwrap_or((false, false));
+    let (tx, rx) = std::sync::mpsc::channel();
+    if let Err(code) = queue_tab_open(app.clone(), Some(url.to_owned()), private, true, None, Some(tx)) {
+        let _ = app.emit_to(MAIN_LABEL, "browser-operation-error", code);
+        return;
+    }
+    if !blank { return; }
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        if !matches!(rx.recv_timeout(Duration::from_secs(30)), Ok(Ok(()))) { return; }
+        let _ = handle.clone().run_on_main_thread(move || {
+            if with_tabs(|state| state.tabs.iter().any(|tab| tab.id == id && tab.url.is_empty())).unwrap_or(false) {
+                let _ = browser_close_tab(handle, id);
+            }
+        });
+    });
+}
+
 fn queue_tab_open(app: AppHandle, url: Option<String>, private: bool, foreground: bool, source: Option<u64>, completion: Option<std::sync::mpsc::Sender<Result<(), String>>>) -> Result<(), String> {
     let target = url.as_deref().map(|raw| parse_target(raw).ok_or("invalid_url")).transpose()?;
-    if let Some(url) = target.as_ref().filter(|url| is_hub_page(url)) { emit_hub_blocked(&app, url); return Err("hub_origin_blocked".into()); }
     if with_tabs(|state| state.tabs.len() >= 64).unwrap_or(false) { return Err("tab_limit".into()); }
     // 子webviewからのinvokeはWebView2のWebResourceRequestedコールバック内側で
     // メインスレッド上に同期実行される。その内側で CreateCoreWebView2Controller
@@ -1769,11 +1881,6 @@ fn queue_tab_open(app: AppHandle, url: Option<String>, private: bool, foreground
             // 宛先指定が無ければローカルの新規タブページを開く。
             // ネットワークを待たないのでタブ生成が軽く、実際のページ読込は
             // そこからの遷移だけになる。
-            if let Some(url) = target.as_ref().filter(|url| is_hub_page(url)) {
-                emit_hub_blocked(&app, url);
-                if let Some(tx) = completion { let _ = tx.send(Err("hub_origin_blocked".into())); }
-                return;
-            }
             let (target, shown) = match target {
                 Some(url) => (WebviewUrl::External(url.clone()), url.to_string()),
                 None => (WebviewUrl::App(NEW_TAB_PAGE.into()), String::new()),
@@ -1867,10 +1974,7 @@ pub fn browser_activate_tab(app: AppHandle, id: u64) -> Result<(), String> {
 #[tauri::command]
 pub fn browser_navigate(app: AppHandle, url: String) -> Result<(), String> {
     let target = parse_target(&url).ok_or("invalid_url")?;
-    if is_hub_page(&target) {
-        emit_hub_blocked(&app, &target);
-        return Err("hub_origin_blocked".to_owned());
-    }
+    // A Hub page from a normal tab (or the reverse) is moved into a new tab by `on_navigation`.
     active_webview(&app)
         .ok_or("browser_unavailable")?
         .navigate(target)
@@ -1887,10 +1991,6 @@ fn address_tab_label(state: &TabState, id: u64) -> Result<String, String> {
 pub fn browser_navigate_from_address(app: AppHandle, webview: tauri::Webview, id: u64, url: String) -> Result<(), String> {
     if webview.label() != MAIN_LABEL || !native_tabs_interactive() { return Err("browser_unavailable".into()); }
     let target = parse_target(&url).ok_or("invalid_url")?;
-    if is_hub_page(&target) {
-        emit_hub_blocked(&app, &target);
-        return Err("hub_origin_blocked".into());
-    }
     let label = with_tabs(|state| address_tab_label(state, id)).ok_or("browser_unavailable")??;
     app.get_webview(&label).ok_or("browser_unavailable")?.navigate(target).map_err(|_| "navigation_failed".into())
 }
@@ -1918,6 +2018,7 @@ fn with_active_core(
 
 #[tauri::command]
 pub fn browser_back(app: AppHandle) -> Result<(), String> {
+    if let Some(active) = with_tabs(|state| state.active) { APP_NAVIGATION.allow_once(active); }
     #[cfg(windows)]
     {
         with_active_core(&app, |core| unsafe {
@@ -1935,6 +2036,7 @@ pub fn browser_back(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn browser_forward(app: AppHandle) -> Result<(), String> {
+    if let Some(active) = with_tabs(|state| state.active) { APP_NAVIGATION.allow_once(active); }
     #[cfg(windows)]
     {
         with_active_core(&app, |core| unsafe {
@@ -1952,6 +2054,7 @@ pub fn browser_forward(app: AppHandle) -> Result<(), String> {
 
 #[tauri::command]
 pub fn browser_reload(app: AppHandle) -> Result<(), String> {
+    if let Some(active) = with_tabs(|state| state.active) { APP_NAVIGATION.allow_once(active); }
     #[cfg(windows)]
     {
         with_active_core(&app, |core| unsafe {
@@ -1971,6 +2074,7 @@ pub fn browser_reload(app: AppHandle) -> Result<(), String> {
 /// 固定の引数で呼ぶだけで、ページの内容は読まない。呼べなければ普通の再読み込みに落とす。
 #[tauri::command]
 pub fn browser_hard_reload(app: AppHandle) -> Result<(), String> {
+    if let Some(active) = with_tabs(|state| state.active) { APP_NAVIGATION.allow_once(active); }
     #[cfg(windows)]
     {
         with_active_core(&app, |core| unsafe {
@@ -2129,7 +2233,7 @@ pub async fn browser_send_to_ai(webview: tauri::Webview, app: AppHandle, id: u64
 /// `with_webview` 経由でメインスレッドへ積み、結果はチャネルで受け取る。
 /// ここで受信待ちはしない（待つ側はメインスレッドを止めてはいけない）。
 #[cfg(windows)]
-fn call_devtools(
+pub(crate) fn call_devtools(
     webview: &tauri::Webview,
     method: String,
     params: String,
@@ -2165,7 +2269,7 @@ fn call_devtools(
 }
 
 #[cfg(not(windows))]
-fn call_devtools(
+pub(crate) fn call_devtools(
     _webview: &tauri::Webview,
     _method: String,
     _params: String,
@@ -2291,14 +2395,16 @@ fn accelerator_action(key: u32, ctrl: bool, shift: bool, alt: bool) -> Option<St
     // Chrome / Edge と同じ割り当て。Alt+D・F6 はアドレス欄、Ctrl+F5・Ctrl+Shift+R はキャッシュを使わない再読み込み。
     if alt && !ctrl && !shift { return match key { 37 => Some("back".into()), 39 => Some("forward".into()), 68 => Some("address".into()), _ => None }; }
     if key == 116 && !alt { return Some(if ctrl { "hard-reload" } else { "reload" }.into()); }
-    if key == 117 && !ctrl && !shift && !alt { return Some("address".into()); }
+    // F6 はページからタブ一覧へ、Shift+F6 はアドレス欄へ戻る（Chrome と同じ巡回）。
+    if key == 117 && !ctrl && !alt { return Some(if shift { "address" } else { "pane-tabs" }.into()); }
     if key == 122 && !ctrl && !shift && !alt { return Some("fullscreen".into()); }
+    if key == 114 && !ctrl && !alt { return Some(if shift { "find-previous" } else { "find-next" }.into()); }
     if !ctrl || alt { return None; }
     if matches!(key, 107 | 187) { return Some("zoom-in".into()); }
     if matches!(key, 109 | 189) { return Some("zoom-out".into()); }
-    if shift { return match key { 78 => Some("private-new".into()), 84 => Some("restore".into()), 9 => Some("previous".into()), 65 => Some("tabs".into()), 66 => Some("bookmarks-toggle".into()), 79 => Some("favorites".into()), 82 => Some("hard-reload".into()), _ => None }; }
+    if shift { return match key { 71 => Some("find-previous".into()), 78 => Some("private-new".into()), 84 => Some("restore".into()), 9 => Some("previous".into()), 65 => Some("tabs".into()), 66 => Some("bookmarks-toggle".into()), 79 => Some("favorites".into()), 82 => Some("hard-reload".into()), 83 => Some("screenshot".into()), _ => None }; }
     Some(match key {
-        76 => "address", 84 => "new", 87 => "close", 9 | 34 => "next", 33 => "previous", 70 => "find", 80 => "print", 82 => "reload", 48 => "zoom-reset",
+        76 => "address", 84 => "new", 87 => "close", 9 | 34 => "next", 33 => "previous", 70 => "find", 71 => "find-next", 80 => "print", 82 => "reload", 48 => "zoom-reset",
         72 => "history", 74 => "downloads", 68 => "favorite",
         49..=57 => return Some(format!("tab-{}", key - 48)), _ => return None,
     }.into())
@@ -2350,6 +2456,8 @@ fn hook_browser_shortcuts(app: &AppHandle, view: &tauri::Webview, id: u64) {
             if !matches!(kind, COREWEBVIEW2_KEY_EVENT_KIND_KEY_DOWN | COREWEBVIEW2_KEY_EVENT_KIND_SYSTEM_KEY_DOWN)
                 || !BROWSER_VISIBLE.load(Ordering::SeqCst) || !with_tabs(|state| state.active == id).unwrap_or(false) { return Ok(()); }
             let mut key = 0; args.VirtualKey(&mut key)?;
+            // Browser back/forward keys and Alt+Left/Right are WebView2's own history moves; they may land on the bundled new-tab page.
+            if matches!(key, 0xA6 | 0xA7) || (matches!(key, 0x25 | 0x27) && GetKeyState(0x12) < 0) { APP_NAVIGATION.allow_once(id); }
             if key == 27 && fullscreen_owner() == Some(id) {
                 args.SetHandled(true)?;
                 leave_fullscreen(&handle, Some(id), true);
@@ -2428,6 +2536,16 @@ pub fn browser_focus_controls(app: AppHandle) -> Result<(), String> {
     app.get_webview(MAIN_LABEL).ok_or("browser_unavailable")?.set_focus().map_err(|_| "focus_failed".into())
 }
 
+/// F6 の巡回で表示中のページへフォーカスを移す（Chrome と同じ: アドレス欄 → ページ → タブ一覧）。
+#[tauri::command]
+pub fn browser_focus_page(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
+    if webview.label() != MAIN_LABEL { return Err("browser_unavailable".into()); }
+    if !BROWSER_VISIBLE.load(Ordering::SeqCst) { return Err("browser_unavailable".into()); }
+    let id = with_tabs(|state| state.active).ok_or("browser_unavailable")?;
+    let view = app.get_webview(&format!("browser-tab-{id}")).ok_or("tab_not_found")?;
+    crate::no_activate::guard(|| view.set_focus()).map_err(|_| "focus_failed".into())
+}
+
 #[tauri::command]
 pub fn browser_focus_address(app: AppHandle, webview: tauri::Webview) -> Result<(), String> {
     if webview.label() != MAIN_LABEL { return Err("browser_unavailable".into()); }
@@ -2472,7 +2590,7 @@ pub fn browser_restore_tab(app: AppHandle) -> Result<(), String> {
             if !BROWSER_VISIBLE.load(Ordering::SeqCst) { return; }
             let Some(window) = app.get_window(MAIN_LABEL) else { return };
             let Some(saved) = with_tabs(|state| state.closed.pop()).flatten() else { return };
-            let Some(url) = parse_target(&saved.url).filter(|url| !is_hub_page(url)) else { return };
+            let Some(url) = parse_target(&saved.url) else { return };
             let blank = with_tabs(|state| (state.tabs.len() == 1).then(|| state.tabs.first().filter(|tab| tab.url.is_empty() && !tab.pinned).map(|tab| tab.id)).flatten()).flatten();
             if let Some(view) = spawn_tab_mode(&app, &window, WebviewUrl::External(url), &saved.url, false, saved.muted) {
                 let _ = view.set_zoom(saved.zoom);
@@ -2512,17 +2630,33 @@ fn find_expected_context(target: &BrowserMediaTarget, expected_url: &str, expect
     target.print && valid_print_context_token(expected_context_token)
         && target.url == expected_url && target.context_token == expected_context_token
 }
-fn find_result(raw: &str) -> Result<bool, String> {
+/// [何件目, 全件]（見つからないときは [0, 0]）。全件は表示されている文字だけを数え、上限は FIND_COUNT_CAP。
+const FIND_COUNT_CAP: u64 = 1000;
+/// __Q__ は JSON の文字列、__B__ は true/false、__CAP__ は上限に置き換える。
+/// 何件目かは、window.find が選んだ範囲より前にある一致の数 + 1（ノードをまたぐ一致でもずれない）。
+const FIND_SCRIPT: &str = r#"(()=>{const q=__Q__;if(!window.find(q,false,__B__,true,false,false,false))return [0,0];
+const n=q.toLocaleLowerCase(),sel=getSelection(),hit=sel&&sel.rangeCount?sel.getRangeAt(0):null;
+const skip=new Set(['SCRIPT','STYLE','NOSCRIPT','TEMPLATE','TEXTAREA','INPUT','SELECT']),seen=new Map();
+const shown=e=>{if(!e)return false;let v=seen.get(e);if(v===undefined){v=!skip.has(e.tagName)&&(typeof e.checkVisibility!=='function'||e.checkVisibility({visibilityProperty:true}));seen.set(e,v);}return v;};
+const walk=document.createTreeWalker(document.body||document.documentElement,NodeFilter.SHOW_TEXT);let total=0,before=0;
+for(let t=walk.nextNode();t&&total<__CAP__;t=walk.nextNode()){if(!shown(t.parentElement))continue;const s=t.data.toLocaleLowerCase();
+for(let i=s.indexOf(n);i!==-1&&total<__CAP__;i=s.indexOf(n,i+n.length)){total++;if(hit&&hit.comparePoint(t,i)<0)before++;}}
+total=Math.max(total,1);return [Math.min(before+1,total),total];})()"#;
+fn find_result(raw: &str) -> Result<(u32, u32), String> {
     if raw.len() > 65536 { return Err("find_unavailable".into()); }
-    eval_value(raw).map_err(|_| "find_unavailable".to_owned())?.as_bool().ok_or_else(|| "find_unavailable".into())
+    let value = eval_value(raw).map_err(|_| "find_unavailable".to_owned())?;
+    let pair = value.as_array().filter(|pair| pair.len() == 2).ok_or("find_unavailable")?;
+    let (Some(current), Some(total)) = (pair[0].as_u64(), pair[1].as_u64()) else { return Err("find_unavailable".into()) };
+    let valid = total <= FIND_COUNT_CAP && current <= total && (current == 0) == (total == 0);
+    if valid { Ok((current as u32, total as u32)) } else { Err("find_unavailable".into()) }
 }
 #[cfg(windows)]
-fn send_find_reply(sender: &Arc<Mutex<Option<tokio::sync::oneshot::Sender<Result<bool, String>>>>>, result: Result<bool, String>) {
+fn send_find_reply(sender: &Arc<Mutex<Option<tokio::sync::oneshot::Sender<Result<(u32, u32), String>>>>>, result: Result<(u32, u32), String>) {
     if let Some(tx) = sender.lock().ok().and_then(|mut slot| slot.take()) { let _ = tx.send(result); }
 }
 #[cfg(windows)]
 fn dispatch_find(view: &tauri::Webview, app: AppHandle, target: Arc<BrowserMediaTarget>, expression: String,
-    tx: tokio::sync::oneshot::Sender<Result<bool, String>>) {
+    tx: tokio::sync::oneshot::Sender<Result<(u32, u32), String>>) {
     use webview2_com::CallDevToolsProtocolMethodCompletedHandler;
     use windows_core::HSTRING;
     let sender = Arc::new(Mutex::new(Some(tx))); let failed = Arc::clone(&sender);
@@ -2553,12 +2687,12 @@ fn dispatch_find(view: &tauri::Webview, app: AppHandle, target: Arc<BrowserMedia
 }
 #[cfg(not(windows))]
 fn dispatch_find(_view: &tauri::Webview, _app: AppHandle, _target: Arc<BrowserMediaTarget>, _expression: String,
-    tx: tokio::sync::oneshot::Sender<Result<bool, String>>) {
+    tx: tokio::sync::oneshot::Sender<Result<(u32, u32), String>>) {
     let _ = tx.send(Err("find_unavailable".into()));
 }
 #[tauri::command]
 pub async fn browser_find(app: AppHandle, window: tauri::Webview, id: u64, query: String, backwards: bool,
-    expected_url: String, expected_context_token: String) -> Result<bool, String> {
+    expected_url: String, expected_context_token: String) -> Result<(u32, u32), String> {
     browser_media_guard(&window)?;
     if query.encode_utf16().count() > 200 || query.chars().any(char::is_control) { return Err("invalid_find_query".into()); }
     if !(1..=PAGE_LOAD_SAFE_INTEGER).contains(&id) || popup_target(&expected_url).is_none() || !valid_print_context_token(&expected_context_token) {
@@ -2567,9 +2701,10 @@ pub async fn browser_find(app: AppHandle, window: tauri::Webview, id: u64, query
     let (view, target) = capture_media_target(&app, id, true, Some(&expected_context_token))
         .map_err(|error| if error == "browser_print_unavailable" { "find_unavailable".to_owned() } else { "browser_tab_context_changed".to_owned() })?;
     if !find_expected_context(&target, &expected_url, &expected_context_token) { return Err("browser_tab_context_changed".into()); }
-    if query.is_empty() { return Ok(false); }
+    if query.is_empty() { return Ok((0, 0)); }
     let query = serde_json::to_string(&query).map_err(|_| "invalid_find_query")?;
-    let expression = format!("window.find({query}, false, {backwards}, true, false, false, false)");
+    // The query goes in last, so text it contains is never taken for a placeholder.
+    let expression = FIND_SCRIPT.replace("__B__", if backwards { "true" } else { "false" }).replace("__CAP__", &FIND_COUNT_CAP.to_string()).replace("__Q__", &query);
     let target = Arc::new(target); let (tx, rx) = tokio::sync::oneshot::channel();
     dispatch_find(&view, app, Arc::clone(&target), expression, tx);
     let found = tokio::time::timeout(Duration::from_secs(10), rx).await.map_err(|_| "find_unavailable")?.map_err(|_| "find_unavailable")??;
@@ -2630,7 +2765,9 @@ mod browser_quality_tests {
     #[test]
     fn pointer_window_requests_accept_only_credential_free_external_web_urls() {
         assert_eq!(popup_target("https://example.com/path?q=1").unwrap().as_str(),"https://example.com/path?q=1");
-        for value in ["", "example.com", "javascript:alert(1)", "data:text/html,x", "file:///C:/x", "about:blank", "https://user:pass@example.com", "http://tauri.localhost/newtab.html", "tauri://localhost/newtab.html", "https://hub.jkamma.com/", "https://example.com/\npath"] { assert!(popup_target(value).is_none(),"{value}"); }
+        for value in ["", "example.com", "javascript:alert(1)", "data:text/html,x", "file:///C:/x", "about:blank", "https://user:pass@example.com", "http://tauri.localhost/newtab.html", "tauri://localhost/newtab.html", "https://example.com/\npath"] { assert!(popup_target(value).is_none(),"{value}"); }
+        // 2026-12-12: a Hub page opened from a page becomes a Hub-profile tab instead of being refused.
+        assert!(popup_target("https://hub.jkamma.com/").is_some());
         assert!(popup_target(&format!("https://example.com/{}","x".repeat(8192))).is_none());
     }
     #[test]
@@ -2663,6 +2800,10 @@ mod browser_quality_tests {
         assert_eq!(accelerator_action(79, true, true, false).as_deref(), Some("favorites"));
         assert_eq!(accelerator_action(72, true, false, false).as_deref(), Some("history"));
         assert_eq!(accelerator_action(74, true, false, false).as_deref(), Some("downloads"));
+        assert_eq!(accelerator_action(114, false, false, false).as_deref(), Some("find-next"));
+        assert_eq!(accelerator_action(114, false, true, false).as_deref(), Some("find-previous"));
+        assert_eq!(accelerator_action(71, true, false, false).as_deref(), Some("find-next"));
+        assert_eq!(accelerator_action(71, true, true, false).as_deref(), Some("find-previous"));
         for (ctrl, shift, alt) in [(true, false, false), (false, true, false), (false, false, false), (true, true, true), (false, true, true)] {
             assert_eq!(accelerator_action(65, ctrl, shift, alt), None);
         }
@@ -2993,7 +3134,7 @@ fn decode_session(raw: &str) -> Option<SavedSession> {
     for tab in &saved.tabs {
         if validate_group(tab.group.clone()).ok() != Some(tab.group.clone()) { return None; }
         if !valid_zoom(tab.zoom) || tab.title.chars().count() > 300 || tab.title.chars().any(char::is_control) { return None; }
-        if !tab.url.is_empty() && !parse_target(&tab.url).is_some_and(|url| !is_hub_page(&url) && url.as_str() == tab.url) { return None; }
+        if !tab.url.is_empty() && !parse_target(&tab.url).is_some_and(|url| url.as_str() == tab.url) { return None; }
         if unpinned && tab.pinned { return None; }
         unpinned |= !tab.pinned;
     }
@@ -3004,7 +3145,24 @@ fn read_session() -> Option<SavedSession> {
     if std::fs::metadata(&path).ok()?.len() > 2_200_000 { return None; }
     decode_session(&std::fs::read_to_string(path).ok()?)
 }
-fn save_session() { let _ = save_session_checked(); }
+/// 保存はUIの主スレッドから外す（1回の原子的な書き込みと fsync で 3〜12ms。タブ1枚の作成中に何度も呼ばれる）。
+/// 要求をまとめ、1本の書き手が最新の状態だけを書く。状態の写しは SESSION_WRITE の内側で取るので、順序は崩れない。
+/// 終了時の保存（save_session_on_close）は今までどおり同期で、同じ錠で並ぶ。
+static SESSION_SAVE_REQUESTS: AtomicU64 = AtomicU64::new(0);
+static SESSION_SAVER_RUNNING: AtomicBool = AtomicBool::new(false);
+fn save_session() {
+    SESSION_SAVE_REQUESTS.fetch_add(1, Ordering::SeqCst);
+    if SESSION_SAVER_RUNNING.swap(true, Ordering::SeqCst) { return; }
+    let spawned = std::thread::Builder::new().name("browser-session-save".into()).spawn(|| loop {
+        let seen = SESSION_SAVE_REQUESTS.load(Ordering::SeqCst);
+        let _ = save_session_checked();
+        if SESSION_SAVE_REQUESTS.load(Ordering::SeqCst) != seen { continue; }
+        SESSION_SAVER_RUNNING.store(false, Ordering::SeqCst);
+        // A request that arrived after the check but saw the writer still running would be lost; take it over.
+        if SESSION_SAVE_REQUESTS.load(Ordering::SeqCst) == seen || SESSION_SAVER_RUNNING.swap(true, Ordering::SeqCst) { break; }
+    });
+    if spawned.is_err() { SESSION_SAVER_RUNNING.store(false, Ordering::SeqCst); let _ = save_session_checked(); }
+}
 /// After "clear all history" the previous launch's tabs must not come back from
 /// browser-session.json; the file is rewritten from the tabs open right now.
 fn forget_previous_session() {
@@ -3090,7 +3248,9 @@ mod session_tests {
     fn session_bounds_and_untrusted_fields() {
         let raw = r#"{"version":1,"active":0,"tabs":[{"url":"https://example.com/","title":"Example","pinned":true,"zoom":1.5}]}"#;
         assert!(decode_session(raw).is_some());
-        for bad in [raw.replace("\"version\":1", "\"version\":2"), raw.replace("\"active\":0", "\"active\":1"), raw.replace("1.5", "0.49"), raw.replace("https://example.com/", "file:///secret"), raw.replace("https://example.com/", "https://u:p@example.com/"), raw.replace("https://example.com/", "https://hub.jkamma.com/"), raw.replace("\"title\":\"Example\"", "\"title\":\"Example\",\"script\":\"x\"")] { assert!(decode_session(&bad).is_none(), "{bad}"); }
+        for bad in [raw.replace("\"version\":1", "\"version\":2"), raw.replace("\"active\":0", "\"active\":1"), raw.replace("1.5", "0.49"), raw.replace("https://example.com/", "file:///secret"), raw.replace("https://example.com/", "https://u:p@example.com/"), raw.replace("\"title\":\"Example\"", "\"title\":\"Example\",\"script\":\"x\"")] { assert!(decode_session(&bad).is_none(), "{bad}"); }
+        // 2026-12-12: saved Hub tabs are restored (into the Hub profile).
+        assert!(decode_session(&raw.replace("https://example.com/", "https://hub.jkamma.com/")).is_some());
         let tab = SavedTab { url: "".into(), title: "".into(), pinned: false, zoom: 1.0, group: None, muted: false };
         let mut s = SavedSession { version: 1, active: 0, tabs: vec![tab.clone(); 64] };
         assert!(decode_session(&serde_json::to_string(&s).unwrap()).is_some());
@@ -3579,6 +3739,8 @@ mod browser_access {
     }
     pub fn hook(app: &AppHandle, view: &tauri::Webview, tab: u64) {
         let app = app.clone();
+        // Autofill/password saving off, external launches/frames/certificates/auth locked down; a missing interface closes the view.
+        super::harden::install(&app, view, tab);
         let _ = view.with_webview(move |platform| unsafe {
             let Ok(core) = platform.controller().CoreWebView2() else { return };
             let popup_handle = app.clone();
@@ -3617,7 +3779,7 @@ mod browser_access {
                 let mut kind = COREWEBVIEW2_PERMISSION_KIND_UNKNOWN_PERMISSION; args.PermissionKind(&mut kind)?;
                 let visible = BROWSER_VISIBLE.load(Ordering::SeqCst) && with_tabs(|s| s.active == tab).unwrap_or(false);
                 let capacity = PERMISSIONS.with(|p| p.borrow().len() < 16);
-                if !visible || !capacity || origin.is_none() || top.is_none() || !(1..=12).contains(&kind.0) { args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?; return Ok(()); }
+                if !visible || !capacity || origin.is_none() || top.is_none() || !crate::browser_hardening::prompt_kind_allowed(kind.0) { args.SetState(COREWEBVIEW2_PERMISSION_STATE_DENY)?; return Ok(()); }
                 // Stored decisions apply to normal tabs only; a stored allow needs the requester to be the top-level origin.
                 let private = with_tabs(|s| s.tabs.iter().find(|t| t.id == tab).is_none_or(|t| t.private)).unwrap_or(true);
                 if !private {
@@ -3636,6 +3798,7 @@ mod browser_access {
                     if rows.len() >= 100 { if let Some(i) = rows.iter().position(|r| r.status != "pending") { rows.remove(i); } }
                     rows.push(SiteRequest { id, tab, origin: origin.unwrap(), top_origin: top.unwrap(), kind: kind.0, status: "pending".into() });
                 }
+                { let inner = handle.clone(); let _ = handle.run_on_main_thread(move || leave_fullscreen(&inner, None, true)); }
                 access_changed(&handle);
                 let timeout = handle.clone(); std::thread::spawn(move || { std::thread::sleep(Duration::from_secs(60)); let inner = timeout.clone(); let _ = timeout.run_on_main_thread(move || finish_permission(&inner, id, false, false)); });
                 Ok(())
@@ -3683,6 +3846,7 @@ mod browser_access {
                         operation.add_BytesReceivedChanged(&BytesReceivedChangedEventHandler::create(Box::new(move |op, _| { if let Some(op) = op { download_changed(&event_app, id, &op, true)?; } Ok(()) })), &mut 0)?;
                     }
                 }
+                { let inner = handle.clone(); let _ = handle.run_on_main_thread(move || leave_fullscreen(&inner, None, true)); }
                 access_changed(&handle);
                 Ok(())
             }));
@@ -3756,22 +3920,29 @@ async fn control_download(app: AppHandle, window: tauri::Webview, id: u64, actio
     #[cfg(not(windows))] { let _ = (app,window,id,action); Err("download_unavailable".into()) }
 }
 #[tauri::command]
-pub fn browser_reveal_download(id: u64) -> Result<(), String> {
+pub fn browser_reveal_download(webview: tauri::Webview, id: u64) -> Result<(), String> {
+    if webview.label() != MAIN_LABEL { return Err("browser_unavailable".into()); }
     let path = DOWNLOADS.lock().map_err(|_| "download_unavailable")?.iter().find(|r| r.id == id && r.status == "complete").and_then(|r| r.path.clone()).ok_or("download_not_complete")?;
     if !std::path::Path::new(&path).is_file() { return Err("download_file_missing".into()); }
-    #[cfg(windows)] { std::process::Command::new("explorer.exe").arg(format!("/select,{path}")).spawn().map_err(|_| "download_reveal_failed")?; }
+    // Full path under %WINDIR%, never a name looked up through PATH or the current directory.
+    #[cfg(windows)] {
+        let windir = std::env::var_os("SystemRoot").or_else(|| std::env::var_os("WINDIR")).ok_or("download_reveal_failed")?;
+        let explorer = std::path::Path::new(&windir).join("explorer.exe");
+        std::process::Command::new(explorer).arg(format!("/select,{path}")).spawn().map_err(|_| "download_reveal_failed")?;
+    }
     Ok(())
 }
 
-/// Files whose "open" would run code or change the system are never opened from the browser.
+/// "Open" is offered only for allowlisted file types; see the list below.
 fn download_open_blocked(path: &str) -> bool {
-    const BLOCKED: [&str; 50] = ["exe", "msi", "bat", "cmd", "com", "scr", "ps1", "vbs", "js", "jse", "wsf", "hta", "lnk", "reg", "cpl", "msc", "jar", "appx", "msix", "dll", "sys", "pif", "application", "gadget",
-        "vbe", "wsh", "wsc", "ws", "scf", "url", "inf", "ins", "isp", "msp", "mst", "msh", "msh1", "msh2", "mshxml", "ps1xml", "ps2", "psc1", "psc2", "psm1", "appxbundle", "msixbundle", "appinstaller", "jnlp", "cab", "drv"];
+    // Allowlist (2026-12-04): only plain documents, images, audio, video and archives are opened. Every other
+    // type, and anything unknown, is shown in its folder instead.
+    const ALLOWED: [&str; 21] = ["pdf", "png", "jpg", "jpeg", "gif", "webp", "avif", "txt", "csv", "mp3", "m4a", "wav", "flac", "ogg", "mp4", "webm", "mov", "docx", "xlsx", "pptx", "zip"];
     // Windows ignores trailing dots and spaces, so "a.exe. " is still an .exe.
     let name = path.rsplit(['\\', '/']).next().unwrap_or(path).trim_end_matches(['.', ' ']);
     // No extension at all: the shell would ask which program to use, so it is not opened either.
     let Some((_, ext)) = name.rsplit_once('.') else { return true };
-    BLOCKED.contains(&ext.trim().to_ascii_lowercase().as_str())
+    !ALLOWED.contains(&ext.trim().to_ascii_lowercase().as_str())
 }
 #[tauri::command]
 pub fn browser_open_download(webview: tauri::Webview, id: u64) -> Result<(), String> {
@@ -3797,10 +3968,14 @@ mod download_open_policy_tests {
     #[test]
     fn executable_and_script_downloads_are_not_opened() {
         for name in ["a.exe", "A.EXE", "setup.msi", "x.bat", "x.cmd", "x.com", "x.scr", "x.ps1", "x.vbs", "x.js", "x.jse", "x.wsf", "x.hta", "x.lnk", "x.reg", "x.cpl", "x.msc", "x.jar", "x.appx", "x.msix", "x.dll", "x.sys", "x.pif", "x.application", "x.gadget",
-            "a.exe.", "a.exe ", "a.pdf.exe", "C:\\Users\\me\\Downloads\\run.Exe", "noextension", ".exe", "C:/d/x.ps1"] {
+            "a.exe.", "a.exe ", "a.pdf.exe", "C:\\Users\\me\\Downloads\\run.Exe", "noextension", ".exe", "C:/d/x.ps1",
+            // Containers, shell-extension and launcher types that an allowlist must refuse (2026-12-04).
+            "x.iso", "x.img", "x.vhd", "x.vhdx", "x.chm", "x.xll", "x.library-ms", "x.searchconnector-ms", "x.settingcontent-ms", "x.diagcab", "x.msu", "x.website", "x.rdp", "x.wsb", "x.xbap", "x.ppkg", "x.mde", "x.ade", "x.adp", "x.hlp",
+            "x.docm", "x.xlsm", "x.pptm", "x.svg", "x.html", "x.htm", "x.xml", "x.py", "x.7z", "x.rar", "x.one", "x.pdf.lnk", "x.unknownext"] {
             assert!(download_open_blocked(name), "{name}");
         }
-        for name in ["a.pdf", "photo.JPG", "notes.txt", "C:\\Users\\me\\Downloads\\a.exe\\b.pdf", "archive.zip", "研究.docx", "a.exe.pdf"] {
+        for name in ["a.pdf", "photo.JPG", "notes.txt", "C:\\Users\\me\\Downloads\\a.exe\\b.pdf", "archive.zip", "研究.docx", "a.exe.pdf",
+            "x.png", "x.jpeg", "x.gif", "x.webp", "x.avif", "t.csv", "a.mp3", "a.m4a", "a.wav", "a.flac", "a.ogg", "v.mp4", "v.webm", "v.mov", "d.xlsx", "d.pptx"] {
             assert!(!download_open_blocked(name), "{name}");
         }
     }
@@ -4848,7 +5023,11 @@ mod browser_media_print_tests {
     }
     #[test]
     fn managed_find_returns_only_bounded_boolean_and_fixed_failures() {
-        for found in [true, false] { assert_eq!(find_result(&serde_json::json!({"result":{"type":"boolean","value":found}}).to_string()).unwrap(), found); }
+        for (current, total) in [(0u32, 0u32), (1, 1), (3, 7), (1000, 1000)] { assert_eq!(find_result(&serde_json::json!({"result":{"type":"object","value":[current, total]}}).to_string()).unwrap(), (current, total)); }
+        for bad in [serde_json::json!([0, 1]), serde_json::json!([1, 0]), serde_json::json!([8, 7]), serde_json::json!([1, 1001]), serde_json::json!([1]), serde_json::json!(true), serde_json::json!(3), serde_json::json!([-1, 2])] {
+            assert_eq!(find_result(&serde_json::json!({"result":{"type":"object","value":bad}}).to_string()).unwrap_err(), "find_unavailable");
+        }
+        assert!(FIND_SCRIPT.contains("__Q__") && FIND_SCRIPT.contains("__B__") && FIND_SCRIPT.contains("__CAP__"));
         for bad in ["{}".into(), "{broken".into(), serde_json::json!({"exceptionDetails":{"text":"private raw page exception"}}).to_string(),
             serde_json::json!({"result":{"value":"not boolean"}}).to_string(), " ".repeat(65537)] {
             assert_eq!(find_result(&bad).unwrap_err(), "find_unavailable");
@@ -5361,7 +5540,8 @@ mod browser_convention_tests {
     #[test]
     fn chrome_keys_map_to_the_same_actions() {
         assert_eq!(accelerator_action(68, false, false, true).as_deref(), Some("address"));
-        assert_eq!(accelerator_action(117, false, false, false).as_deref(), Some("address"));
+        assert_eq!(accelerator_action(117, false, false, false).as_deref(), Some("pane-tabs"));
+        assert_eq!(accelerator_action(117, false, true, false).as_deref(), Some("address"));
         assert_eq!(accelerator_action(117, true, false, false), None);
         assert_eq!(accelerator_action(116, false, false, false).as_deref(), Some("reload"));
         assert_eq!(accelerator_action(116, true, false, false).as_deref(), Some("hard-reload"));

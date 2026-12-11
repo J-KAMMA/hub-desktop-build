@@ -5,12 +5,12 @@
 import { resolvePurchaseHandoff } from "./ai-purchase-handoff.mjs";
 import { connectionModelRef } from "./pi-work-connection.mjs";
 
-const terminal = new Set(["done", "failed", "cancelled"]);
+const terminal = new Set(["done", "failed", "cancelled", "stopped_budget"]);
 export function piWorkIsTerminal(status) {
   return terminal.has(status);
 }
 
-const STATUS_LABELS = { running: "実行中", done: "返答終了", failed: "失敗", cancelled: "中断" };
+const STATUS_LABELS = { running: "実行中", done: "返答終了", failed: "失敗", cancelled: "中断", stopped_budget: "上限で停止" };
 export function piWorkStatusLabel(status, verification) {
   if (status === "done" && verification?.status === "passed") return "指定検証に合格";
   return STATUS_LABELS[status] ?? status ?? "不明";
@@ -56,7 +56,9 @@ export function isMissingCommandError(error) {
 const ERROR_TEXT = {
   workspace_not_found: "作業フォルダが見つかりません。共有の作業フォルダ設定を確認してください。",
   prompt_empty: "依頼内容を入力してください",
-  prompt_too_long: "依頼内容は8000文字以内にしてください",
+  run_budget_exhausted: "支払い上限に達したため止まりました",
+  run_budget_unset: "支払い上限を入れてください",
+  prompt_too_long: "依頼内容は16000文字以内にしてください",
   standard_engine_retired: "この作業は旧方式のため再開できません。新しい作業として始めてください。",
   legacy_engine_requires_resume: "新しい作業は Pi の道具の方式で始めます。旧会話の方式は、その会話を再開するときだけ使えます。",
   verification_requires_exec: "検証コマンドを使うにはコマンド実行を有効にしてください。",
@@ -90,8 +92,41 @@ const ERROR_TEXT = {
   best_of_unsupported: "複数回の試行は、新しい作業でだけ使えます。",
   best_of_workspace_too_large: "作業フォルダが大きすぎて、試行用の複製を作れません。",
   best_of_none_passed: "どの試行も検証に合格しませんでした。作業フォルダは変更していません。変更の最も小さい試行の差分を確認できます。",
-  best_of_workspace_changed: "試行中に作業フォルダのファイルが変わったため、結果を反映しませんでした。"
+  best_of_workspace_changed: "試行中に作業フォルダのファイルが変わったため、結果を反映しませんでした。",
+  codex_not_installed: "Codex が見つかりません。作業は始めていません。",
+  codex_version_too_old: "Codex の版が古いため使えません。更新してください。作業は始めていません。",
+  codex_version_unreadable: "Codex の版を読み取れないため使えません。作業は始めていません。",
+  codex_not_runnable: "Codex を起動できません。作業は始めていません。",
+  codex_app_server_missing: "この Codex には app-server がありません。更新してください。作業は始めていません。",
+  codex_windows_sandbox_unconfigured: "Codex の Windows サンドボックスが未設定のため使えません。作業は始めていません。",
+  codex_spawn_failed: "Codex を起動できませんでした。作業は始めていません。",
+  codex_resume_unavailable: "Codex の作業は続けられません。新しい作業として始めてください。",
+  codex_native_only: "Codex の作業は、このPCのデスクトップ画面からだけ始められます。",
+  codex_option_unsupported: "Codex では検証コマンド・型検査・複数回の試行は使えません。",
+  codex_policy_not_applied: "Codex が確認なしで動く設定だったため、作業を止めました。",
+  codex_process_exited: "Codex が途中で終了しました。",
+  codex_malformed_message: "Codex から読み取れない返事が届いたため、作業を止めました。",
+  codex_request_timeout: "Codex からの返事が時間内に届きませんでした。",
+  codex_turn_failed: "Codex の作業が失敗しました。",
+  codex_turn_interrupted: "Codex の作業が途中で止まりました。",
+  claude_not_installed: "Claude Code が見つかりません。作業は始めていません。",
+  claude_not_logged_in: "Claude Code にログインしていないため使えません。作業は始めていません。",
+  claude_login_unknown: "Claude Code のログイン状態を確認できません。作業は始めていません。",
+  claude_version_unreadable: "Claude Code の版を読み取れないため使えません。作業は始めていません。",
+  claude_not_runnable: "Claude Code を起動できません。作業は始めていません。",
+  claude_spawn_failed: "Claude Code を起動できませんでした。作業は始めていません。",
+  claude_native_only: "Claude Code の作業は、このPCのデスクトップ画面からだけ始められます。",
+  claude_option_unsupported: "Claude Code では検証コマンド・型検査・複数回の試行は使えません。",
+  claude_resume_unavailable: "この作業は続けられません。新しい作業として始めてください。",
+  claude_process_exited: "Claude Code が途中で終了しました。",
+  claude_message_too_long: "Claude Code から長すぎる返事が届いたため、作業を止めました。",
+  claude_turn_failed: "Claude Code の作業が失敗しました。"
 };
+/// `sonnet`, `opus` or `haiku` (also as `cli:claude/<alias>`), else nothing: Rust then uses sonnet.
+export function claudeModelAlias(value) {
+  const name = String(value ?? "").trim().toLowerCase().replace(/^(?:cli:claude|claude)\//, "");
+  return ["sonnet", "opus", "haiku"].includes(name) ? name : "";
+}
 export function piWorkErrorText(error) {
   const message = String(error ?? "");
   if (Object.hasOwn(ERROR_TEXT, message)) return ERROR_TEXT[message];
@@ -99,7 +134,7 @@ export function piWorkErrorText(error) {
   return message;
 }
 
-export const PI_WORK_MAX_PROMPT_CHARS = 8000;
+export const PI_WORK_MAX_PROMPT_CHARS = 16000;
 /// Same default as `pi_best_of.rs` (`DEFAULT_TOKEN_CAP`); Rust refuses a start
 /// whose `estimateTokens` differs from its own figure.
 export const PI_BEST_OF_TOKEN_CAP = 500000;
@@ -121,19 +156,37 @@ export function buildPiWorkRequest(form) {
   if (!workspace) throw new Error("作業フォルダを設定してください");
   const prompt = String(form?.prompt ?? "").trim();
   if (!prompt) throw new Error("依頼内容を入力してください");
-  if ([...prompt].length > PI_WORK_MAX_PROMPT_CHARS) throw new Error("依頼内容は8000文字以内にしてください");
+  if ([...prompt].length > PI_WORK_MAX_PROMPT_CHARS) throw new Error("依頼内容は16000文字以内にしてください");
+  // Codex (2026-11-20) asks before every command and file change itself, so no permission preset,
+  // model or connection applies to it, and it cannot resume or verify.
+  const codex = form?.engine === "codex";
+  // Claude Code (2026-12-05) asks the same way and may resume the run it just made; its model is only ever sonnet, opus or haiku.
+  const claude = form?.engine === "claude";
+  const external = codex || claude;
+  if (codex && form?.resumeRunId) throw new Error(ERROR_TEXT.codex_resume_unavailable);
   // A chosen "AIの接続" replaces the model field; Rust resolves it and reads the key.
-  const model = connectionModelRef(form?.connection, form?.connectionModel) ?? String(form?.model ?? "").trim();
+  const model = codex ? "" : claude ? claudeModelAlias(form?.model) : connectionModelRef(form?.connection, form?.connectionModel) ?? String(form?.model ?? "").trim();
   const request = {
     workspace,
     prompt,
-    allowWrite: Boolean(form?.allowWrite),
-    allowExec: Boolean(form?.allowExec),
-    allowHttp: Boolean(form?.allowHttp)
+    allowWrite: !external && Boolean(form?.allowWrite),
+    allowExec: !external && Boolean(form?.allowExec),
+    allowHttp: !external && Boolean(form?.allowHttp)
   };
   // An empty model is omitted so the backend-selected default
   // applies; sending "" would only be overwritten anyway.
   if (model) request.model = model;
+  // Harness market (DESIGN section 4): the per-asset cap and the private mark are part of the start, never of a tool. Rust clamps again.
+  if (form?.budget && typeof form.budget === "object" && Object.keys(form.budget).length) request.budget = { ...form.budget };
+  if (form?.privateRun === true) request.privateRun = true;
+  if (external) {
+    const unsupported = String(form?.verifyProgram ?? "").trim() || String(form?.verifyArgs ?? "").trim()
+      || (Array.isArray(form?.checkers) && form.checkers.length) || bestOfEstimate(form?.bestOf);
+    if (unsupported) throw new Error(`${codex ? "Codex" : "Claude Code"} では検証コマンド・型検査・複数回の試行は使えません`);
+    request.engine = codex ? "codex" : "claude";
+    if (claude && form?.resumeRunId) request.resumeRunId = String(form.resumeRunId);
+    return request;
+  }
   const program = String(form?.verifyProgram ?? "").trim();
   const args = String(form?.verifyArgs ?? "").split(/\r?\n/).map((arg) => arg.trim()).filter(Boolean);
   if (args.length && !program) throw new Error("検証コマンドのプログラムを入力してください");

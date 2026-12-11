@@ -12,7 +12,7 @@
   --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
   /* 読み物の字（2026-11-10）。記事の本文・投稿の詳細の本文・内容の見出しだけに使う明朝／セリフ。同梱はせず、端末にある字だけを順に当てる。
      操作部品（ボタン・一覧・入力）は --font-ui のまま。使うのは paper と charcoal（desktop-calm.css）。 */
-  --font-reading: "Iowan Old Style", Georgia, "Noto Serif JP", "BIZ UDPMincho", "Yu Mincho", "Hiragino Mincho ProN", serif;
+  --font-reading: var(--font-ui); /* 2026-12-10 owner: no serif; reading text uses the UI sans */
   font-family: var(--font-ui);
 
   /* 統一デザインシステム（docs/hub-ui-reference/DESIGN-SYSTEM.md §2〜§3）。Web の apps/hub/app/v2/x-templates.css の
@@ -195,6 +195,8 @@ html[data-theme="light"] {
   --warning-text: #745719;
   --danger-bg: #fff0f1;
   --danger-text: #a43743;
+  --caption-close-bg: #c42b1c;
+  --caption-close-fg: #ffffff;
   --overlay: rgba(0, 0, 0, .4);
 
   --material-bar: color-mix(in srgb, var(--bg) 72%, transparent);
@@ -217,6 +219,10 @@ html[data-theme="light"] {
   --media-badge-bg: color-mix(in srgb, var(--media-app-bg) 78%, transparent);
   --media-badge-text: var(--media-app-text);
   --media-outline: color-mix(in srgb, var(--text) 8%, transparent);
+  /* Scrolling video comments (danmaku): light text, a dark outline that keeps it readable on any frame, a ring for your own. Same in both themes: it sits on video. */
+  --danmaku-text: var(--media-app-text);
+  --danmaku-outline: color-mix(in srgb, var(--media-app-bg) 90%, transparent);
+  --danmaku-own-ring: color-mix(in srgb, var(--media-app-text) 75%, transparent);
 
   --elevation-1: 0 1px 2px color-mix(in srgb, var(--text) 8%, transparent), 0 6px 16px color-mix(in srgb, var(--text) 8%, transparent);
   --elevation-2: 0 2px 6px color-mix(in srgb, var(--text) 10%, transparent), 0 16px 40px color-mix(in srgb, var(--text) 14%, transparent);
@@ -241,6 +247,8 @@ html:not([data-theme]) {
   --warning-text: #ead084;
   --danger-bg: #3b252b;
   --danger-text: #f3a8b1;
+  --caption-close-bg: #c42b1c;
+  --caption-close-fg: #ffffff;
   --overlay: rgba(0, 0, 0, .6);
 
   --material-bar: color-mix(in srgb, var(--bg) 70%, transparent);
@@ -262,6 +270,10 @@ html:not([data-theme]) {
   --media-badge-bg: color-mix(in srgb, var(--media-app-bg) 78%, transparent);
   --media-badge-text: var(--media-app-text);
   --media-outline: color-mix(in srgb, var(--text) 12%, transparent);
+  /* Scrolling video comments (danmaku): light text, a dark outline that keeps it readable on any frame, a ring for your own. Same in both themes: it sits on video. */
+  --danmaku-text: var(--media-app-text);
+  --danmaku-outline: color-mix(in srgb, var(--media-app-bg) 90%, transparent);
+  --danmaku-own-ring: color-mix(in srgb, var(--media-app-text) 75%, transparent);
 
   --elevation-1: 0 0 0 1px var(--line);
   --elevation-2: 0 0 0 1px var(--line), 0 16px 40px color-mix(in srgb, var(--media-app-bg) 60%, transparent);
@@ -276,84 +288,99 @@ html:not([data-theme]) {
 /* ==== 落ち着いた暖色の既定（2026-11-10、所有者の決定「claudeのアプリと同じ規格で全部作ればよくね」→「見た目ね」）====
    既定の見た目は paper（明）と charcoal（暗）の 2 つ。「端末に合わせる」（既定）は Windows が明るければ paper、暗ければ charcoal。
    それまでの既定（黒金 = noir、金は線だけ）は選べるテンプレートとして残す。
-   地は暖かい生成りと暖かい炭色。面の段差は小さく、線は細く薄い。強調は弁柄色（べんがら）1 色で、主ボタンの面と焦点の輪に使う。
-   弁柄色は Hub が自分で選んだ色（明 #a3482a、暗 #e2885a）。他社の商標色・ロゴ・専用書体は使わない。
+   地は暖かい生成りと暖かい炭色。面の段差は小さく、線は細く薄い。強調は青 1 色で、主ボタンの面と焦点の輪に使う（2026-12-10 の所有者の決定「一般的な色遣いにしたら」。OKLCH 255°）。
+  他社の商標色・ロゴ・専用書体は使わない。
+   paper と charcoal の色の値は apps/hub/scripts/derive-palette.ts が基準から導いて書く（apps/hub/docs/color-system.md「Paper の導き方」）。
    線・面は金（色相 30〜55）に見えないよう、彩度の幅を 20 以下に抑える（template-contrast.test.mjs）。 */
 [data-template="paper"] {
-  --accent-base: #a3482a;
-  --accent-base-hover: #923f24;
-  --accent-base-active: #82371f;
-  --accent-link: #8f3d22;
-  --bg: #f6f3ea;
-  --panel: #f0ece1;
-  --surface-raised: #fcfaf5;
-  --surface-sunken: #ebe7dc;
-  --content-surface: #f6f3ea;
-  --content-surface-hover: #f0ece1;
-  --content-nested: #f0ece1;
-  --interactive: #ece8dd;
-  --interactive-hover: #e4e0d4;
-  --selected: #dedacd;
-  --line: #d3cfc3;
-  --line-strong: #878276;
-  --sc-field: #858177;
-  --text: #26231d;
-  --muted: #524d44;
-  --text-meta: #5f5a50;
+  --accent-base: #1d60ad;
+  --accent-base-hover: #07519d;
+  --accent-base-active: #004387;
+  --accent-link: #1d60ad;
+  --bg: #f7f5ee;
+  --panel: #f1eee8;
+  --surface-raised: #fefcf5;
+  --surface-sunken: #eae8e1;
+  --content-surface: #f7f5ee;
+  --content-surface-hover: #f1eee8;
+  --content-nested: #f1eee8;
+  --interactive: #eae8e1;
+  --interactive-hover: #e3e1db;
+  --selected: #dddbd4;
+  --line: #8a8882;
+  --line-strong: #6e6c67;
+  --sc-field: #86847f;
+  --text: #282622;
+  --muted: #44423d;
+  --text-meta: #61605a;
   --action: var(--accent-base);
   --action-hover: var(--accent-base-hover);
   --action-active: var(--accent-base-active);
-  --action-text: #fffdf8;
+  --action-text: #fefcf5;
   --link-color: var(--accent-link);
   --emphasis: var(--action);
-  --focus-ring: #a3482a;
+  --focus-ring: #1d60ad;
   --material-mica-tint: color-mix(in srgb, var(--bg) 92%, transparent);
+  --positive-bg: #f5fff6;
+  --positive-text: #21843c;
+  --warning-bg: #fffbf7;
+  --warning-text: #a16600;
+  --danger-bg: #fffbfa;
+  --danger-text: #bc504c;
+  --reaction-like: #cb5e6f;
 }
 [data-template="paper"][data-crisp] {
-  --text: #14120e;
-  --muted: #3f3b33;
-  --text-meta: #4a463d;
-  --line: #bdb8ab;
-  --line-strong: #6d695e;
+  --text: #1e1d18;
+  --muted: #393832;
+  --text-meta: #56544f;
+  --line: #86847f;
+  --line-strong: #63615b;
 }
 
 html:not([data-template]),
 [data-template="charcoal"] {
-  --accent-base: #e2885a;
-  --accent-base-hover: #ea9a70;
-  --accent-base-active: #d27a4d;
-  --accent-link: #eba27c;
-  --bg: #23221f;
-  --panel: #1d1c1a;
-  --surface-raised: #2e2d29;
-  --surface-sunken: #1a1917;
-  --content-surface: #23221f;
-  --content-surface-hover: #2a2926;
-  --content-nested: #2a2926;
-  --interactive: #2c2b27;
-  --interactive-hover: #363531;
-  --selected: #383733;
-  --line: #3f3d38;
-  --line-strong: #7f7b71;
-  --sc-field: #7c786f;
-  --text: #ebe7de;
-  --muted: #bab5aa;
-  --text-meta: #aba69b;
+  --accent-base: #9cc7ff;
+  --accent-base-hover: #b8d7ff;
+  --accent-base-active: #8db7ee;
+  --accent-link: #9cc7ff;
+  --bg: #1e1d18;
+  --panel: #171611;
+  --surface-raised: #2d2b26;
+  --surface-sunken: #110f0b;
+  --content-surface: #1e1d18;
+  --content-surface-hover: #26241f;
+  --content-nested: #26241f;
+  --interactive: #34332e;
+  --interactive-hover: #3c3a35;
+  --selected: #44423d;
+  --line: #6b6963;
+  --line-strong: #97958f;
+  --sc-field: #7f7d77;
+  --text: #e0ded7;
+  --muted: #c8c6c0;
+  --text-meta: #b1afa8;
   --action: var(--accent-base);
   --action-hover: var(--accent-base-hover);
   --action-active: var(--accent-base-active);
-  --action-text: #1f1a16;
+  --action-text: #171611;
   --link-color: var(--accent-link);
   --emphasis: var(--action);
-  --focus-ring: #e2885a;
+  --focus-ring: #9cc7ff;
   --material-mica-tint: color-mix(in srgb, var(--bg) 58%, transparent);
+  --positive-bg: #1f3021;
+  --positive-text: #85cb8f;
+  --warning-bg: #372818;
+  --warning-text: #ebb16c;
+  --danger-bg: #3b2422;
+  --danger-text: #fda19a;
+  --reaction-like: #e08792;
 }
 [data-template="charcoal"][data-crisp] {
-  --text: #ffffff;
-  --muted: #d2cdc2;
-  --text-meta: #c4bfb4;
-  --line: #4d4b45;
-  --line-strong: #9a968b;
+  --text: #edebe5;
+  --muted: #d5d3cc;
+  --text-meta: #bdbbb5;
+  --line: #76746f;
+  --line-strong: #a3a19b;
 }
 
 /* ==== 5 つのカラーテンプレート（2026-11-02、旦那様の決定）====
@@ -364,6 +391,27 @@ html:not([data-template]),
 
 /* light: 白い地、黒い字、黒い線（2026-11-02 所有者「ライトはグレーじゃなくて白黒がいい」）。
    青の強調も灰色の面も使わない。押した・選んだの面だけは、白に近いごく薄い面で示す。 */
+/* Paper/Charcoal status colours: html:is(...) has the same weight (0,1,1) as html[data-theme] above and comes later, so it wins.
+   Values mirror the template blocks above; apps/hub/scripts/derive-palette.ts writes both. */
+html:is([data-template="paper"]) {
+  --positive-bg: #f5fff6;
+  --positive-text: #21843c;
+  --warning-bg: #fffbf7;
+  --warning-text: #a16600;
+  --danger-bg: #fffbfa;
+  --danger-text: #bc504c;
+  --reaction-like: #cb5e6f;
+}
+html:is([data-template="charcoal"]) {
+  --positive-bg: #1f3021;
+  --positive-text: #85cb8f;
+  --warning-bg: #372818;
+  --warning-text: #ebb16c;
+  --danger-bg: #3b2422;
+  --danger-text: #fda19a;
+  --reaction-like: #e08792;
+}
+
 [data-template="light"] {
   --accent-base: #000000;
   --accent-base-hover: #000000;
@@ -626,7 +674,7 @@ html:is([data-template="noir"], [data-template="ivory"]) .chip.on { background: 
   --sc-input-bg-hover: transparent;
   --sc-ring: var(--focus-ring);
   --sc-ring-soft: var(--focus-ring-soft);
-  --sc-overlay: color-mix(in srgb, var(--bg) 60%, transparent);
+  --sc-overlay: color-mix(in srgb, var(--bg) 40%, transparent);
   --sc-sidebar: var(--panel);
   --sc-sidebar-foreground: var(--text);
   --sc-sidebar-primary: var(--text);

@@ -130,7 +130,6 @@ test('AI settings can delete all work records after confirmation', async () => {
   const panel = createAiRecordsPanel({ document, invoke: async (name) => { calls.push(name); }, onDeleted: () => { deleted += 1; } });
   document.body.append(panel.element);
   assert.match(document.body.textContent, /90日/);
-  assert.match(document.body.textContent, /20件/);
   [...document.querySelectorAll('button')].find((b) => b.textContent === 'AIの作業記録をすべて消す').click();
   assert.deepEqual(calls, []);
   [...document.querySelectorAll('button')].find((b) => b.textContent === '消す').click(); await tick();

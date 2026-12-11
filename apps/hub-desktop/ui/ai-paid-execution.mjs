@@ -1,12 +1,12 @@
-// Paid AI execution (x402 pay-per-use through the device wallet) is switched off.
-// Owner decision 2026-10-15: 「AIの有料実行っていらない」.
+// The jkamma AI Worker's paid commands (ai_catalog, ai_call, ai_pay_and_call) stay closed. In them jkamma would be the seller,
+// which needs the 特商法 seller display, a final confirmation screen and the owner's 「出す」 first
+// (docs/hub-harness-market/DESIGN.md section 8, owner decision 2 of 2026-11-30).
 //
-// The code stays behind this one constant so it can return without a rewrite.
-// With it false: the "AI ツール" card in the AI view is hidden, the three native
-// commands below are refused by the UI invoke guard, and therefore the wallet
-// network-switch prompt can never be raised for an AI payment. Free and local
-// AI (Pi work, local models, the right-rail AI hand-off) is unaffected.
-export const AI_PAID_EXECUTION = false;
+// This replaces the blanket AI_PAID_EXECUTION switch of 2026-10-15: the market commands and the harness commands are allowed by
+// the 2026-11-26 rule and are not governed by this constant. With it false: the "AI ツール" card in the AI view is hidden, the
+// three native commands below are refused by the UI invoke guard, and therefore the wallet network-switch prompt can never be
+// raised for a jkamma AI Worker payment. Free and local AI (Pi work, local models) is unaffected.
+export const JKAMMA_AI_WORKER_SALES = false;
 
 // Tauri commands that exist only for paid AI execution.
 export const PAID_AI_COMMANDS = Object.freeze(["ai_catalog", "ai_call", "ai_pay_and_call"]);

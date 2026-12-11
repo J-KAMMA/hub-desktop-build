@@ -32,7 +32,7 @@ async fn assertion(base:&str)->Result<String,String> {
     crate::desktop_account::assertion_if_registered(base).await?.ok_or("desktop_connection_required".into())
 }
 fn client()->Result<reqwest::Client,String> {
-    reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(70)).build().map_err(|_|"research_pdf_client_unavailable".into())
+    crate::anon_http::shared_client(crate::tor_net::Dest::Hub, std::time::Duration::from_secs(70), true).map_err(|_|"research_pdf_client_unavailable".into())
 }
 fn rejection(operation:&str,status:reqwest::StatusCode)->String {format!("research_pdf_{operation}_rejected:{}:",status.as_u16())}
 

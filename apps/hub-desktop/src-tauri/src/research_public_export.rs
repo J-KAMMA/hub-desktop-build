@@ -143,7 +143,7 @@ fn validate(packet: &Packet, origin_value: &str, id: &str) -> Result<(), String>
     let p = &packet.project;
     if packet.protocol != "hub.research-fork.v1"
         || p.id != id
-        || packet.href != format!("{origin}/v2/research/{id}")
+        || !(packet.href == format!("{origin}/v2/research/{id}") || packet.href == format!("{origin}/research/{id}"))
         || !hash(&packet.snapshot_hash)
         || packet.documents.len() > 20
         || !width(&p.title, 3, 240)
@@ -232,10 +232,7 @@ fn response_status(status: u16) -> Result<(), String> {
 }
 pub(crate) async fn read(origin_value: &str, id: &str) -> Result<Packet, String> {
     let url = route(origin_value, id)?;
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(8))
-        .build()
+    let client = crate::anon_http::shared_client(crate::tor_net::Dest::Hub, Duration::from_secs(8), true)
         .map_err(|_| UNAVAILABLE)?;
     let mut response = client
         .get(url)
@@ -409,6 +406,19 @@ mod tests {
                 .snapshot_hash,
             packet.snapshot_hash
         );
+    }
+    #[test]
+    fn packet_href_is_accepted_with_and_without_v2_but_not_for_another_project() {
+        for href in [format!("{ORIGIN}/v2/research/{ID}"), format!("{ORIGIN}/research/{ID}")] {
+            let mut value = fixture();
+            value["href"] = json!(href);
+            assert!(parse(&rehash(value)).is_ok(), "{href}");
+        }
+        for href in [format!("{ORIGIN}/research/rp_22222222222222222222222222222222"), format!("{ORIGIN}/v2/research/{ID}/x")] {
+            let mut value = fixture();
+            value["href"] = json!(href);
+            assert!(parse(&rehash(value)).is_err(), "{href}");
+        }
     }
     #[test]
     fn shared_protocol_integral_json_float_and_exponent_head_canonicalize_like_js() {

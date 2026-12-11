@@ -6,12 +6,12 @@
 #view-ai .piw-title .piw-workspace { width: auto; max-width: 200px; min-height: 32px; flex: 0 1 auto; justify-content: flex-start; gap: var(--space-2); padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); font-size: var(--type-subhead); font-weight: 400; }
 #view-ai .piw-title .piw-workspace:hover { background: var(--interactive); color: var(--text); }
 #view-ai .piw-crumb { flex: none; color: var(--muted); font-size: var(--type-subhead); }
-#view-ai .piw-title h2:not([hidden]) { min-width: 0; max-width: none; flex: 0 1 auto; margin: 0 var(--space-1) 0 0; overflow: hidden; color: var(--text); font-size: var(--type-subhead); font-weight: 400; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
+#view-ai .piw-title h2:not([hidden]) { min-width: 0; max-width: none; flex: 0 1 auto; margin: 0; margin-inline-end: var(--space-1); overflow: hidden; color: var(--text); font-size: var(--type-subhead); font-weight: 400; line-height: 1.4; text-overflow: ellipsis; white-space: nowrap; }
 #view-ai #pi-work-status { display: inline-flex; height: 20px; flex: none; align-items: center; padding: 0 var(--space-2); border-radius: var(--radius-pill); background: var(--interactive); color: var(--muted); font-size: var(--type-caption); line-height: 1; white-space: nowrap; }
 #view-ai #pi-work-status[hidden] { display: none; }
 #view-ai #pi-work-status[data-state="running"] { color: var(--action); }
 #view-ai #pi-work-status[data-state="waiting"] { background: var(--warning-bg); color: var(--warning-text); }
-#view-ai #pi-work-status[data-state="ok"] { color: var(--positive); }
+#view-ai #pi-work-status[data-state="ok"] { color: var(--positive-text); }
 #view-ai #pi-work-status[data-state="failed"] { color: var(--danger); }
 #view-ai #pi-work-new { flex: none; margin-left: auto; border: 0; background: transparent; color: var(--muted); font-size: var(--type-subhead); }
 #view-ai #pi-work-new:hover { background: var(--interactive); color: var(--text); }
@@ -90,21 +90,7 @@
 .piw-dot[data-state="ok"] { background: var(--positive); }
 .piw-dot[data-state="failed"] { background: var(--danger); }
 
-/* ---- Empty state: heading, folder line, composer centred (~38% from the top), recent rows below ----
-   The timeline wrappers become transparent so the composer card can sit between the heading and the recent list. */
-#view-ai .piw-shell.is-new { justify-content: flex-start; }
-#view-ai .piw-shell.is-new .piw-timeline-wrap, #view-ai .piw-shell.is-new .piw-timeline, #view-ai .piw-shell.is-new .piw-empty { display: contents; }
-#view-ai .piw-shell.is-new .piw-empty strong { order: 1; margin: clamp(var(--space-4), 8vh, var(--space-8)) 0 var(--space-1); color: var(--text); font-size: var(--type-title3); font-weight: var(--weight-bold); line-height: var(--lh-title3); text-align: center; }
-#view-ai .piw-shell.is-new .piw-empty > span { order: 2; margin: 0 0 var(--space-4); color: var(--muted); font-size: var(--type-subhead); text-align: center; }
-#view-ai .piw-shell.is-new .piw-empty-workspace:not([hidden]) { order: 3; display: inline-flex; align-self: center; min-height: 32px; align-items: center; margin: -8px 0 var(--space-4); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: var(--interactive); color: var(--text); font-size: var(--type-subhead); cursor: pointer; }
-#view-ai .piw-shell.is-new .piw-empty-workspace[hidden] { display: none; }
-#view-ai .piw-shell.is-new #pi-work-error, #view-ai .piw-shell.is-new #pi-work-resume { order: 4; }
-#view-ai .piw-shell.is-new .piw-composer { order: 5; }
-#view-ai .piw-shell.is-new .piw-empty-recent { order: 6; display: grid; width: 100%; max-width: 720px; gap: 2px; margin: var(--space-6) auto 0; }
-#view-ai .piw-empty-recent-item { display: grid; width: 100%; min-height: 32px; grid-template-columns: 7px minmax(0, 1fr) auto; align-items: center; gap: var(--space-2); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: var(--type-subhead); text-align: left; cursor: pointer; }
-#view-ai .piw-empty-recent-item:hover:not(:disabled) { background: var(--interactive); }
-#view-ai .piw-empty-recent-item > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#view-ai .piw-empty-recent-item > small { color: var(--muted); font-size:var(--type-caption); }
+/* 新しい作業の中央寄せは ai-work.css。最近の作業の一覧は左の列の1か所だけ。 */
 
 /* After the first run starts the composer settles at the bottom; the motion is skipped for reduced-motion users. */
 @media (prefers-reduced-motion: no-preference) {
@@ -127,7 +113,7 @@
 /* ===== AI screen, 2026-11-05 (owner-approved): layout after a calm chat layout. Tokens only. =====
    One centred column; empty state is a vertically centred greeting + one large input card; the
    user's turns are soft bubbles, the assistant's output is plain text. Separation by whitespace. */
-#hub-shell #view-ai .piw-shell:not(#_):not(#_):not(#_) { --ai-col: 760px; align-items: center; }
+#hub-shell #view-ai .piw-shell:not(#_):not(#_):not(#_) { --ai-col: 736px; align-items: center; }
 #hub-shell #view-ai .piw-shell > *:not(#_):not(#_):not(#_) { width: min(100%, var(--ai-col)); }
 #hub-shell #view-ai .piw-shell > .piw-timeline-wrap:not(#_):not(#_):not(#_) { width: 100%; }
 #hub-shell #view-ai .piw-head:not(#_):not(#_):not(#_) { border-bottom: 0; }
@@ -147,20 +133,11 @@
 #hub-shell #view-ai .piw-composer .piw-chip.is-attention:not(#_):not(#_):not(#_) { background: transparent; box-shadow: inset 0 0 0 1px var(--emphasis); color: var(--text); }
 #hub-shell #view-ai .piw-composer .piw-popover .piw-chip:not(#_):not(#_):not(#_) { border-radius: var(--radius-sm); }
 
-/* Empty state: greeting and card centred in the column (header and the second folder button are gone). */
-#hub-shell #view-ai .piw-shell.is-new:not(#_):not(#_):not(#_) { justify-content: center; padding-bottom: 10vh; }
-#hub-shell #view-ai .piw-shell.is-new > .piw-head:not(#_):not(#_):not(#_) { display: none; }
-#hub-shell #view-ai .piw-shell.is-new .piw-empty:not(#_):not(#_):not(#_) { padding: 0; }
-#hub-shell #view-ai .piw-shell.is-new .piw-empty strong:not(#_):not(#_):not(#_) { margin: 0 0 var(--space-5); font-size: var(--type-title1); font-weight: var(--weight-bold); line-height: 1.4; }
-#hub-shell #view-ai .piw-shell.is-new .piw-empty > span:not(#_):not(#_):not(#_) { display: none; }
-#hub-shell #view-ai .piw-shell.is-new .piw-composer:not(#_):not(#_):not(#_) { margin-bottom: 0; }
-#hub-shell #view-ai .piw-shell.is-new .piw-empty-recent:not(#_):not(#_):not(#_) { max-width: var(--ai-col); margin-top: var(--space-5); }
 #hub-shell #view-ai .piw-finished:not(#_):not(#_):not(#_) { border-top: 0; margin-bottom: var(--space-5); }
 
 /* ---- Right rail AI (2026-11-07): one header row, history as a popover, centered icon when empty,
    composer with the send button inside the input and one non-wrapping chip row. Rail host only. ---- */
 .piw-empty-icon { display: none; width: 48px; height: 48px; flex: none; }
-#view-ai .piw-shell.is-new .piw-empty-icon { width: 48px; height: 48px; }
 #rail-ai-workspace-host { position: relative; }
 #rail-ai-workspace-host .piw-head { display: none; }
 #hub-shell .rail-activity-heading:has(> .rail-ai-conv:not([hidden])) { display: flex; min-width: 0; align-items: center; gap: var(--space-2); }
@@ -181,9 +158,11 @@
 
 /* Empty: only an icon, centered. */
 #rail-ai-workspace-host .piw-timeline { display: flex; flex-direction: column; }
-#rail-ai-workspace-host .piw-empty { flex: 1; align-items: center; justify-content: center; padding: var(--space-4); }
-#rail-ai-workspace-host .piw-empty > :not(.piw-empty-icon) { display: none; }
-#rail-ai-workspace-host .piw-empty .piw-empty-icon { display: block; width: 40px; height: 40px; fill: none; stroke: var(--muted); stroke-width: 1.4; stroke-linecap: round; stroke-linejoin: round; opacity: .6; }
+/* 空の作業：記号と1行だけ（中央の大きな記号は止めた） */
+#rail-ai-workspace-host .piw-empty { display: flex; flex: none; flex-direction: row; align-items: center; justify-content: flex-start; gap: var(--space-2); padding: var(--space-3) var(--space-2); }
+#rail-ai-workspace-host .piw-empty > :not(.piw-empty-icon):not(strong) { display: none; }
+#rail-ai-workspace-host .piw-empty > strong:not(#_) { min-width: 0; margin: 0; overflow: hidden; color: var(--muted); font-size: var(--type-caption); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+#rail-ai-workspace-host .piw-empty .piw-empty-icon { display: block; width: 16px; height: 16px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 #rail-ai-workspace-host .piw-latest { padding: var(--space-1) var(--space-2); font-size: var(--type-caption); }
 
 /* Composer: input with the send button in its bottom-right corner, one chip row below. */
@@ -212,4 +191,60 @@
 .piw-model-option { flex-wrap: wrap; row-gap: 0; text-align: start; }
 .piw-popover, .piw-model-options, .piw-model-group { grid-template-columns: minmax(0, 1fr); }
 .piw-model-option > span { min-width: 0; max-width: 100%; flex: 1 1 auto; }
+.piw-model-option > small.piw-model-hint { flex: 1 0 100%; color: var(--muted); -webkit-line-clamp: 1; }
 .piw-model-option > small { display: -webkit-box; min-width: 0; max-width: 100%; flex: 0 1 auto; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-height: 1.5; text-align: start; white-space: normal; }
+/* モデルの一覧を短くする（2026-11-12）。提供元ごとの説明は見出しの下に1回、認証が要るモデルは下の1行から開く。 */
+.piw-model-group-note { display: -webkit-box; margin: 0 var(--space-2) 2px; overflow: hidden; color: var(--muted); font-size: var(--type-caption); line-height: 1.5; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.piw-model-more { min-height: 32px; margin-top: var(--space-1); padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--type-caption); text-align: start; cursor: pointer; }
+.piw-model-more:hover { background: var(--interactive); color: var(--text); }
+.piw-model-more:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+/* 権限の窓（2026-11-12）。3つの選択肢を先に見せ、任意の設定は「詳しい設定」に畳む。説明は細い字で。 */
+.piw-preset span { font-weight: var(--weight-regular); }
+.piw-advanced { display: grid; gap: var(--space-2); border-top: 1px solid var(--line); }
+.piw-advanced > summary { display: flex; min-height: 32px; align-items: center; padding: 0 var(--space-2); color: var(--muted); font-size: var(--type-caption); cursor: pointer; }
+.piw-advanced > summary:hover, .piw-advanced[open] > summary { color: var(--text); }
+.piw-advanced > summary:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+
+/* 目標：入力欄の切り替えと、会話の上に出す段取りの帯。 */
+#hub-shell #view-ai .piw-composer .piw-goal-chip[aria-pressed="true"]:not(#_):not(#_):not(#_) { background: var(--selected); color: var(--emphasis); }
+.piw-goal { display: grid; gap: var(--space-2); margin: 0 auto var(--space-3); padding: var(--space-3) var(--space-4); width: 100%; max-width: var(--piw-column, 760px); box-sizing: border-box; border: 1px solid var(--divider); border-radius: var(--radius-md); background: var(--surface); }
+.piw-goal[hidden] { display: none; }
+.piw-goal-head { display: flex; align-items: flex-start; gap: var(--space-3); }
+.piw-goal-text { flex: 1; min-width: 0; margin: 0; color: var(--text); font-size: var(--type-body); line-height: 1.5; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.piw-goal-state { flex: none; margin: 0; color: var(--muted); font-size: var(--type-subhead); white-space: nowrap; }
+.piw-goal[data-status="done"] .piw-goal-state { color: var(--positive-text); }
+.piw-goal[data-status="stopped"] .piw-goal-state { color: var(--warning-text); white-space: normal; text-align: right; max-width: 50%; }
+.piw-goal-steps { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+.piw-goal-step { display: grid; grid-template-columns: 18px 1fr; gap: var(--space-2); align-items: baseline; color: var(--text); font-size: var(--type-subhead); line-height: 1.5; }
+.piw-goal-step.is-done { color: var(--muted); }
+.piw-goal-step-mark { color: var(--muted); text-align: center; }
+.piw-goal-step.is-done .piw-goal-step-mark { color: var(--positive-text); }
+.piw-goal-actions { display: flex; justify-content: flex-end; gap: var(--space-2); }
+.piw-goal-actions button { min-height: 32px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: var(--interactive); color: var(--text); font-size: var(--type-subhead); cursor: pointer; }
+.piw-goal-actions button:hover { background: var(--interactive-hover); }
+
+/* Harness market (docs/hub-harness-market/DESIGN.md): per-run caps, the private mark, the spend line and the wallet's limits. */
+.piw-market { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.piw-market h4, .piw-market .meta, .piw-market > button { grid-column: 1 / -1; }
+.piw-market input.is-invalid, #settings-wallet-auto-approve input.is-invalid { border-color: var(--danger); }
+.piw-market .piw-market-private { display: flex; align-items: center; gap: var(--space-2); }
+.piw-market .piw-market-private input { width: auto; }
+.piw-market > button { justify-self: start; }
+.piw-market-limit { display: grid; grid-template-columns: 4.5rem repeat(2, minmax(0, 1fr)) auto auto; align-items: end; gap: var(--space-2); margin-top: var(--space-2); }
+.piw-spend { font-variant-numeric: tabular-nums; }
+.piw-raise-cap { justify-self: start; }
+.ai-usage-runs { margin: var(--space-2) 0 0; padding: 0; list-style: none; color: var(--muted); font-size: var(--type-caption); font-variant-numeric: tabular-nums; }
+.piw-doubts { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: var(--space-2); }
+.piw-doubts h4 { margin: 0; }
+.piw-doubts .piw-doubt-list, .piw-doubts .meta { grid-column: 1 / -1; }
+.piw-doubt { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: var(--space-2); padding: var(--space-2) 0; border-top: 1px solid var(--divider); }
+.piw-doubt-main { display: grid; min-width: 0; font-variant-numeric: tabular-nums; }
+.piw-doubt-main .meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* 支払い上限は入力欄の下に畳む。見出しは summary が兼ねる。 */
+.piw-market-wrap { width: 100%; max-width: 960px; margin: var(--space-2) auto 0; }
+.piw-market-wrap > summary { width: fit-content; padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); color: var(--muted); font-size: var(--type-caption); cursor: pointer; }
+.piw-market-wrap > summary:hover { background: var(--interactive); color: var(--text); }
+.piw-market-wrap .piw-market > h4 { display: none; }
+/* 右寄りの chip から開く窓は右端に揃える（左端揃えだと窓の外へ切れる）。 */
+#hub-shell .piw-composer .piw-bar-end .piw-popover { right: 0; left: auto; }
+#hub-shell #view-ai .piw-shell.is-new .piw-market-wrap:not(#_):not(#_):not(#_) { order: 5; }

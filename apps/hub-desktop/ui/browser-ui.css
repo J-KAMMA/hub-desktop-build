@@ -245,7 +245,7 @@
 @media (max-width: 900px) {
   #view-browser #browser-navigation { flex-basis: 100%; }
 }
-@media (max-width: 720px) {
+@media (max-width: 719px) {
   .app-shell.browser-active #browser-mobile-tabs #sidebar-tabs {
     flex-direction: row;
     min-height: 42px;
@@ -289,7 +289,7 @@
 }
 #view-browser #browser-tools { order:2; }
 #view-browser #browser-ai { margin-left:0; }
-@media (max-width:720px) {
+@media (max-width:719px) {
   .app-shell.browser-active #browser-mobile-tabs #browser-restore { width:auto; font-size:var(--type-caption); padding:0 var(--space-2); }
 }
 

@@ -408,10 +408,7 @@ fn status_error(status: u16, sending: bool, value: Option<&Value>) -> String {
     UNKNOWN.into()
 }
 fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(12))
-        .build()
+    crate::anon_http::shared_client(crate::tor_net::Dest::Hub, Duration::from_secs(12), true)
         .map_err(|_| UNKNOWN.into())
 }
 async fn response(

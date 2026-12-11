@@ -68,8 +68,7 @@
 
 /* 置き場その2：ほかの画面で開く幅広の面。 */
 #post-compose-dialog{width:min(720px,calc(100vw - var(--space-6)));max-height:calc(100vh - var(--space-6));margin:10vh auto auto;padding:0;border:1px solid var(--line-strong);border-radius:var(--radius-lg);background:var(--content-surface);color:var(--text);box-shadow:var(--shadow-float);overflow:auto}
-/* 後ろの行が透けて散らからないよう、地は不透明にする。 */
-#post-compose-dialog:not(#_):not(#_):not(#_)::backdrop{background:var(--surface-sunken);opacity:1}
+/* 後ろの画面は見えたまま。幕は共通の --sc-overlay（半透明）。 */
 /* 閉じる×は右上へ。独立した帯は持たない。 */
 #post-compose-dialog .uc-dialog-head{position:absolute;top:var(--space-2);right:var(--space-2);z-index:1;display:flex;padding:0}
 #post-compose-dialog .uc{padding:var(--space-5) var(--space-5) var(--space-4)}

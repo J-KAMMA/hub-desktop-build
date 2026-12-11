@@ -143,6 +143,18 @@
 #hub-shell .mk-buy-actions:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
 #hub-shell .mk-buy-actions .mk-btn { height: var(--ds-input-h); }
 #hub-shell .mk-buy .mk-link { justify-self: start; }
+/* 他のHubの商品：接続・購入の横に、出品Hubの印・確認コード・解除の記号を1行に並べる。 */
+#hub-shell .mk-buy-actions:has(> [data-connect-hub]) { display: flex; flex-wrap: wrap; align-items: center; }
+#hub-shell .mk-buy-actions:has(> .mk-tile-hub) { display: flex; flex-wrap: wrap; align-items: center; }
+#hub-shell .mk-buy-actions > [data-connect-hub] { flex: 1 1 auto; }
+#hub-shell .mk-buy-actions > [data-remote-buy] { flex: 1 1 auto; }
+#hub-shell .mk-connect-code { padding: 0 var(--ds-space-2); color: var(--text); font-size: var(--ds-type-name-size); font-weight: var(--ds-weight-heavy); letter-spacing: 0.2em; }
+/* 他のHubの配送品：この注文だけの住所欄 */
+#hub-shell .mk-address { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--ds-space-2); width: 100%; }
+#hub-shell .mk-address-input { box-sizing: border-box; min-width: 0; height: var(--ds-input-h); padding: 0 var(--ds-space-3); border: 1px solid var(--line-strong); border-radius: var(--ds-radius-input); background: var(--interactive); color: var(--text); font: inherit; font-size: var(--ds-type-body-size); }
+#hub-shell .mk-address-input::placeholder { color: var(--muted); }
+#hub-shell .mk-address-input:focus-visible { outline: 2px solid var(--emphasis); outline-offset: 0; }
+#hub-shell .mk-address .mk-btn { grid-column: 1 / -1; }
 
 /* 数量 */
 #hub-shell .mk-stepper { display: inline-flex; align-items: center; gap: 0; height: var(--ds-btn-h); border: 1px solid var(--line-strong); border-radius: var(--radius-pill); }
@@ -231,25 +243,21 @@
 
 /* ---- ライブラリ（2026-11-04）：Steam のライブラリ / Apple Books のライブラリの配置だけ。左に種別の列、右に一覧。
    選んだ種別は左の金の細線と太字だけ（面は塗らない）。右の列は作らない。 ---- */
-#hub-shell .mk-library { display: grid; grid-template-columns: 148px minmax(0, 1fr); align-items: start; min-width: 0; border-bottom: 1px solid var(--divider); }
-#hub-shell .mk-lib-kinds { display: grid; gap: var(--ds-space-2); padding: var(--ds-space-3) var(--ds-space-2) var(--ds-space-3) var(--ds-page-inset); border-right: 1px solid var(--divider); min-width: 0; }
-#hub-shell .mk-lib-kind-list { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
-#hub-shell .mk-lib-kind { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-2); width: 100%; min-height: var(--ds-btn-h-compact); padding: 0 var(--ds-space-3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); font: inherit; font-size: var(--ds-type-body-size); text-align: left; cursor: pointer; }
-#hub-shell .mk-lib-kind:hover { background: var(--interactive); color: var(--text); }
-#hub-shell .mk-lib-kind:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-#hub-shell .mk-lib-kind.on { color: var(--text); font-weight: var(--ds-weight-strong); box-shadow: inset 1px 0 0 var(--emphasis); border-radius: 0; }
-#hub-shell .mk-lib-kind-count { color: var(--muted); font-size: var(--ds-type-meta-size); font-weight: var(--ds-weight-text); }
-#hub-shell .mk-lib-goods { justify-self: start; margin-top: var(--ds-space-2); padding: var(--ds-space-2) var(--ds-space-3) 0; border-top: 1px solid var(--divider); width: 100%; text-align: left; border-radius: 0; }
+#hub-shell .mk-library { display: block; min-width: 0; }
+#hub-shell .mk-lib-chips { padding-block: var(--ds-space-3); }
 #hub-shell .mk-lib-list { min-width: 0; }
-#hub-shell .mk-lib-list .mk-row, #hub-shell .mk-lib-list .mk-empty { padding-inline: var(--ds-space-4); }
-#hub-shell .mk-lib-list > .mk-note { padding-inline: var(--ds-space-4); }
-@media (max-width: 560px) {
-  #hub-shell .mk-library { grid-template-columns: minmax(0, 1fr); }
-  #hub-shell .mk-lib-kinds { border-right: 0; border-bottom: 1px solid var(--divider); padding-right: var(--ds-page-inset); }
-  #hub-shell .mk-lib-kind-list { display: flex; flex-wrap: wrap; gap: var(--ds-space-1); }
-  #hub-shell .mk-lib-kind { width: auto; }
-  #hub-shell .mk-lib-kind.on { box-shadow: inset 0 -1px 0 var(--emphasis); }
-}
+#hub-shell .mk-lib-list .mk-row, #hub-shell .mk-lib-list .mk-empty { padding-inline: var(--ds-page-inset); }
+#hub-shell .mk-lib-web .mk-row-text { min-width: 0; }
+#hub-shell .mk-icon-btn { display: inline-grid; place-items: center; flex: none; width: var(--ds-btn-h-compact); height: var(--ds-btn-h-compact); padding: 0; }
+#hub-shell .mk-icon-btn .sidebar-icon { width: var(--ds-icon-size); height: var(--ds-icon-size); fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+/* 見出しは1つ、全部見える。操作の無い頭は高さ0にされる決まり（desktop-views.css）の例外：ここは左の木の行が面を切り替えるので、いまの面の名前を頭に出す。 */
+#hub-shell #view-purchased > .view-head:not(#_):not(#_):not(#_):not(#_):not(#_) { box-sizing: border-box; height: var(--ds-header-h); min-height: var(--ds-header-h); padding: 0 var(--ds-page-inset); }
+/* ライブラリと注文は同じ頁の2つの面。左の木の行で切り替わり、見出しは1つ。 */
+#hub-shell #view-purchased[data-mode="purchased"] .orders-pane,
+#hub-shell #view-purchased[data-mode="orders"] #purchased-items { display: none; }
+#hub-shell #view-purchased .orders-pane { border: 0; background: transparent; padding: 0; }
+/* 定期購入の入口：注文の絞り込みと同じ行の高さのチップ。 */
+#hub-shell #orders-subscriptions { padding: var(--ds-space-3) var(--ds-page-inset); }
 
 /* ---- 一覧の札を COS（cos.com のカテゴリの一覧、1280幅で実測 2026-11-04）の寸法に合わせる。配置だけで、ブランドの素材は使わない ----
    写真は縦 2:3・角なし・枠なし。列の間 48px、行の間 48px。題と値段は 13px・400、写真の下 16px から。販売者は淡色で残す（売り手の表示）。 */
@@ -268,3 +276,44 @@
 #hub-shell .mk-sort-label { display: inline-grid; place-items: center; }
 /* 種別のチップが左の列へ移った後は、切り替えのチップが先頭。前に何も無いのに区切りの線と間を残さない（2026-11-11）。 */
 #hub-shell .mk-toggles:first-child { margin-left: 0; padding-left: 0; border-left: 0; }
+
+/* 商品レビュー（2026-12-03）。意味トークンだけ。 */
+#hub-shell .mk-stars { margin: 0; display: flex; align-items: center; gap: var(--ds-space-2); font-size: var(--ds-type-body-size); }
+#hub-shell .mk-stars-marks { color: var(--emphasis); letter-spacing: .05em; }
+#hub-shell .mk-stars-count { color: var(--muted); font-size: var(--ds-type-meta-size); }
+#hub-shell .mk-reviews { display: grid; gap: var(--ds-space-3); padding-top: var(--ds-space-4); border-top: 1px solid var(--divider); min-width: 0; }
+#hub-shell .mk-reviews-head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2) var(--ds-space-4); }
+#hub-shell .mk-reviews-head .mk-btn { margin-inline-start: auto; }
+#hub-shell .mk-review-sort { background: var(--interactive); color: var(--text); border: 1px solid var(--divider); border-radius: var(--radius-md); padding: var(--ds-space-1) var(--ds-space-2); }
+#hub-shell .mk-review-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ds-space-4); }
+#hub-shell .mk-review { display: grid; gap: var(--ds-space-2); padding-bottom: var(--ds-space-4); border-bottom: 1px solid var(--divider); min-width: 0; }
+#hub-shell .mk-review-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-1) var(--ds-space-3); color: var(--muted); font-size: var(--ds-type-meta-size); }
+#hub-shell .mk-review-label { border: 1px solid var(--divider); border-radius: var(--radius-sm); padding: 0 var(--ds-space-2); color: var(--text); }
+#hub-shell .mk-review-body, #hub-shell .mk-review-reply { margin: 0; line-height: var(--ds-type-body-leading); white-space: pre-wrap; overflow-wrap: anywhere; }
+#hub-shell .mk-review-reply { padding-inline-start: var(--ds-space-3); border-inline-start: 3px solid var(--divider); color: var(--muted); }
+#hub-shell .mk-review-helpful { color: var(--muted); font-size: var(--ds-type-meta-size); }
+/* 保存（♡）と最近見た物（2026-12-10）。意味の色トークンだけ。 */
+#hub-shell .mk-tile-wrap { position: relative; min-width: 0; }
+#hub-shell .mk-tile-wrap > .mk-tile { width: 100%; }
+#hub-shell .mk-ship { display: inline-flex; align-items: center; gap: var(--ds-space-1); flex: none; }
+#hub-shell .mk-ship select { height: var(--ds-chip-h); border: 0; border-radius: var(--radius-pill); background: var(--interactive); color: var(--text); font: inherit; font-size: var(--ds-type-body-size); }
+#hub-shell .mk-heart { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--radius-pill); background: var(--interactive); color: var(--text); cursor: pointer; }
+#hub-shell .mk-tile-wrap > .mk-heart { position: absolute; top: var(--ds-space-2); right: var(--ds-space-2); }
+#hub-shell .mk-heart:hover { background: var(--interactive-hover); }
+#hub-shell .mk-heart:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+#hub-shell .mk-heart svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#hub-shell .mk-heart[aria-pressed="true"] svg { fill: currentColor; }
+#hub-shell .mk-recent { padding: var(--ds-space-3) var(--ds-page-inset) 0; }
+#hub-shell .mk-recent-head { display: flex; align-items: center; margin: 0 0 var(--ds-space-2); color: var(--muted); }
+#hub-shell .mk-recent-head svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+#hub-shell .mk-recent-row { display: grid; grid-auto-flow: column; grid-auto-columns: 120px; gap: var(--ds-grid-gap-x); overflow-x: auto; scrollbar-width: none; }
+#hub-shell .mk-recent-row::-webkit-scrollbar { display: none; }
+/* すべてのHub（2026-12-12）：他のHubの商品の出どころの印と、読めなかったHubの再取得の印。色は意味のあるトークンだけ。 */
+#hub-shell .mk-tile-hub { display: inline-flex; align-items: center; gap: var(--ds-space-1); min-width: 0; color: var(--muted); font-size: var(--ds-type-meta-size); line-height: var(--ds-type-meta-leading); }
+#hub-shell .mk-tile-hub .ic { flex: none; width: 12px; height: 12px; }
+#hub-shell .mk-tile-hub-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#hub-shell .mk-hub-fails { display: flex; flex-wrap: wrap; gap: var(--ds-space-2); padding: 0 var(--ds-page-inset) var(--ds-space-3); }
+#hub-shell .mk-hub-fail { display: inline-flex; align-items: center; gap: var(--ds-space-1); height: var(--ds-chip-h); padding: 0 var(--ds-chip-px); border: 1px solid var(--danger); border-radius: var(--radius-pill); background: transparent; color: var(--muted); font-size: var(--ds-type-meta-size); cursor: pointer; }
+#hub-shell .mk-hub-fail:hover { background: var(--interactive-hover); }
+#hub-shell .mk-hub-fail:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+#hub-shell .mk-hub-fail .ic { width: 14px; height: 14px; }

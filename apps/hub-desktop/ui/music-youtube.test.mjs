@@ -106,3 +106,31 @@ test('autoplay requests are single-use and per work', t => {
   assert.equal(f.session.consumeAutoplay('w1'), true);
   assert.equal(f.session.consumeAutoplay('w1'), false);
 });
+
+// 2026-11-30 所有者「次の曲に行く仕組みがない」: 一覧から押した YouTube の曲は、終わると一覧の次へ進み、前後にも送れる。
+test('a YouTube work played from a list advances to the next one when it ends, and can step back and forth', (t) => {
+  const dom = new JSDOM('<main><div id="panel" hidden></div><div id="bar" hidden></div></main>', { url: 'http://localhost' });
+  const { document } = dom.window;
+  t.after(() => dom.window.close());
+  const calls = [];
+  let playing = null;
+  const dock = {
+    play(options) { calls.push(options); playing = options.key; return true; },
+    stop() { playing = null; }, isPlaying: (key) => key === playing, release() {}, subscribe() { return () => {}; },
+  };
+  const yt = (id, vid) => ({ id, title: id, artist: 'a', services: [{ provider: 'youtube', url: `https://music.youtube.com/watch?v=${vid}`, embedUrl: `https://www.youtube-nocookie.com/embed/${vid}` }] });
+  const list = [yt('w1', 'aaaaaaaaaaa'), { id: 'x', title: 'no video', services: [] }, yt('w2', 'bbbbbbbbbbb'), yt('w3', 'ccccccccccc')];
+  const session = createMusicYoutubeSession({ document, bar: document.getElementById('bar'), hubAsset: () => {}, dock });
+  assert.equal(session.play({ work: list[0], panel: document.getElementById('panel'), queue: list }), true);
+  assert.equal(session.hasPrev(), false);
+  assert.equal(session.hasNext(), true);
+  calls.at(-1).onEnded();
+  assert.equal(session.active(), 'w2');
+  assert.equal(session.next(), true);
+  assert.equal(session.active(), 'w3');
+  assert.equal(session.hasNext(), false);
+  assert.equal(session.prev(), true);
+  assert.equal(session.active(), 'w2');
+  calls.at(-1).onEnded(); calls.at(-1).onEnded();
+  assert.equal(session.active(), 'w3');
+});

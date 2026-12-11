@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { navigationTarget, addressSuggestions, browserShortcut, filterBrowserTabs } from './browser-navigation.mjs';
+import { navigationTarget, addressSuggestions, browserShortcut, filterBrowserTabs, inlineCompletion, displayUrl, historyDayLabel } from './browser-navigation.mjs';
 
 test('addresses and searches share a bounded explicit target policy', () => {
   assert.equal(navigationTarget(' example.com/docs '), 'https://example.com/docs');
@@ -25,6 +25,7 @@ test('shortcuts distinguish restoration and tab traversal from ordinary editing'
   assert.equal(browserShortcut({ key: 't', ctrlKey: true, shiftKey: true }), 'restore');
   assert.equal(browserShortcut({ key: 'Tab', ctrlKey: true, shiftKey: true }), 'previous');
   assert.equal(browserShortcut({ key: 'l', ctrlKey: true }), 'address');
+  for (const [event, action] of [[{ key: 'F3' }, 'find-next'], [{ key: 'F3', shiftKey: true }, 'find-previous'], [{ key: 'g', ctrlKey: true }, 'find-next'], [{ key: 'G', ctrlKey: true, shiftKey: true }, 'find-previous']]) assert.equal(browserShortcut(event), action);
   assert.equal(browserShortcut({ key: '9', ctrlKey: true }), 'tab-9');
   assert.equal(browserShortcut({ key: 'w', ctrlKey: true, shiftKey: true }), null);
   assert.equal(browserShortcut({ key: 'ArrowLeft', altKey: true }), 'back');
@@ -100,7 +101,7 @@ test('search suggestions say which provider receives the words, while inferred U
 test('Chrome conventions: Alt+D/F6, Ctrl+PgUp/PgDn, Ctrl+D and cache-bypassing reload', async () => {
   const { completeDotCom, selectionSearchUrl } = await import('./browser-navigation.mjs');
   assert.equal(browserShortcut({ key: 'd', altKey: true }), 'address');
-  assert.equal(browserShortcut({ key: 'F6' }), 'address');
+  assert.equal(browserShortcut({ key: 'F6' }), 'pane-next'); assert.equal(browserShortcut({ key: 'F6', shiftKey: true }), 'pane-previous');
   assert.equal(browserShortcut({ key: 'F6', ctrlKey: true }), null);
   assert.equal(browserShortcut({ key: 'PageDown', ctrlKey: true }), 'next');
   assert.equal(browserShortcut({ key: 'PageUp', ctrlKey: true }), 'previous');
@@ -118,4 +119,40 @@ test('Chrome conventions: Alt+D/F6, Ctrl+PgUp/PgDn, Ctrl+D and cache-bypassing r
   assert.equal(selectionSearchUrl(' 研究\n\t code ', 'duckduckgo'), 'https://duckduckgo.com/?q=%E7%A0%94%E7%A9%B6%20code');
   assert.equal(selectionSearchUrl('a'.repeat(500)).length, 'https://www.google.com/search?q='.length + 200);
   for (const value of ['', ' \n ', null, 1, {}]) assert.equal(selectionSearchUrl(value), null);
+});
+
+test('a page whose address starts with the typed text ranks above the search row; other matches stay below', () => {
+  const tabs = [{ id: 1, url: 'https://www.example.com/', title: 'Example Domain' }, { id: 2, url: 'https://en.wikipedia.org/wiki/Example', title: 'Example - Wikipedia' }];
+  const rows = addressSuggestions('exa', { tabs, history: [{ url: 'https://example.org/', title: 'Org' }] });
+  assert.deepEqual(rows.map(row => row.kind), ['tab', 'history', 'navigate', 'tab']);
+  assert.equal(addressSuggestions('ex ample', { tabs })[0].kind, 'navigate');
+});
+
+test('inline completion adds the rest of a page address and never completes searches', () => {
+  assert.equal(inlineCompletion('en.wik', 'https://en.wikipedia.org/wiki/Web_browser'), 'en.wikipedia.org/wiki/Web_browser');
+  assert.equal(inlineCompletion('Exa', 'https://www.example.com/'), 'Example.com');
+  assert.equal(inlineCompletion('www.ex', 'https://www.example.com/'), 'www.example.com');
+  assert.equal(inlineCompletion('https://ex', 'https://example.com/a'), 'https://example.com/a');
+  for (const [typed, url] of [['ex ample', 'https://example.com/'], ['', 'https://example.com/'], ['example.com', 'https://example.com/'], ['ex', 'javascript:alert(1)'], ['wiki', 'https://en.wikipedia.org/']]) assert.equal(inlineCompletion(typed, url), null);
+});
+
+test('displayUrl shows readable non-ASCII paths but keeps reserved and disguising sequences encoded', () => {
+  const ja = 'https://ja.wikipedia.org/wiki/%E6%97%A5%E6%9C%AC%E8%AA%9E';
+  assert.equal(displayUrl(ja), 'https://ja.wikipedia.org/wiki/日本語');
+  assert.equal(new URL(displayUrl(ja)).href, ja);
+  assert.equal(displayUrl('https://a.example/x%2Fy%25z'), 'https://a.example/x%2Fy%25z');
+  assert.equal(displayUrl('https://a.example/%E2%80%AEfdp.exe'), 'https://a.example/%E2%80%AEfdp.exe');
+  assert.equal(displayUrl('https://a.example/a%E3%80%80b'), 'https://a.example/a%E3%80%80b');
+  assert.equal(displayUrl('https://a.example/%E6%97'), 'https://a.example/%E6%97');
+  assert.equal(displayUrl(null), '');
+});
+
+test('history day headings say today and yesterday, then dates with the year only when it differs', () => {
+  const now = new Date(2026, 11, 7, 10, 0).getTime(), s = date => date.getTime() / 1000;
+  assert.equal(historyDayLabel(s(new Date(2026, 11, 7, 0, 5)), now), '今日');
+  assert.equal(historyDayLabel(s(new Date(2026, 11, 6, 23, 59)), now), '昨日');
+  assert.match(historyDayLabel(s(new Date(2026, 11, 3, 12)), now), /12月3日/);
+  assert.match(historyDayLabel(s(new Date(2025, 11, 3, 12)), now), /2025/);
+  assert.equal(historyDayLabel(0, now), '');
+  assert.equal(historyDayLabel(undefined, now), '');
 });

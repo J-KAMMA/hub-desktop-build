@@ -1,9 +1,15 @@
+#[cfg(feature = "dex")]
+mod realdex_fetch;
+mod build_features;
 pub mod engine_jail;
 mod external_engine;
+mod codex_app_server;
+mod claude_permission;
 mod agent_discovery;
 mod workspace_paths;
 mod workspace_open;
 mod windows_startup;
+mod windows_toast;
 #[tauri::command]
 fn pi_work_paths(window: tauri::Webview, cwd: String, query: String, limit: usize,
     kind: Option<String>, image_only: Option<bool>) -> Result<serde_json::Value, String> {
@@ -30,16 +36,25 @@ mod agent_exec;
 mod web_search;
 mod agent_native;
 mod agent_market;
+mod agent_market_pay;
+mod ai_wallet;
+mod agent_chain_check;
+mod agent_shop;
+mod run_budget;
+mod market_doubt;
 mod agent_tools;
 mod agent_usage;
 mod cli_auth;
 mod artifact_store;
+mod browser_hardening;
+mod loopback_guard;
 mod browser_window;
 mod browser_tab_rest;
 mod window_fit;
 mod pc_games;
 mod game_dock;
 mod window_material;
+mod system_menu;
 mod no_activate;
 mod browser_site_permissions;
 mod browser_bookmarks;
@@ -68,17 +83,37 @@ mod harness_context;
 mod harness_control;
 mod harness_workspace;
 mod hub_client;
+mod hub_mcp;
 mod realtime_client;
 mod hub_network;
+mod remote_hub_checkout;
+mod hub_contract_match;
 mod media_manifest;
 mod media_cache;
 mod portable_identity;
+mod portability_client;
+mod root_key_rotation;
+mod pq_identity;
 mod media_declaration;
 mod media_declaration_net;
 mod media_swarm;
+mod media_swarm_net;
+mod anon_pass;
+mod tor_net;
+mod anon_http;
+mod anon_webview;
+mod object_feed_net;
+mod object_post;
+mod p2p_market;
+mod p2p_market_cmd;
+mod p2p_market_pins;
+mod post_signing;
+mod object_swarm;
+mod dev_p2p;
 mod hub_window;
 mod music_player;
 mod native_video;
+mod native_music;
 mod research_pdf_client;
 mod research_change_file;
 mod research_public_export;
@@ -88,7 +123,6 @@ mod ai_client;
 mod byok;
 mod local_ai;
 mod local_cli;
-mod mail_client;
 mod music_attribution;
 mod node_identity;
 mod node_log;
@@ -100,6 +134,8 @@ mod personal_node;
 mod pi_sidecar;
 mod pi_changes;
 mod pi_work;
+mod pi_tools;
+mod pi_model_default;
 mod pi_journal;
 mod verification;
 mod fast_check;
@@ -115,6 +151,42 @@ mod node_key_backup;
 // スマートウォレット（第0段の試作・第1段）が使う WebAuthn P-256 の包み。
 #[allow(dead_code)]
 mod webauthn_p256;
+mod dm_call;
+#[cfg(test)]
+mod dm_call_review_tests;
+mod wallet_seed;
+// 端末ウォレットの書き出し・取り込み（docs/hub-desktop-wallet/IMPORT-EXPORT-2026-12-12.md）。
+mod wallet_transfer;
+mod wallet_net;
+mod wallet_confirm;
+mod purchase_sbt;
+mod purchase_checkout;
+mod wallet_sol;
+mod wallet_btc;
+mod wallet_coin;
+mod wallet_xrp;
+mod wallet_xlm;
+mod wallet_ton;
+mod wallet_aptos;
+mod wallet_atom;
+mod wallet_near;
+mod wallet_tron;
+#[cfg(test)]
+mod wallet_review_tests;
+mod dm_p2p;
+mod dm_p2p_net;
+mod dm_p2p_proto;
+mod dm_p2p_store;
+mod mls_group;
+mod dm_mailbox;
+mod dm_groups;
+mod dm_files;
+mod dm_stickers;
+mod dm_multi;
+#[cfg(test)]
+mod dm_l3_tests;
+#[cfg(test)]
+mod msg_review_tests;
 
 use axum::{
     extract::{Path, Query, State},
@@ -737,6 +809,27 @@ impl RunnerState {
     }
 }
 
+async fn guard_loopback_request(
+    State(state): State<Arc<RunnerState>>,
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    // Decided before the await: the request body is not Sync, so nothing borrowed from it may live across it.
+    let permitted = {
+        let headers = request.headers();
+        let text = |name: header::HeaderName| headers.get(name).and_then(|value| value.to_str().ok());
+        let allowed: Vec<&str> = state.origins.iter().filter_map(|origin| origin.to_str().ok()).collect();
+        // A header that is present but not text counts as present: it is refused, not skipped.
+        let origin_unreadable = headers.get(header::ORIGIN).is_some() && text(header::ORIGIN).is_none();
+        !origin_unreadable && loopback_guard::request_allowed(text(header::HOST), text(header::ORIGIN), &allowed)
+    };
+    if !permitted {
+        return StatusCode::FORBIDDEN.into_response();
+    }
+    next.run(request).await
+}
+
 pub fn router(state: Arc<RunnerState>) -> Router {
     let cors = CorsLayer::new()
         .allow_origin(state.origins.clone())
@@ -744,7 +837,7 @@ pub fn router(state: Arc<RunnerState>) -> Router {
         .allow_headers([
             header::AUTHORIZATION,
             header::CONTENT_TYPE,
-            axum::http::HeaderName::from_static("x-hub-client-id"),
+            axum::http::HeaderName::from_static("x-hub-client-id")
         ])
         .expose_headers([axum::http::HeaderName::from_static("x-run-version")]);
     // Tests inspect this complete builder expression: every HTTP capability
@@ -752,6 +845,7 @@ pub fn router(state: Arc<RunnerState>) -> Router {
     Router::new()
         .route("/health", get(health))
         .route("/show", post(http_show_running))
+        .route("/toast-open/:kind", post(http_toast_open))
         .route("/pending", get(http_pending))
         .route("/local-window/show", post(http_show_local))
         .route("/browser-window/show", post(http_show_browser))
@@ -863,6 +957,8 @@ pub fn router(state: Arc<RunnerState>) -> Router {
         .route("/runs/:id/cancel", post(cancel_run))
         .layer(RequestBodyLimitLayer::new(1100 * 1024))
         .layer(cors)
+        // Outermost: a foreign Origin or a rebound Host is refused before CORS or any route sees it.
+        .layer(axum::middleware::from_fn_with_state(state.clone(), guard_loopback_request))
         .with_state(state)
 }
 async fn health(State(state): State<Arc<RunnerState>>) -> Json<Health> {
@@ -1380,7 +1476,7 @@ async fn http_pi_work_models(
     Ok(Json(
         state
             .pi_work
-            .models_with_refresh(query.get("refresh").is_some_and(|value| value == "1"))
+            .models_for_panel(query.get("refresh").is_some_and(|value| value == "1"))
             .await,
     ))
 }
@@ -2178,6 +2274,18 @@ async fn dev_history(
     desktop_metrics::record_native_history(probe);
     Ok(history)
 }
+/// Delete one finished CLI work record (the ⋯ → 削除 on the AI list).
+#[tauri::command]
+async fn dev_history_delete(
+    state: tauri::State<'_, Arc<RunnerState>>,
+    id: String,
+) -> Result<(), String> {
+    if state.dev_runs.lock().await.forget_one(&id) {
+        Ok(())
+    } else {
+        Err("この作業は消せません".into())
+    }
+}
 /// Choose the folder with the system's own picker.
 ///
 /// Kept as a command rather than a frontend permission: the window never gets
@@ -2842,6 +2950,15 @@ async fn http_show_running() -> StatusCode {
     StatusCode::NO_CONTENT
 }
 
+/// A toast click that started a second process forwards the kind tag here. Only the two known
+/// tags are accepted; the effect is the same as the click handler's: show the window, open a view.
+async fn http_toast_open(Path(kind): Path<String>) -> StatusCode {
+    let Some(kind) = windows_toast::ToastKind::parse(&kind) else { return StatusCode::NOT_FOUND };
+    let Some(app) = single::app() else { return StatusCode::SERVICE_UNAVAILABLE };
+    windows_toast::open_from_activation(app, kind);
+    StatusCode::NO_CONTENT
+}
+
 #[tauri::command]
 async fn dev_active_run(
     state: tauri::State<'_, Arc<RunnerState>>,
@@ -3026,6 +3143,12 @@ async fn hub_network_read(window: tauri::Webview, origin: String, kind: String, 
     native_pi(&window)?;
     hub_network::read_query(&origin, &kind, query.as_deref().unwrap_or("")).await
 }
+/// 追加したHubの公開商品一覧（マーケットの「すべてのHub」）。固定の1経路・匿名GET・許可した条件だけ。
+#[tauri::command]
+async fn hub_network_market_read(window: tauri::Webview, origin: String, query: Option<String>, kind: Option<String>, ship_to: Option<String>, sort: Option<String>, before: Option<String>) -> Result<hub_network::MarketPage,String> {
+    native_pi(&window)?;
+    hub_network::market_read(&origin, &hub_network::MarketQuery{query,kind,ship_to,sort,before}).await
+}
 /// 接続先Hubの公開トラック音声。生バイトを IPC で返す（窓は blob: の <audio> に載せる）。
 /// 直前に読んだ音楽一覧が名指しした (origin, path) だけを通す。
 #[tauri::command]
@@ -3087,14 +3210,15 @@ async fn hub_client_action(
     text: Option<String>,
     request_id: Option<String>,
     options: Option<serde_json::Value>,
+    state: tauri::State<'_, Arc<RunnerState>>,
 ) -> Result<serde_json::Value, String> {
     let base = hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
-    if matches!(action.as_str(), "create_article" | "thread_post_relationship" | "tip_settings" | "cancel_event_listing" | "read_notification" | "read_all_notifications" | "community_post" | "read_conversation" | "send_message") { if window.label() != "main" { return Err("article_publication_rejected".into()); } native_pi(&window).map_err(|_| "article_publication_rejected")?; }
+    if matches!(action.as_str(), "create_article" | "thread_post_relationship" | "tip_settings" | "cancel_event_listing" | "read_notification" | "read_all_notifications" | "community_post" | "read_conversation" | "send_message" | "join_remote_community" | "remote_community_post" | "community_remote_participation_set" | "community_remote_held_decide") { if window.label() != "main" { return Err("article_publication_rejected".into()); } native_pi(&window).map_err(|_| "article_publication_rejected")?; }
     if action=="create_post" && options.as_ref().is_some_and(|value|["expectedDeviceId","expectedOrigin","expectedViewerId"].iter().any(|key|value.get(key).is_some())) {
         if window.label()!="main" { return Err("feed_operation_scope_conflict".into()); }
         native_pi(&window).map_err(|_|"feed_operation_scope_conflict")?;
     }
-    hub_client::post_client(
+    let result = hub_client::post_client(
         &base,
         &action,
         target.as_deref(),
@@ -3102,7 +3226,17 @@ async fn hub_client_action(
         request_id.as_deref(),
         options.as_ref(),
     )
-    .await
+    .await;
+    // 根鍵がこの端末にあるときだけ、公開した投稿を署名して Hub と仲間の端末へ渡す（鍵が無ければ何も変わらない）。操作の成否には影響しない。
+    if let (Ok(response), Some(node)) = (&result, state.node.clone()) {
+        if matches!(action.as_str(), "create_post" | "edit_post" | "delete_post") {
+            let (response, target, options, action) = (response.clone(), target.clone(), options.clone(), action.clone());
+            tauri::async_runtime::spawn(async move {
+                post_signing::after_write(&node, &action, target.as_deref(), options.as_ref(), &response).await;
+            });
+        }
+    }
+    result
 }
 /// 右列のグループ・DMの新着（WebSocket）。チケットの取得も接続も Rust で行い、窓へは id だけのイベント
 /// （`hub-realtime`）と接続の状態（`hub-realtime-status`: open / closed / failed）だけを渡す。
@@ -3277,6 +3411,21 @@ async fn hub_dm_image(
         hub_client::fetch_dm_image(&base, &image_id, variant.as_deref().unwrap_or("thumbnail")).await?;
     Ok(serde_json::json!({ "bytes": bytes, "mimeType": mime }))
 }
+/// 作品の1枚のアップロード。窓からは作り直した画像のバイト列と説明だけを受け、宛先・認証・上限（20MB）は post_illust_image に固定。
+#[tauri::command]
+async fn hub_upload_illust_image(window: tauri::Webview, image: Vec<u8>, alt_text: Option<String>) -> Result<serde_json::Value, String> {
+    if window.label() != "main" { return Err("native_window_required".into()); }
+    native_pi(&window).map_err(|_| "native_window_required")?;
+    let base = hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
+    hub_client::post_illust_image(&base, image, alt_text).await
+}
+/// 作品の画像のバイト取得。<img> には Bearer を付けられないので Rust が取り、窓が blob を作る。R-18 は資格のない端末には 404。
+#[tauri::command]
+async fn hub_illust_image(image_id: String, variant: Option<String>) -> Result<serde_json::Value, String> {
+    let base = hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
+    let (bytes, mime) = hub_client::fetch_illust_image(&base, &image_id, variant.as_deref().unwrap_or("thumbnail")).await?;
+    Ok(serde_json::json!({ "bytes": bytes, "mimeType": mime }))
+}
 /// 詳細面を1件読む。識別子は区切りごとに検証され、固定テンプレートにだけ
 /// 入る。viewerで変わる面には接続済みならassertionが添えられる。
 #[tauri::command]
@@ -3332,6 +3481,13 @@ async fn wallet_balance() -> Result<serde_json::Value, String> {
 async fn wallet_token_balances() -> Result<serde_json::Value, String> {
     desktop_wallet::token_balances().await
 }
+/// 全ネットワークの残高一覧。読み取りのみで、選択中のチェーンは変えない。同梱の main 窓だけが呼べる。
+#[tauri::command]
+async fn wallet_portfolio(window: tauri::Webview, chain_ids: Option<Vec<u64>>) -> Result<serde_json::Value, String> {
+    let url = window.url().map_err(|_| "native_window_required")?;
+    if !local_pairing_address(window.label(), &url) { return Err("native_window_required".into()); }
+    desktop_wallet::portfolio(chain_ids).await
+}
 /// ネットワークの切り替え。ウォレット画面または切り替え確認からの明示操作だけ。
 #[tauri::command]
 fn wallet_select_chain(window: tauri::Webview, chain_id: u64) -> Result<serde_json::Value, String> {
@@ -3341,9 +3497,20 @@ fn wallet_select_chain(window: tauri::Webview, chain_id: u64) -> Result<serde_js
 }
 /// 開発者設定（テスト網を選べるようにする）。
 #[tauri::command]
-fn wallet_set_developer(window: tauri::Webview, enabled: bool) -> Result<serde_json::Value, String> {
+async fn wallet_set_developer(window: tauri::Webview, app: tauri::AppHandle, enabled: bool) -> Result<serde_json::Value, String> {
     let url = window.url().map_err(|_| "native_window_required")?;
     if !local_pairing_address(window.label(), &url) { return Err("native_window_required".into()); }
+    // オンにするときだけ、本人の確認を取る（試験網と本物のネットワークの取り違えを防ぐ）。切るときは確認なし。
+    if enabled && !desktop_wallet::developer_enabled()
+        && !desktop_wallet::request_confirmation(
+            &app,
+            "開発者設定をオンにします",
+            "試験用のネットワーク（テスト網）が選べるようになります。
+テスト網のお金に価値はありません。本物のネットワークと取り違えないでください。",
+        ).await?
+    {
+        return Err("wallet_declined".into());
+    }
     desktop_wallet::set_developer(enabled)
 }
 /// typedData への署名（ウォレット連携用）。メイン窓の確認モーダルで
@@ -3370,13 +3537,122 @@ async fn wallet_send_native(
         .map_err(|_| "数量が正しくありません".to_owned())?;
     desktop_wallet::send_native_confirmed(&app, chain_id, &to, &format!("0x{wei:x}")).await
 }
-/// 確認モーダルの応答。承認も否決もここへ来る。
+/// ハーネスのマーケット面を出してよいか（コンパイル時の定数）。画面はこれが偽のあいだ何も出さない。
 #[tauri::command]
-fn wallet_confirm_respond(window: tauri::Webview, id: String, approved: bool) -> Result<(), String> {
+fn harness_market_released() -> bool {
+    agent_market_pay::HARNESS_MARKET_RELEASED
+}
+/// 実行ごとのマーケット支出。動いている実行は生の集計、終わった実行は台帳ファイルから組み立てる。
+/// 同梱の窓だけが呼べる。
+#[tauri::command]
+fn market_run_spend(window: tauri::Webview, run_id: String) -> Result<serde_json::Value, String> {
     let url = window.url().map_err(|_| "native_window_required")?;
     if !local_pairing_address(window.label(), &url) { return Err("native_window_required".into()); }
-    desktop_wallet::resolve_confirmation(&id, approved);
-    Ok(())
+    if let Some(live) = pi_work::market_summary(&run_id) { return Ok(live); }
+    let dir = pi_work::market_run_dir(&run_id).ok_or("market_request_invalid")?;
+    Ok(run_budget::ledger_summary(&dir.join(run_budget::LEDGER_FILE)))
+}
+
+/// 判定待ち（支払い後に結果が分からなかった）の一覧。同梱の窓だけが呼べる。
+#[tauri::command]
+fn market_doubts(window: tauri::Webview) -> Result<serde_json::Value, String> {
+    let url = window.url().map_err(|_| "native_window_required")?;
+    if !local_pairing_address(window.label(), &url) { return Err("native_window_required".into()); }
+    let base = pi_work::market_runs_base().ok_or("run_budget_unavailable")?;
+    Ok(serde_json::Value::Array(market_doubt::list(&base, &pi_work::market_ledger_busy)))
+}
+
+/// 判定待ち1件を片付ける。`how`: "check"（チェーンで確かめ、証明できたときだけ閉じる）か "settled"（支払い済みにする）。
+/// 「未払い」にする道は、チェーンの証明なしには無い。
+#[tauri::command]
+async fn market_doubt_resolve(window: tauri::Webview, run_id: String, id: u64, how: String) -> Result<serde_json::Value, String> {
+    let url = window.url().map_err(|_| "native_window_required")?;
+    if !local_pairing_address(window.label(), &url) { return Err("native_window_required".into()); }
+    let base = pi_work::market_runs_base().ok_or("run_budget_unavailable")?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    market_doubt::resolve(&byok::market_channel::RpcChain, &base, &run_id, id, &how, &pi_work::market_ledger_busy, now).await
+}
+
+/// 支払い履歴（このPCの署名の記録）を新しい順に1ページ。同梱の窓だけが呼べる。
+#[tauri::command]
+fn wallet_payment_history(window: tauri::Webview, offset: u32, limit: u32) -> Result<serde_json::Value, String> {
+    let url = window.url().map_err(|_| "native_window_required")?;
+    if !local_pairing_address(window.label(), &url) { return Err("native_window_required".into()); }
+    Ok(desktop_wallet::payment_history_page(offset as usize, limit as usize))
+}
+
+fn parse_atomic(raw: &str) -> Result<u128, String> {
+    if raw.is_empty() || raw.len() > 39 || !raw.bytes().all(|b| b.is_ascii_digit()) { return Err("market_request_invalid".into()); }
+    raw.parse::<u128>().map_err(|_| "market_request_invalid".to_owned())
+}
+
+/// トークンの記号と桁数を、公開RPC2本以上が同じ答えを返したときだけ返す（ネイティブはチェーンの記号と18桁）。
+/// 食い違い・応答なし・コードなしは、保存も画面の表示もしない。
+async fn auto_approve_token_facts(chain_id: u64, token: &str) -> Result<(String, u8), String> {
+    let key = run_budget::token_key(chain_id, token).ok_or("market_request_invalid")?;
+    let (_, address) = run_budget::parse_token_key(&key).ok_or("market_request_invalid")?;
+    let reader = agent_chain_check::RpcReader;
+    let facts = if address == "0x0000000000000000000000000000000000000000" {
+        agent_chain_check::read_native_facts(&reader, chain_id).await
+    } else {
+        agent_chain_check::read_token_facts(&reader, chain_id, &address).await
+    }
+    .map_err(str::to_owned)?;
+    Ok((facts.symbol, facts.decimals))
+}
+
+/// この端末の自動で払う上限（トークンごと、1回と1日。数量はそのトークンの最小単位）。0で解除。値は端末にだけ置く。
+/// 記号と桁数はチェーンから2本のRPCで読み、一致しなければ保存しない。
+#[tauri::command]
+async fn wallet_auto_approve_set(window: tauri::Webview, chain_id: u64, token: String, per_payment: String, per_day: String) -> Result<(), String> {
+    let url = window.url().map_err(|_| "native_window_required")?;
+    if !local_pairing_address(window.label(), &url) { return Err("native_window_required".into()); }
+    let (per_payment, per_day) = (parse_atomic(&per_payment)?, parse_atomic(&per_day)?);
+    if per_payment == 0 || per_day == 0 {
+        return desktop_wallet::auto_approve_remove(chain_id, &token);
+    }
+    let (symbol, decimals) = auto_approve_token_facts(chain_id, &token).await?;
+    desktop_wallet::auto_approve_set(chain_id, &token, per_payment, per_day, &symbol, decimals)
+}
+
+/// 1つのトークンの上限を外す。
+#[tauri::command]
+fn wallet_auto_approve_remove(window: tauri::Webview, chain_id: u64, token: String) -> Result<(), String> {
+    let url = window.url().map_err(|_| "native_window_required")?;
+    if !local_pairing_address(window.label(), &url) { return Err("native_window_required".into()); }
+    desktop_wallet::auto_approve_remove(chain_id, &token)
+}
+
+/// 上限を設定済みのトークンの一覧（記号・チェーン・桁数・1回・1日）。この端末の設定画面だけが読む。Hubにもエージェントの道具にも返さない。
+#[tauri::command]
+fn wallet_auto_approve_list(window: tauri::Webview) -> Result<serde_json::Value, String> {
+    let url = window.url().map_err(|_| "native_window_required")?;
+    if !local_pairing_address(window.label(), &url) { return Err("native_window_required".into()); }
+    Ok(serde_json::Value::Array(desktop_wallet::auto_approve_list()))
+}
+
+/// 追加の行に出す記号と桁数。2本のRPCが一致したときだけ返し、そうでなければ失敗する（未確認のまま保存させない）。
+#[tauri::command]
+async fn wallet_auto_approve_token_info(window: tauri::Webview, chain_id: u64, token: String) -> Result<serde_json::Value, String> {
+    let url = window.url().map_err(|_| "native_window_required")?;
+    if !local_pairing_address(window.label(), &url) { return Err("native_window_required".into()); }
+    let (symbol, decimals) = auto_approve_token_facts(chain_id, &token).await?;
+    Ok(serde_json::json!({ "symbol": symbol, "decimals": decimals }))
+}
+/// AIエージェントの購入をこの端末の自動上限で払ってよいか（既定はオフ）。同梱の窓だけが呼べる。
+#[tauri::command]
+fn wallet_agent_purchases_set(window: tauri::Webview, on: bool) -> Result<(), String> {
+    let url = window.url().map_err(|_| "native_window_required")?;
+    if !local_pairing_address(window.label(), &url) { return Err("native_window_required".into()); }
+    desktop_wallet::agent_purchases_set(on)
+}
+
+/// AIエージェントの購入のオン・オフだけを返す。同梱の窓だけが呼べる。
+#[tauri::command]
+fn wallet_agent_purchases_get(window: tauri::Webview) -> Result<bool, String> {
+    let url = window.url().map_err(|_| "native_window_required")?;
+    if !local_pairing_address(window.label(), &url) { return Err("native_window_required".into()); }
+    Ok(desktop_wallet::agent_purchases_enabled())
 }
 /// コントラクト呼出し（ECのエスクロー入金など）。確認モーダルを挟む。
 /// 窓が渡せるのは宛先・数量・calldata・人間向け概要——calldataは
@@ -3584,6 +3860,7 @@ async fn commerce_catalog(
     kind: Option<String>,
     in_stock: Option<bool>,
     free_shipping: Option<bool>,
+    ship_to: Option<String>,
 ) -> Result<serde_json::Value, String> {
     commerce::catalog_filtered(
         query.as_deref(),
@@ -3593,6 +3870,7 @@ async fn commerce_catalog(
         kind.as_deref(),
         in_stock,
         free_shipping,
+        ship_to.as_deref(),
     )
     .await
 }
@@ -3658,6 +3936,14 @@ async fn commerce_escrow_prepare(
     params: serde_json::Value,
 ) -> Result<serde_json::Value, String> {
     commerce::escrow_action_prepare(&order_id, &access_token, &params).await
+}
+#[tauri::command]
+async fn commerce_escrow_sync(order_id: String, access_token: String) -> Result<serde_json::Value, String> {
+    commerce::escrow_sync(&order_id, &access_token).await
+}
+#[tauri::command]
+async fn commerce_seller_escrow_sync(order_id: String) -> Result<serde_json::Value, String> {
+    commerce::seller_escrow_sync(&order_id).await
 }
 /// エスクロー操作txの照合。
 #[tauri::command]
@@ -3759,6 +4045,22 @@ async fn commerce_seller_order_detail(
     order_id: String,
 ) -> Result<serde_json::Value, String> {
     commerce::seller_order_detail(&order_id).await
+}
+/// 定期購入（Hub market）の Commerce 呼び出し。窓の fetch は CSP と Commerce の CORS に止められるので、ここで代行する。
+/// 出品者の cookie は Rust 側だけが持つ。窓は seller: true を渡すだけで、値は見えない。
+#[tauri::command]
+async fn market_sub_request(
+    method: String,
+    path: String,
+    body: Option<serde_json::Value>,
+    seller: Option<bool>,
+) -> Result<serde_json::Value, String> {
+    commerce::market_sub_request(&method, &path, body, seller.unwrap_or(false)).await
+}
+/// 物の定期購入の配送先（Identity）。宛先の本文は窓にも Hub にも Commerce にも渡らない。
+#[tauri::command]
+async fn identity_recurring(action: String, params: serde_json::Value) -> Result<serde_json::Value, String> {
+    commerce::identity_recurring(&action, &params).await
 }
 /// 発送登録（配送業者と追跡番号）。
 #[tauri::command]
@@ -3913,9 +4215,9 @@ async fn wallet_sign_message(
 ) -> Result<String, String> {
     desktop_wallet::sign_message_confirmed(&app, summary.trim(), &message).await
 }
-/// URLをOSの既定ブラウザで開く。アプリ内ブラウザは外部サイト専用で
-/// Web版Hubは開かないので、端末連携の承認など Web版が必要な場面は
-/// ここで本体ブラウザへ手渡す。http/https 以外は拒否。
+/// URLをOSの既定ブラウザで開く。Hub の Web ページ（承認・共有リンクを含む）は 2026-12-12 から
+/// アプリ内ブラウザの Hub 専用プロファイルのタブ（`browser_open_hub`）で開くので、ここは
+/// ほかのサイトを利用者が外で開くときだけに使う。http/https 以外は拒否。
 #[tauri::command]
 fn open_external(url: String) -> Result<(), String> {
     let parsed = tauri::Url::parse(url.trim()).map_err(|_| "invalid_url".to_owned())?;
@@ -4022,7 +4324,71 @@ async fn media_p2p_settings_get(state: tauri::State<'_, Arc<RunnerState>>) -> Re
 #[tauri::command]
 async fn media_p2p_settings_set(webview: tauri::Webview, settings: media_cache::MediaP2pSettings, state: tauri::State<'_, Arc<RunnerState>>) -> Result<media_cache::MediaP2pSettings, String> {
     crate::native_pi(&webview)?;
-    media_cache::command_settings_set(&media_storage(&state).await?, settings)
+    let storage = media_storage(&state).await?;
+    let saved = media_cache::command_settings_set(&storage, settings)?;
+    // 配布をやめたら告知を取り下げ、両方オフなら接続も受信箱も閉じる。
+    let own_did = state.node.as_ref().and_then(|n| media_declaration::own_did(n).ok());
+    let hub = hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
+    tauri::async_runtime::spawn(async move {
+        media_swarm_net::apply_settings(&storage).await;
+        object_feed_net::apply_settings(&storage).await;
+        // 投稿の受け渡しをオンにした直後に、Hub から取り戻して告知する（オフなら maintain は何にも触れない）。
+        let _ = object_swarm::maintain(&storage, &hub, own_did).await;
+    });
+    Ok(saved)
+}
+// ---- 端末どうしの音声の受け渡し：窓の WebRTC との橋（media_swarm_net.rs）。主窓だけが呼べる ----
+fn swarm_id_arg(value: &str) -> Result<&str, String> {
+    if value.len() == 32 && value.bytes().all(|b| b.is_ascii_hexdigit()) { Ok(value) } else { Err("media_swarm_conn".into()) }
+}
+#[tauri::command]
+async fn media_swarm_attach(webview: tauri::Webview, state: tauri::State<'_, Arc<RunnerState>>) -> Result<media_swarm_net::Status, String> {
+    crate::native_pi(&webview)?;
+    media_swarm_net::attach(&media_storage(&state).await?);
+    Ok(media_swarm_net::status())
+}
+#[tauri::command]
+async fn media_swarm_status() -> media_swarm_net::Status {
+    media_swarm_net::status()
+}
+#[tauri::command]
+async fn media_swarm_signal_out(webview: tauri::Webview, conn: String, kind: String, sdp: String) -> Result<(), String> {
+    crate::native_pi(&webview)?;
+    media_swarm_net::bridge().signal_out(swarm_id_arg(&conn)?, &kind, &sdp).await.map_err(String::from)
+}
+#[tauri::command]
+async fn media_swarm_ready(webview: tauri::Webview, conn: String) -> Result<(), String> {
+    crate::native_pi(&webview)?;
+    media_swarm_net::bridge().ready(swarm_id_arg(&conn)?).map_err(String::from)
+}
+/// 窓が相手から受け取った断片1つ分（生バイト）。ヘッダ x-conn / x-rid で要求を指す。照合は Rust（Swarm::play）。
+#[tauri::command]
+async fn media_swarm_piece(webview: tauri::Webview, request: tauri::ipc::Request<'_>) -> Result<(), String> {
+    crate::native_pi(&webview)?;
+    let tauri::ipc::InvokeBody::Raw(bytes) = request.body() else { return Err("media_swarm_body".into()) };
+    let header = |name: &str| request.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_owned);
+    let conn = header("x-conn").ok_or("media_swarm_conn")?;
+    let rid: u64 = header("x-rid").and_then(|v| v.parse().ok()).ok_or("media_swarm_rid")?;
+    media_swarm_net::bridge().piece_in(swarm_id_arg(&conn)?, rid, bytes.clone()).map_err(String::from)
+}
+#[tauri::command]
+async fn media_swarm_fail(webview: tauri::Webview, conn: String, rid: Option<u64>, reason: String) -> Result<(), String> {
+    crate::native_pi(&webview)?;
+    media_swarm_net::bridge().fail(swarm_id_arg(&conn)?, rid, &reason);
+    Ok(())
+}
+#[tauri::command]
+async fn media_swarm_closed(webview: tauri::Webview, conn: String) -> Result<(), String> {
+    crate::native_pi(&webview)?;
+    media_swarm_net::bridge().closed_by_window(swarm_id_arg(&conn)?);
+    Ok(())
+}
+/// 窓の相手が要求した断片。失敗は理由コード（busy / missing / revoked / rate）の文字列。
+#[tauri::command]
+async fn media_swarm_serve(webview: tauri::Webview, conn: String, index: usize, state: tauri::State<'_, Arc<RunnerState>>) -> Result<tauri::ipc::Response, String> {
+    crate::native_pi(&webview)?;
+    let storage = media_storage(&state).await?;
+    media_swarm_net::serve(&storage, swarm_id_arg(&conn)?, index).await.map(tauri::ipc::Response::new).map_err(String::from)
 }
 #[tauri::command]
 async fn media_cache_clear(webview: tauri::Webview, state: tauri::State<'_, Arc<RunnerState>>) -> Result<(), String> {
@@ -4035,7 +4401,18 @@ async fn media_cache_usage(state: tauri::State<'_, Arc<RunnerState>>) -> Result<
 }
 #[tauri::command]
 async fn media_cache_maintain(state: tauri::State<'_, Arc<RunnerState>>) -> Result<media_cache::MaintainReport, String> {
-    media_cache::command_maintain(&media_storage(&state).await?).await
+    let storage = media_storage(&state).await?;
+    let report = media_cache::command_maintain(&storage).await?;
+    // 端末どうしの写しの再検証と、通る曲の再告知（受け取りも配布もオフなら何にも触れない）。
+    let own = hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
+    let _ = media_swarm::command_maintain(&storage, &own).await;
+    // 公開投稿の受け渡し（`posts` がオフなら何にも触れない）。
+    let own_did = state.node.as_ref().and_then(|n| media_declaration::own_did(n).ok());
+    if let Some(node) = state.node.as_ref() {
+        let _ = post_signing::flush_unpublished(node).await;
+    }
+    let _ = object_swarm::maintain(&storage, &own, own_did).await;
+    Ok(report)
 }
 /// トラックのアートワーク。クリーンなものだけワーカーが返す。
 #[tauri::command]
@@ -4060,113 +4437,6 @@ async fn music_attribution_proof(
 ) -> Result<serde_json::Value, String> {
     let base = hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
     music_attribution::attribution_proof(&base, &track_id, &challenge).await
-}
-/// Mail面: このアカウントのメールボックス（無ければ null）。
-/// 失敗語は mail_client が拾う {error} コード——mail_link_required は
-/// 「Web版で有効化が要る」、mailbox_required は「先にアドレス作成」の合図。
-#[tauri::command]
-async fn mail_mailbox() -> Result<serde_json::Value, String> {
-    let base = hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
-    mail_client::mailbox(&base).await
-}
-/// メールボックスの作成。localPart は mail_client 側で形を検証してから送る。
-#[tauri::command]
-async fn mail_mailbox_create(local_part: String) -> Result<serde_json::Value, String> {
-    let base = hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
-    mail_client::create_mailbox(&base, &local_part).await
-}
-/// フォルダ内のメール一覧。folder は閉じた5種だけを通す。
-#[tauri::command]
-async fn mail_messages(
-    folder: String,
-    cursor: Option<String>,
-) -> Result<serde_json::Value, String> {
-    let base = hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
-    mail_client::messages(&base, &folder, cursor.as_deref()).await
-}
-/// メール1件の本文と添付一覧。
-#[tauri::command]
-async fn mail_message(message_id: String) -> Result<serde_json::Value, String> {
-    let base = hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
-    mail_client::message(&base, &message_id).await
-}
-/// 既読化・フォルダ移動。action は閉じた6動詞だけ。
-#[tauri::command]
-async fn mail_message_action(
-    message_id: String,
-    action: String,
-) -> Result<serde_json::Value, String> {
-    let base = hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
-    mail_client::message_action(&base, &message_id, &action).await
-}
-/// 新規メールの送信前確認（preview 発行。まだ送らない）。
-#[tauri::command]
-async fn mail_compose_preview(
-    to: String,
-    subject: String,
-    text: String,
-) -> Result<serde_json::Value, String> {
-    let base = hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
-    mail_client::compose_preview(&base, &to, &subject, &text).await
-}
-/// 確認済み preview の送信確定。
-#[tauri::command]
-async fn mail_compose_send(
-    preview_id: String,
-    idempotency_key: String,
-) -> Result<serde_json::Value, String> {
-    let base = hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
-    mail_client::compose_send(&base, &preview_id, &idempotency_key).await
-}
-/// 返信の送信前確認。宛先・件名はワーカーが元メールから組み立てる。
-#[tauri::command]
-async fn mail_reply_preview(
-    message_id: String,
-    text: String,
-) -> Result<serde_json::Value, String> {
-    let base = hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
-    mail_client::reply_preview(&base, &message_id, &text).await
-}
-/// 返信の送信確定。
-#[tauri::command]
-async fn mail_reply_send(
-    message_id: String,
-    preview_id: String,
-    idempotency_key: String,
-) -> Result<serde_json::Value, String> {
-    let base = hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
-    mail_client::reply_send(&base, &message_id, &preview_id, &idempotency_key).await
-}
-/// 送信結果の確かめ直し。届いたか不明なときだけ窓が呼ぶ。
-#[tauri::command]
-async fn mail_send_status(intent_id: String) -> Result<serde_json::Value, String> {
-    let base = hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
-    mail_client::send_status(&base, &intent_id).await
-}
-/// 下書き一覧。mailboxId はアカウント紐付けなので窓に渡さない。
-#[tauri::command]
-async fn mail_drafts() -> Result<serde_json::Value, String> {
-    let base = hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
-    mail_client::drafts(&base).await
-}
-/// 下書きの保存。宛先・件名・本文は空でもよい（未確定の入力を置く場所）。
-/// 同じUUIDへのPUTが更新になるので、窓はドラフトidを保持して送る。
-#[tauri::command]
-async fn mail_draft_save(
-    draft_id: String,
-    to: String,
-    subject: String,
-    text: String,
-    in_reply_to: Option<String>,
-) -> Result<serde_json::Value, String> {
-    let base = hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
-    mail_client::draft_save(&base, &draft_id, &to, &subject, &text, in_reply_to.as_deref()).await
-}
-/// 下書きの削除。送信が受理された下書きの後始末にも使う。
-#[tauri::command]
-async fn mail_draft_delete(draft_id: String) -> Result<serde_json::Value, String> {
-    let base = hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
-    mail_client::draft_delete(&base, &draft_id).await
 }
 /// AI面: 公開カタログ（プロバイダ・ツール・支払いオプション）。
 #[tauri::command]
@@ -4206,16 +4476,198 @@ async fn ai_market_call(
     model: String,
     messages: Vec<byok::ChatMessage>,
     private: bool,
+    pay_again: Option<bool>,
 ) -> Result<serde_json::Value, String> {
     let base = byok::market::market_base(&listing).map_err(str::to_owned)?;
-    byok::market::run(
-        byok::market::SPLITTER_FACTORY_TESTNET,
-        &byok::market::HttpTransport { base },
+    let nets = byok::market::networks();
+    let transport = byok::market::HttpTransport { base };
+    let signer = byok::market::WalletSigner { app: &app };
+    let out = match byok::market_channel::Store::default_dir() {
+        Some(store) => {
+            let plans = byok::market_channel::PayPlans { chain: &byok::market_channel::RpcChain, store: &store, cache: byok::market_channel::info_cache() };
+            byok::market::run_with(&nets, &transport, &signer, Some(&plans), &listing, &model, &messages, private, pay_again == Some(true)).await?
+        }
+        None => byok::market::run(&nets, &transport, &signer, &listing, &model, &messages, private).await?,
+    };
+    byok::market::finish_chat(&listing, out, byok::market::record_result)
+}
+/// API market: any GET/POST under the listing's base URL, paid by x402 after the wallet confirmation.
+/// `listing.id` labels the usage row. See byok/market.rs.
+#[tauri::command]
+async fn api_market_request(
+    app: tauri::AppHandle,
+    listing: byok::market::Listing,
+    method: String,
+    path: String,
+    query: Option<serde_json::Map<String, serde_json::Value>>,
+    json_body: Option<serde_json::Value>,
+    max_atomic: serde_json::Value,
+    pay_again: Option<bool>,
+    // Which asset pays (USDC, JPYC, AVAX): the user's choice for this listing, their fixed order, and a maximum per other
+    // asset as decimal strings in that asset's own units. All optional; nothing is ever picked by price.
+    asset: Option<String>,
+    asset_order: Option<Vec<String>>,
+    max_atomic_by_asset: Option<serde_json::Value>,
+) -> Result<byok::market::ApiOutcome, String> {
+    let base = byok::market::market_base(&listing).map_err(str::to_owned)?;
+    let usdc_max = byok::market::parse_max_atomic(&max_atomic)?;
+    let prefs = byok::market::prefs_from_ui(usdc_max, max_atomic_by_asset.as_ref(), asset.as_deref(), asset_order.as_deref())?;
+    let call = byok::market::ApiRequest {
+        method,
+        path,
+        query,
+        json_body,
+        max_atomic: usdc_max,
+        prefs: Some(prefs),
+        pay_again: pay_again == Some(true),
+    };
+    let nets = byok::market::networks();
+    let transport = byok::market::HttpApiTransport { base };
+    let signer = byok::market::WalletSigner { app: &app };
+    let out = match byok::market_channel::Store::default_dir() {
+        Some(store) => {
+            let plans = byok::market_channel::PayPlans { chain: &byok::market_channel::RpcChain, store: &store, cache: byok::market_channel::info_cache() };
+            byok::market::request_with(&nets, &transport, &signer, Some(&plans), &listing, &call).await?
+        }
+        None => byok::market::request(&nets, &transport, &signer, &listing, &call).await?,
+    };
+    byok::market::record_result(&listing, &call.path, &out.payment_mode, &byok::market::usage_paid(&out.paid_asset, &out.paid_atomic));
+    Ok(out)
+}
+/// API market: prepaid balance and monthly plan (docs/api-market-fuji/PREPAID-MONTHLY.md). See byok/market_channel.rs
+/// and byok/market_plan.rs. Every command takes the same `listing` object as `api_market_request`.
+fn market_store() -> Result<byok::market_channel::Store, String> {
+    byok::market_channel::Store::default_dir().ok_or_else(|| "market_store_unavailable".to_owned())
+}
+/// `{ listing, depositAtomic }` -> `{ channelId, action: "open"|"topUp", depositAtomic, txHashes }`.
+/// One wallet confirmation (USDC approve + open, or topUp).
+#[tauri::command]
+async fn market_channel_open(
+    app: tauri::AppHandle,
+    listing: byok::market::Listing,
+    deposit_atomic: serde_json::Value,
+) -> Result<serde_json::Value, String> {
+    let net = byok::market::listing_net(&listing)?;
+    let deposit = byok::market_channel::parse_atomic(&deposit_atomic)?;
+    byok::market_channel::channel_open(
+        &byok::market_channel::RpcChain,
+        &byok::market_channel::WalletTxs { app: &app },
+        &byok::market::WalletSigner { app: &app },
+        &market_store()?,
+        byok::market_channel::info_cache(),
+        &net,
+        &listing,
+        deposit,
+    )
+    .await
+}
+/// `{ listing }` -> `{ channelId|null, depositAtomic, spentAtomic, remainingAtomic, closeRequestedAt, withdrawableAt, status }`.
+#[tauri::command]
+async fn market_channel_status(app: tauri::AppHandle, listing: byok::market::Listing) -> Result<serde_json::Value, String> {
+    let net = byok::market::listing_net(&listing)?;
+    byok::market_channel::channel_status(
+        &byok::market_channel::RpcChain,
+        &byok::market::WalletSigner { app: &app },
+        &market_store()?,
+        byok::market_channel::info_cache(),
+        &net,
+        &listing,
+    )
+    .await
+}
+#[tauri::command]
+async fn market_channel_request_close(app: tauri::AppHandle, listing: byok::market::Listing) -> Result<serde_json::Value, String> {
+    let net = byok::market::listing_net(&listing)?;
+    byok::market_channel::channel_request_close(
+        &byok::market_channel::RpcChain,
+        &byok::market_channel::WalletTxs { app: &app },
+        &byok::market::WalletSigner { app: &app },
+        &market_store()?,
+        byok::market_channel::info_cache(),
+        &net,
+        &listing,
+    )
+    .await
+}
+#[tauri::command]
+async fn market_channel_withdraw(app: tauri::AppHandle, listing: byok::market::Listing) -> Result<serde_json::Value, String> {
+    let net = byok::market::listing_net(&listing)?;
+    byok::market_channel::channel_withdraw(
+        &byok::market_channel::RpcChain,
+        &byok::market_channel::WalletTxs { app: &app },
+        &byok::market::WalletSigner { app: &app },
+        &market_store()?,
+        byok::market_channel::info_cache(),
+        &net,
+        &listing,
+        byok::market_channel::now_secs(),
+    )
+    .await
+}
+/// `{ listing, path? }` -> `{ status, paidAtomic, expiresAt, quota, network, txHash }`. Pays the monthly price
+/// (one confirmation) with a GET on `path` (default "/") and stores the token; the token is never returned.
+#[tauri::command]
+async fn market_monthly_subscribe(
+    app: tauri::AppHandle,
+    listing: byok::market::Listing,
+    path: Option<String>,
+    pay_again: Option<bool>,
+) -> Result<serde_json::Value, String> {
+    let base = byok::market::market_base(&listing).map_err(str::to_owned)?;
+    byok::market_plan::monthly_subscribe(
+        &byok::market::networks(),
+        &byok::market::HttpApiTransport { base },
+        &byok::market::WalletSigner { app: &app },
+        &byok::market_channel::PayPlans { chain: &byok::market_channel::RpcChain, store: &market_store()?, cache: byok::market_channel::info_cache() },
+        &listing,
+        path.as_deref(),
+        byok::market_channel::now_secs(),
+        pay_again == Some(true),
+    )
+    .await
+}
+/// `{ listing }` -> `{ monthly: {active, expiresAt, quota, priceAtomic, purchasedAt}|null, channel: <status>|null, channelError }`.
+#[tauri::command]
+async fn market_plans(app: tauri::AppHandle, listing: byok::market::Listing) -> Result<serde_json::Value, String> {
+    let net = byok::market::listing_net(&listing)?;
+    byok::market_plan::plans(
+        &byok::market_channel::RpcChain,
+        &byok::market::WalletSigner { app: &app },
+        &market_store()?,
+        byok::market_channel::info_cache(),
+        &net,
+        &listing,
+        byok::market_channel::now_secs(),
+    )
+    .await
+}
+/// `{ listings }` -> `{ address, using: [{listingId, providerName, network, monthly, channel, channelError, spentThisMonthAtomic}],
+/// selling: [{listingIds, providerName, network, splitter, deployed, balanceAtomic, error}] }`. Read only.
+#[tauri::command]
+async fn market_mine(app: tauri::AppHandle, listings: Vec<byok::market::Listing>) -> Result<serde_json::Value, String> {
+    let usage = byok::usage::default_path()
+        .map(|path| byok::usage::month_json(&path, &byok::usage::current_month()))
+        .unwrap_or_else(|| serde_json::json!({ "rows": [] }));
+    byok::market_mine::mine(
+        &byok::market_channel::RpcChain,
+        &byok::market::WalletSigner { app: &app },
+        &market_store()?,
+        byok::market_channel::info_cache(),
+        &listings,
+        &usage,
+        byok::market_channel::now_secs(),
+    )
+    .await
+}
+/// `{ listing }` -> `{ splitter, deployedNow, collectedAtomic, feeAtomic, sellerAtomic, remainingAtomic, txHashes }`.
+/// One wallet confirmation: deploys the seller's splitter when missing, then `distribute(USDC)`.
+#[tauri::command]
+async fn market_collect(app: tauri::AppHandle, listing: byok::market::Listing) -> Result<serde_json::Value, String> {
+    byok::market_mine::collect(
+        &byok::market_channel::RpcChain,
+        &byok::market_channel::WalletTxs { app: &app },
         &byok::market::WalletSigner { app: &app },
         &listing,
-        &model,
-        &messages,
-        private,
     )
     .await
 }
@@ -4259,34 +4711,6 @@ async fn ai_video_content(token: String) -> Result<tauri::ipc::Response, String>
         ai_client::video_content(&base, &token).await?,
     ))
 }
-/// 添付の保存。バイト列は窓へ渡さず、OSの保存ダイアログで本人が選んだ
-/// 場所へだけ書き出す——それ以外にメールの中身をディスクへ置かない。
-#[tauri::command]
-async fn mail_attachment_download(
-    app: tauri::AppHandle,
-    message_id: String,
-    attachment_id: String,
-) -> Result<serde_json::Value, String> {
-    use tauri_plugin_dialog::DialogExt;
-    let base = hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
-    let item = mail_client::attachment(&base, &message_id, &attachment_id).await?;
-    let (tx, rx) = tokio::sync::oneshot::channel();
-    app.dialog()
-        .file()
-        .set_file_name(item.filename.clone())
-        .save_file(move |chosen| {
-            let _ = tx.send(chosen);
-        });
-    let Some(chosen) = rx.await.map_err(|_| "保存先を決められませんでした".to_owned())?
-    else {
-        return Ok(serde_json::json!({ "saved": false }));
-    };
-    let path = chosen.as_path().ok_or("保存先が使えません")?;
-    tokio::fs::write(path, &item.bytes)
-        .await
-        .map_err(|_| "添付を書き出せませんでした".to_owned())?;
-    Ok(serde_json::json!({ "saved": true, "filename": item.filename }))
-}
 #[tauri::command]
 fn desktop_account_status() -> Result<desktop_account::DesktopAccountStatus, String> {
     let base = hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
@@ -4307,46 +4731,104 @@ async fn poll_desktop_account() -> Result<desktop_account::DesktopAccountStatus,
     desktop_account::ensure_approval_responder(&base).await;
     desktop_account::poll(&base).await
 }
-const ACCOUNT_APPROVAL_LABEL: &str = "account-approval";
-/// 端末の承認を、外のブラウザへ出さずアプリの中の小さな窓で済ませる（2026-11-12 所有者「アプリの中で済ませる方にして」）。
-/// 行き先は窓から受け取らず、保管している承認待ちから組み立てる。窓は Hub と Google のログイン以外へ進めない。
+/// 端末の承認を、外のブラウザへ出さずアプリの中で済ませる（2026-11-12 所有者「アプリの中で済ませる方にして」）。
+/// 行き先は窓から受け取らず、保管している承認待ちから組み立てる。2026-12-12 からはアプリ内ブラウザの
+/// Hub 専用プロファイルのタブで開く（IPC なし。Hub 以外へ進むと別プロファイルの新しいタブになる）。
 #[tauri::command]
-async fn open_account_approval(app: tauri::AppHandle) -> Result<(), String> {
+async fn open_account_approval(app: tauri::AppHandle, theme: Option<String>) -> Result<(), String> {
     let base = hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
     desktop_account::ensure_approval_responder(&base).await;
     let url = desktop_account::status(&base)?
         .approval_url
         .ok_or("desktop_account_not_pending")?;
-    let parsed = tauri::Url::parse(&url).map_err(|_| "desktop_account_state_invalid")?;
-    if let Some(existing) = app.get_webview_window(ACCOUNT_APPROVAL_LABEL) {
-        let _ = existing.close();
+    let url = desktop_account::approval_window_url(&url, theme.as_deref());
+    // 2026-12-12 (owner-approved): the approval page opens as a focused in-app browser tab in the Hub profile.
+    browser_window::open_hub_page(&app, &url).map_err(|_| "account_approval_window_unavailable".to_owned())
+}
+// ---- Buying from another Hub (2026-12-12; remote_hub_checkout.rs, docs/hub-cross-hub-checkout-2026-12-12/DESIGN.md).
+// Main window only. The window passes an origin, a product id, a country and an order id; Rust builds every request.
+fn remote_hub(origin: &str) -> Result<String, String> {
+    remote_hub_checkout::remote_origin(origin, &remote_hub_checkout::main_origins())
+}
+#[tauri::command]
+fn remote_hub_account_status(window: tauri::Webview, origin: String) -> Result<remote_hub_checkout::Status, String> {
+    wallet_native_only(&window)?;
+    let origin = remote_hub(&origin)?;
+    let device = remote_hub_checkout::load(&remote_hub_checkout::KeyringStore, &origin)?;
+    Ok(remote_hub_checkout::status_of(device.as_ref(), &origin, chrono::Utc::now()))
+}
+/// The approval page each other-Hub link opened, without its request, so its tab closes once linked.
+static REMOTE_APPROVAL_PAGES: std::sync::Mutex<std::collections::BTreeMap<String, String>> = std::sync::Mutex::new(std::collections::BTreeMap::new());
+/// That Hub's own approval page, in a focused in-app browser tab in the Hub profile (2026-12-12, owner-approved).
+/// Tabs get no IPC; no Tauri capability names them.
+#[tauri::command]
+async fn remote_hub_account_connect(window: tauri::Webview, app: tauri::AppHandle, origin: String, theme: Option<String>) -> Result<remote_hub_checkout::Status, String> {
+    wallet_native_only(&window)?;
+    let origin = remote_hub(&origin)?;
+    let status = remote_hub_checkout::begin(&remote_hub_checkout::KeyringStore, &origin, "Hub Desktop").await?;
+    if status.state != "pending" { return Ok(status); }
+    let url = remote_hub_checkout::approval_target(&remote_hub_checkout::KeyringStore, &origin)?;
+    let url = match theme.as_deref() { Some(value @ ("light" | "dark")) => format!("{url}#theme={value}"), _ => url };
+    tauri::Url::parse(&url).map_err(|_| "remote_account_state_invalid")?;
+    browser_window::open_hub_page(&app, &url).map_err(|_| "account_approval_window_unavailable")?;
+    if let (Ok(mut pages), Some(page)) = (REMOTE_APPROVAL_PAGES.lock(), url.split(['?', '#']).next()) { pages.insert(origin.clone(), page.to_owned()); }
+    Ok(status)
+}
+#[tauri::command]
+async fn remote_hub_account_poll(window: tauri::Webview, app: tauri::AppHandle, origin: String) -> Result<remote_hub_checkout::Status, String> {
+    wallet_native_only(&window)?;
+    let origin = remote_hub(&origin)?;
+    let status = remote_hub_checkout::poll(&remote_hub_checkout::KeyringStore, &origin).await?;
+    if status.state == "registered" {
+        if let Some(page) = REMOTE_APPROVAL_PAGES.lock().ok().and_then(|mut pages| pages.remove(&origin)) { browser_window::close_tabs_at(&app, &page); }
     }
-    let guard = base.clone();
-    let mut builder = tauri::WebviewWindowBuilder::new(
-        &app,
-        ACCOUNT_APPROVAL_LABEL,
-        tauri::WebviewUrl::External(parsed),
-    )
-    .title("Hubに接続")
-    .inner_size(520.0, 760.0)
-    .min_inner_size(380.0, 520.0)
-    .center()
-    .on_navigation(move |target| desktop_account::approval_window_allows(target.as_str(), &guard));
-    if let Some(main) = app.get_webview_window("main") {
-        builder = builder
-            .parent(&main)
-            .map_err(|_| "account_approval_window_unavailable")?;
-    }
-    builder
-        .build()
-        .map(|_| ())
-        .map_err(|_| "account_approval_window_unavailable".to_owned())
+    Ok(status)
+}
+#[tauri::command]
+async fn remote_hub_account_forget(window: tauri::Webview, app: tauri::AppHandle, origin: String) -> Result<(), String> {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    wallet_native_only(&window)?;
+    let origin = remote_hub(&origin)?;
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    app.dialog()
+        .message(format!("{origin}\nこの端末に保存した、このHub用の認証鍵を削除します。"))
+        .title("Hubとの接続を解除")
+        .kind(MessageDialogKind::Warning)
+        .buttons(MessageDialogButtons::OkCancelCustom("解除".into(), "キャンセル".into()))
+        .show(move |confirmed| { let _ = sender.send(confirmed); });
+    if !receiver.await.map_err(|_| "remote_account_forget_cancelled")? { return Err("remote_account_forget_cancelled".into()); }
+    remote_hub_checkout::forget(&remote_hub_checkout::KeyringStore, &origin)
+}
+#[tauri::command]
+async fn remote_purchase_order(window: tauri::Webview, app: tauri::AppHandle, origin: String, product_id: String, billing_country: String,
+    shipping_address: Option<remote_hub_checkout::ShippingAddress>, shipping_carrier_id: Option<String>) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    let origin = remote_hub(&origin)?;
+    remote_hub_checkout::place_order(&app, &origin, &product_id, &billing_country, shipping_address, shipping_carrier_id).await
+}
+/// The other-Hub orders kept on this device for one origin (no access token).
+#[tauri::command]
+fn remote_purchase_orders(window: tauri::Webview, origin: String) -> Result<Vec<serde_json::Value>, String> {
+    wallet_native_only(&window)?;
+    let origin = remote_hub(&origin)?;
+    remote_hub_checkout::list_view(&remote_hub_checkout::EncryptedOrders::system()?, &origin)
+}
+#[tauri::command]
+async fn remote_purchase_resubmit(window: tauri::Webview, origin: String, order_id: String) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    let origin = remote_hub(&origin)?;
+    remote_hub_checkout::resubmit(&origin, &order_id).await
+}
+#[tauri::command]
+async fn remote_purchase_pay(window: tauri::Webview, app: tauri::AppHandle, origin: String, order_id: String) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    let origin = remote_hub(&origin)?;
+    remote_hub_checkout::pay(&app, &origin, &order_id).await
 }
 #[tauri::command]
 async fn close_account_approval(app: tauri::AppHandle) -> Result<(), String> {
-    if let Some(window) = app.get_webview_window(ACCOUNT_APPROVAL_LABEL) {
-        let _ = window.close();
-    }
+    let base = hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
+    browser_window::close_tabs_at(&app, &desktop_account::approval_page_prefix(&base));
     Ok(())
 }
 #[tauri::command]
@@ -4497,19 +4979,54 @@ fn close_main_window(
     }
 }
 
+/// End the process now, without running the CRT/DLL exit path. `std::process::exit` goes through
+/// ExitProcess, which can wait forever on the loader lock or a DLL detach (WebView2, COM) after the
+/// windows are gone; that leaves a window-less process alive. TerminateProcess cannot wait.
+fn terminate_now() -> ! {
+    #[cfg(windows)]
+    unsafe {
+        windows_sys::Win32::System::Threading::TerminateProcess(windows_sys::Win32::System::Threading::GetCurrentProcess(), 0);
+    }
+    std::process::exit(0)
+}
+
+static EXIT_ARMED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Arm the hard stop once: after `grace` the process ends no matter what the event loop or any thread is doing.
+fn arm_exit_watchdog(grace: Duration) {
+    if EXIT_ARMED.swap(true, std::sync::atomic::Ordering::SeqCst) { return; }
+    std::thread::spawn(move || { std::thread::sleep(grace); terminate_now() });
+}
+
+/// Run the best-effort shutdown (withdraw announcements, close mailboxes) on its own thread and wait at most
+/// `budget` for it, then call `proceed`. A shutdown that blocks synchronously cannot be cut short by a tokio
+/// timeout, so it must never run on the thread that has to end the app.
+fn shutdown_then(budget: Duration, shutdown: impl FnOnce() + Send + 'static, proceed: impl FnOnce()) {
+    let (tx, rx) = std::sync::mpsc::channel();
+    std::thread::spawn(move || { shutdown(); let _ = tx.send(()); });
+    let _ = rx.recv_timeout(budget);
+    proceed();
+}
+
 /// Exit the application, with a watchdog: if cleanup after the exit request hangs,
 /// the process ends itself instead of lingering and blocking an update.
 fn exit_with_watchdog(app: &tauri::AppHandle, grace: Duration) {
-    std::thread::spawn(move || { std::thread::sleep(grace); std::process::exit(0); });
-    app.exit(0);
+    arm_exit_watchdog(grace);
+    let app = app.clone();
+    // Both this path and the `RunEvent::Exit` hook build the timeout inside `block_on`; a second shutdown is a no-op because the first drained the state.
+    shutdown_then(Duration::from_secs(3), || { let _ = tauri::async_runtime::block_on(async { tokio::time::timeout(Duration::from_secs(2), async { let _ = tokio::join!(media_swarm_net::shutdown(), object_swarm::shutdown()); }).await }); }, move || app.exit(0));
 }
 pub fn run() {
+    windows_toast::init_process_app_id();
     let native_started = std::time::Instant::now();
     // 港を先に取る。取れなければ、既にこのアプリが動いている。窓を作る前に
     // 決めるのは、2つ目が窓だけ出してサーバの無いまま立つのを防ぐため。
-    const PORT: u16 = 43127;
-    let Some(bound) = single::claim(PORT) else {
-        single::ask_the_running_one_to_show(PORT);
+    let port: u16 = dev_p2p::loopback_port();
+    let Some(bound) = single::claim(port) else {
+        match windows_toast::kind_from_args(std::env::args()) {
+            Some(kind) => single::ask_the_running_one_to_open_toast(port, kind.tag()),
+            None => single::ask_the_running_one_to_show(port),
+        }
         return;
     };
     if browser_window::initialize_protection().is_err() { eprintln!("browser_protection_initialization_unavailable"); }
@@ -4521,9 +5038,15 @@ pub fn run() {
     let server_state = state.clone();
     tauri::Builder::default()
         .on_window_event(|window, event| {
+            // The main window is gone by some route other than a close request (for example the toolkit tore it down):
+            // the app has nothing left to show, so end it within the grace period instead of idling window-less.
+            if matches!(event, tauri::WindowEvent::Destroyed) && window.label() == "main" {
+                arm_exit_watchdog(EXIT_WATCHDOG);
+                window.app_handle().exit(0);
+            }
             if let tauri::WindowEvent::CloseRequested { api, .. } = event {
                 close_main_window(window.label(), &CLOSE_SAVE_FAILED, || api.prevent_close(),
-                    || bounded_save(CLOSE_SAVE_BUDGET, browser_window::save_session_on_close),
+                    || bounded_save(CLOSE_SAVE_BUDGET, browser_window::save_session_on_close).map_err(|reason| { eprintln!("close_session_save_failed: {reason}"); reason }),
                     || exit_with_watchdog(window.app_handle(), EXIT_WATCHDOG),
                     || { let _ = window.app_handle().emit_to("main", "hub-exit-save-failed", ()); });
             }
@@ -4543,6 +5066,12 @@ pub fn run() {
             // 外部サイト専用で、Web版Hubのページは開かない（既定ブラウザへ）。
             hub_window::remember(app.handle().clone());
             single::remember(app.handle().clone());
+            // Device-to-device DM: bring the onion service back when the user had it on (docs/hub-dm-p2p/DESIGN.md).
+            tauri::async_runtime::spawn(dm_p2p::resume());
+            // Spend ledgers of runs that a crash or kill left open: unsigned reservations go back, signed ones become doubt.
+            pi_work::recover_market_ledgers();
+            // A root key rotation that was signed but not yet switched to: switch when the Hub publishes the new key.
+            tauri::async_runtime::spawn(root_key_rotation::reconcile_at_startup());
             browser_window::start_browser_background(&app.handle());
             // AI work records older than 90 days also go while the app stays open.
             let pruning = server_state.pi_work.clone();
@@ -4556,6 +5085,9 @@ pub fn run() {
             if let Some(window) = app.get_webview_window("main") {
                 // 起動のたびに前面は奪わない。窓が出ていることだけ保証し、
                 // どこへ出すかはOSと利用者に任せる。
+                browser_window::harden_main_window(&window);
+                // 匿名モードの間、窓が jkamma・Google へ直接読みに行かない（docs/hub-p2p-anonymous/DESIGN.md §8「UI over Tor」）。
+                anon_webview::install(&window);
                 window_fit::fit_main_window(&window);
                 window_fit::watch_main_window(&window);
                 let _ = no_activate::show(&window);
@@ -4570,7 +5102,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             desktop_build_mode,
+            build_features::desktop_features,
             window_material::window_material,
+            system_menu::window_system_menu,
+            window_material::os_prefers_dark,
             desktop_metrics::desktop_control_metrics_report,
             desktop_control::browser_control_select_ack,
             desktop_control::browser_control_refresh_ack,
@@ -4589,6 +5124,7 @@ pub fn run() {
             byok::byok_test,
             byok::byok_models,
             byok::byok_chat_start,
+            byok::byok_usage_month,
             web_search::web_search_chat,
             web_search::web_search_brave_status,
             web_search::web_search_brave_set,
@@ -4602,6 +5138,21 @@ pub fn run() {
             byok::byok_remote_stop_all,
             byok::byok_remote_active,
             pi_work::pi_work_start,
+            harness_market_released,
+            market_run_spend,
+            market_doubts,
+            market_doubt_resolve,
+            wallet_payment_history,
+            wallet_auto_approve_set,
+            wallet_auto_approve_remove,
+            wallet_auto_approve_list,
+            wallet_auto_approve_token_info,
+            wallet_agent_purchases_set,
+            wallet_agent_purchases_get,
+            ai_wallet::ai_wallet_status,
+            ai_wallet::ai_wallet_set_on,
+            ai_wallet::ai_wallet_cap_set,
+            ai_wallet::ai_wallet_listing_set,
             pi_work::pi_work_compare_start,
             pi_work::pi_work_detect_checkers,
             pi_work::pi_work_best_of_estimate,
@@ -4647,6 +5198,8 @@ pub fn run() {
             browser_reader_close,
             pi_work::pi_work_models,
             pi_work::pi_work_engines,
+            pi_work::codex::pi_work_codex_engine,
+            pi_work::claude::pi_work_claude_engine,
             pi_work::pi_work_image_capability,
             pi_work::pi_work_prepare_image,
             pi_work::pi_work_release_image,
@@ -4677,6 +5230,7 @@ pub fn run() {
             hub_post_peer_control,
             hub_network_sources,
             hub_network_read,
+            hub_network_market_read,
             hub_network_audio,
             hub_peer_control,
             hub_resource,
@@ -4688,6 +5242,9 @@ pub fn run() {
             native_video::native_video_pick_file,
             native_video::native_video_upload,
             native_video::native_video_play,
+            native_music::native_music_request,
+            native_music::native_music_pick_file,
+            native_music::native_music_upload,
             hub_video_metadata,
             hub_video_register,
             hub_music_metadata,
@@ -4696,15 +5253,20 @@ pub fn run() {
             hub_upload_image,
             hub_upload_dm_image,
             hub_dm_image,
+            hub_upload_illust_image,
+            hub_illust_image,
             hub_detail,
             wallet_status,
             wallet_balance,
             wallet_token_balances,
+            wallet_portfolio,
             wallet_select_chain,
             wallet_set_developer,
             wallet_sign_typed_data,
             wallet_send_native,
             wallet_send_contract,
+            #[cfg(feature = "dex")]
+            realdex_fetch::realdex_fetch,
             wallet_recover_contract,
             wallet_check_approval,
             wallet_escrow_begin,
@@ -4715,7 +5277,6 @@ pub fn run() {
             wallet_escrow_history,
             wallet_check_escrow_failure,
             wallet_finish_escrow,
-            wallet_confirm_respond,
             commerce_catalog,
             commerce_public_product,
             commerce_fulfillment_quote,
@@ -4728,6 +5289,8 @@ pub fn run() {
             commerce_order_receipt,
             commerce_escrow_prepare,
             commerce_escrow_submit,
+            commerce_escrow_sync,
+            commerce_seller_escrow_sync,
             commerce_return_request,
             commerce_return_shipment,
             commerce_seller_state,
@@ -4743,6 +5306,8 @@ pub fn run() {
             commerce_seller_orders_csv,
             commerce_seller_order_detail,
             commerce_seller_ship,
+            market_sub_request,
+            identity_recurring,
             commerce_seller_return_review,
             commerce_seller_escrow,
             commerce_seller_refund_active_quote,
@@ -4789,12 +5354,50 @@ pub fn run() {
             media_audio,
             media_p2p_settings_get,
             media_p2p_settings_set,
+            tor_net::anon_status,
             media_cache_clear,
             media_cache_usage,
             media_cache_maintain,
+            media_swarm_attach,
+            media_swarm_status,
+            media_swarm_signal_out,
+            media_swarm_ready,
+            media_swarm_piece,
+            media_swarm_fail,
+            media_swarm_closed,
+            media_swarm_serve,
+            object_feed_net::object_swarm_attach,
+            object_feed_net::object_swarm_status,
+            object_feed_net::object_swarm_signal_out,
+            object_feed_net::object_swarm_ready,
+            object_feed_net::object_swarm_bundle,
+            object_feed_net::object_swarm_fail,
+            object_feed_net::object_swarm_closed,
+            object_feed_net::object_swarm_serve,
+            object_feed_net::object_posts_publish_own,
+            object_feed_net::object_posts_withdraw_own,
+            object_feed_net::object_posts_maintain,
+            object_feed_net::object_posts_peer_feed,
+            p2p_market_cmd::p2p_market_list,
+            p2p_market_cmd::p2p_market_publish,
+            p2p_market_cmd::p2p_market_withdraw,
+            p2p_market_cmd::p2p_market_buy,
+            p2p_market_cmd::p2p_market_referral_link,
+            p2p_market_cmd::p2p_market_order,
+            p2p_market_cmd::p2p_market_act,
+            p2p_market_cmd::p2p_market_request_delivery,
             portable_identity::portable_identity_public,
             portable_identity::portable_identity_sign_registration,
             portable_identity::portable_identity_sign_move,
+            portability_client::portability_identity,
+            portability_client::portability_publish_root_key,
+            portability_client::portability_export,
+            portability_client::portability_import,
+            portability_client::portability_move,
+            portability_client::portability_self_move,
+            root_key_rotation::portable_identity_sign_rotation,
+            root_key_rotation::portable_identity_activate_rotation,
+            root_key_rotation::portable_identity_rotation_state,
             music_artwork,
             media_declaration::music_p2p_prepare,
             media_declaration::music_p2p_declare,
@@ -4805,24 +5408,74 @@ pub fn run() {
             media_declaration_net::media_p2p_fetch_declarations,
             music_own_attribution_candidates,
             music_attribution_proof,
-            mail_mailbox,
-            mail_mailbox_create,
-            mail_messages,
-            mail_message,
-            mail_message_action,
-            mail_compose_preview,
-            mail_compose_send,
-            mail_reply_preview,
-            mail_reply_send,
-            mail_send_status,
-            mail_attachment_download,
-            mail_drafts,
-            mail_draft_save,
-            mail_draft_delete,
+            dm_p2p::dm_status,
+            dm_p2p::dm_enable,
+            dm_p2p::dm_disable,
+            dm_p2p::dm_set_visibility,
+            dm_p2p::dm_rotate_key,
+            dm_p2p::dm_conversations,
+            dm_p2p::dm_thread,
+            dm_p2p::dm_open,
+            dm_p2p::dm_send,
+            dm_p2p::dm_mark_read,
+            dm_p2p::dm_accept,
+            dm_p2p::dm_block,
+            dm_p2p::dm_call_check,
+            dm_p2p::dm_call_signal,
+            dm_p2p::dm_call_media,
+            dm_p2p::dm_call_notice,
+            dm_p2p::dm_call_log,
+            dm_p2p::dm_call_history,
+            dm_p2p::dm_mailbox_enable,
+            dm_p2p::dm_mailbox_disable,
+            dm_p2p::dm_link_offer,
+            dm_p2p::dm_link_code,
+            dm_p2p::dm_link_accept,
+            dm_p2p::dm_link_begin,
+            dm_p2p::dm_link_confirm,
+            dm_p2p::dm_link_deny,
+            dm_p2p::dm_devices,
+            dm_p2p::dm_device_remove,
+            dm_p2p::dm_group_create,
+            dm_p2p::dm_channel_create,
+            dm_p2p::dm_group_list,
+            dm_p2p::dm_group_members,
+            dm_p2p::dm_group_thread,
+            dm_p2p::dm_group_mark_read,
+            dm_p2p::dm_group_send,
+            dm_p2p::dm_channel_post,
+            dm_p2p::dm_group_invite,
+            dm_p2p::dm_group_remove,
+            dm_p2p::dm_group_leave,
+            dm_p2p::dm_group_forget,
+            dm_p2p::dm_file_send,
+            dm_p2p::dm_pick_file,
+            dm_p2p::dm_pick_save,
+            dm_p2p::dm_sticker_packs,
+            dm_p2p::dm_sticker_import,
+            dm_p2p::dm_sticker_delete,
+            dm_p2p::dm_group_file_send,
+            dm_p2p::dm_group_sticker_send,
+            dm_p2p::dm_relay_get,
+            dm_p2p::dm_relay_set,
+            dm_p2p::dm_sticker_send,
+            dm_p2p::dm_file_received,
+            dm_p2p::dm_file_save,
+            dm_p2p::dm_file_discard,
+            dm_p2p::dm_receipts,
             ai_catalog,
             ai_call,
             ai_pay_and_call,
             ai_market_call,
+            api_market_request,
+            market_channel_open,
+            market_channel_status,
+            market_channel_request_close,
+            market_channel_withdraw,
+            market_monthly_subscribe,
+            market_plans,
+            market_mine,
+            market_collect,
             ai_video_status,
             ai_video_content,
             desktop_account_status,
@@ -4833,6 +5486,7 @@ pub fn run() {
             logout_desktop_account,
             desktop_agent_usage,
             return_to_hub,
+            windows_toast::windows_toast_show,
             open_harness_window,
             hub_origin,
             browser_window::browser_enter,
@@ -4861,6 +5515,7 @@ pub fn run() {
             browser_window::browser_show_print,
             browser_window::browser_new_tab,
             browser_window::browser_open_tab,
+            browser_window::browser_open_hub,
             browser_window::browser_new_private_tab,
             browser_window::browser_set_tab_group,
             browser_window::browser_clear_history,
@@ -4896,7 +5551,10 @@ pub fn run() {
             browser_window::browser_find,
             browser_window::browser_stop,
             browser_window::browser_hard_reload,
+            browser_window::capture::browser_picture_in_picture,
+            browser_window::capture::browser_copy_screenshot,
             browser_window::browser_focus_controls,
+            browser_window::browser_focus_page,
             native_browser_tabs::native_browser_chrome_layout,
             browser_window::browser_focus_address,
             native_shell_resize::native_shell_resize_sync,
@@ -4924,6 +5582,7 @@ pub fn run() {
 
             dev_agents,
             dev_history,
+            dev_history_delete,
             dev_workspace,
             set_dev_workspace,
             clear_dev_workspace,
@@ -4932,16 +5591,400 @@ pub fn run() {
             pick_dev_workspace,
             dev_run,
             cancel_dev_run,
-            revert_dev_run
+            revert_dev_run,
+            wallet_seed_status,
+            wallet_seed_create,
+            wallet_seed_reveal,
+            wallet_seed_mark_backed_up,
+            wallet_seed_restore,
+            wallet_transfer::wallet_transfer_status,
+            wallet_transfer::wallet_export_reveal,
+            wallet_transfer::wallet_export_hide,
+            wallet_transfer::wallet_export_copy,
+            wallet_transfer::wallet_export_file,
+            wallet_transfer::wallet_import_preview,
+            wallet_transfer::wallet_import_file_preview,
+            wallet_transfer::wallet_import_commit,
+            wallet_transfer::wallet_import_cancel,
+            wallet_sol_account,
+            wallet_sol_balances,
+            wallet_sol_send,
+            wallet_sol_history,
+            wallet_btc_account,
+            wallet_btc_balance,
+            wallet_btc_fees,
+            wallet_btc_send,
+            wallet_btc_bump,
+            wallet_btc_history,
+            wallet_coin_account,
+            wallet_coin_balance,
+            wallet_coin_fees,
+            wallet_coin_send,
+            wallet_tron_account,
+            wallet_tron_balance,
+            wallet_tron_send,
+            wallet_xrp_account,
+            wallet_xrp_balance,
+            wallet_xrp_send,
+            wallet_xlm_account,
+            wallet_xlm_balance,
+            wallet_xlm_send,
+            wallet_xlm_add_trustline,
+            wallet_ton_account,
+            wallet_ton_balance,
+            wallet_ton_send,
+            wallet_near_account,
+            wallet_near_balance,
+            wallet_near_send,
+            wallet_atom_account,
+            wallet_atom_balance,
+            wallet_atom_send,
+            wallet_aptos_account,
+            wallet_aptos_balance,
+            wallet_aptos_send,
+            purchase_sbt::purchase_sbt_prepare,
+            purchase_sbt::purchase_sbt_recover,
+            purchase_sbt::purchase_sbt_reveal,
+            purchase_checkout::purchase_order,
+            purchase_checkout::purchase_finish,
+            remote_hub_account_status,
+            remote_hub_account_connect,
+            remote_hub_account_poll,
+            remote_hub_account_forget,
+            remote_purchase_order,
+            remote_purchase_pay,
+            remote_purchase_orders,
+            remote_purchase_resubmit,
+            purchase_checkout::purchase_unlock,
+            purchase_checkout::purchase_v3_refund_prepare,
+            purchase_checkout::purchase_v4_refund_prepare
         ])
-        .run(tauri::generate_context!())
-        .expect("run desktop");
+        .build(tauri::generate_context!())
+        .expect("build desktop")
+        .run(|_app, event| {
+            // アプリを閉じると配布も止まる: 告知を取り下げ（設定で許されるときだけ）、接続と受信箱を閉じる。
+            if let tauri::RunEvent::Exit = event {
+                arm_exit_watchdog(EXIT_WATCHDOG);
+                // A panic here must not unwind through the event loop and leave the process half torn down.
+                let _ = std::panic::catch_unwind(|| tauri::async_runtime::block_on(async { tokio::time::timeout(std::time::Duration::from_secs(2), async { let _ = tokio::join!(media_swarm_net::shutdown(), object_swarm::shutdown()); }).await }));
+            }
+        });
+}
+
+// ---- 端末ウォレット: ソラナ・ビットコイン（docs/hub-desktop-wallet/SOL_BTC.md）。同梱の窓だけが呼べる薄い包み。
+// 送金は必ずネイティブの確認ダイアログを通る。自動承認の予算とエージェント購入の道は通らない（wallet_confirm.rs の試験が固定）。
+
+fn wallet_native_only(window: &tauri::Webview) -> Result<(), String> {
+    let url = window.url().map_err(|_| "native_window_required")?;
+    if !local_pairing_address(window.label(), &url) { return Err("native_window_required".into()); }
+    Ok(())
+}
+
+#[tauri::command]
+fn wallet_seed_status(window: tauri::Webview) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    wallet_seed::status(&wallet_seed::KeyringStore)
+}
+
+#[tauri::command]
+fn wallet_seed_create(window: tauri::Webview) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    wallet_seed::create(&wallet_seed::KeyringStore)?;
+    Ok(serde_json::json!({"created": true}))
+}
+
+/// 語を窓へ返す。OS の本人確認（Windows Hello）を通り、窓を画面の撮影から外してから（2026-12-12、wallet_transfer.rs）。
+/// 窓は閉じる・60秒・窓を離れたときに wallet_export_hide を呼ぶ。
+#[tauri::command]
+async fn wallet_seed_reveal(window: tauri::Webview, app: tauri::AppHandle) -> Result<wallet_seed::Revealed, String> {
+    wallet_native_only(&window)?;
+    let (words, _passphrase) = wallet_transfer::reveal_for_window(&app, wallet_transfer::RevealKind::Seed).await?;
+    Ok(wallet_seed::Revealed { words })
+}
+
+#[tauri::command]
+fn wallet_seed_mark_backed_up(window: tauri::Webview) -> Result<(), String> {
+    wallet_native_only(&window)?;
+    wallet_seed::mark_backed_up(&wallet_seed::KeyringStore)
+}
+
+/// 24語から復元する。いまの24語を別のものに置き換えるときは、先に確認ダイアログを出す。
+#[tauri::command]
+async fn wallet_seed_restore(window: tauri::Webview, app: tauri::AppHandle, words: String) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    // 受け取った24語の写しは、使い終わったら0で埋める。
+    let words = zeroize::Zeroizing::new(words);
+    if wallet_seed::would_replace(&wallet_seed::KeyringStore, &words)? {
+        let (summary, detail) = wallet_seed::restore_replace_confirmation();
+        if !desktop_wallet::request_confirmation(&app, summary, detail).await? { return Err("wallet_declined".into()); }
+        wallet_transfer::verify_for_window(&app).await?;
+    }
+    wallet_seed::restore(&wallet_seed::KeyringStore, &words)?;
+    Ok(serde_json::json!({"restored": true}))
+}
+
+#[tauri::command]
+fn wallet_sol_account(window: tauri::Webview) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    wallet_sol::account(&wallet_seed::KeyringStore)
+}
+
+#[tauri::command]
+async fn wallet_sol_balances(window: tauri::Webview, network: Option<String>) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    let sol = wallet_sol::parse_net(network.as_deref(), desktop_wallet::developer_enabled())?;
+    wallet_sol::balances(&wallet_net::Live, &wallet_seed::KeyringStore, sol).await
+}
+
+#[tauri::command]
+async fn wallet_sol_send(window: tauri::Webview, app: tauri::AppHandle, to: String, mint: Option<String>, amount: String, network: Option<String>) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    let sol = wallet_sol::parse_net(network.as_deref(), desktop_wallet::developer_enabled())?;
+    wallet_sol::send(&wallet_net::Live, &wallet_confirm::NativeDialog(&app), &wallet_seed::KeyringStore, sol, &to, mint.as_deref(), &amount).await
+}
+
+#[tauri::command]
+async fn wallet_sol_history(window: tauri::Webview, network: Option<String>) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    let sol = wallet_sol::parse_net(network.as_deref(), desktop_wallet::developer_enabled())?;
+    wallet_sol::history(&wallet_net::Live, &wallet_seed::KeyringStore, sol).await
+}
+
+#[tauri::command]
+async fn wallet_btc_account(window: tauri::Webview, network: Option<String>) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    let btc = wallet_btc::parse_net(network.as_deref(), desktop_wallet::developer_enabled())?;
+    wallet_btc::account(&wallet_net::Live, &wallet_seed::KeyringStore, btc).await
+}
+
+#[tauri::command]
+async fn wallet_btc_balance(window: tauri::Webview, network: Option<String>) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    let btc = wallet_btc::parse_net(network.as_deref(), desktop_wallet::developer_enabled())?;
+    wallet_btc::balance(&wallet_net::Live, &wallet_seed::KeyringStore, btc).await
+}
+
+#[tauri::command]
+async fn wallet_btc_fees(window: tauri::Webview, network: Option<String>) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    let btc = wallet_btc::parse_net(network.as_deref(), desktop_wallet::developer_enabled())?;
+    wallet_btc::fees(&wallet_net::Live, btc).await
+}
+
+#[tauri::command]
+async fn wallet_btc_send(window: tauri::Webview, app: tauri::AppHandle, to: String, amount_sat: u64, fee_rate: f64, network: Option<String>) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    let btc = wallet_btc::parse_net(network.as_deref(), desktop_wallet::developer_enabled())?;
+    wallet_btc::send(&wallet_net::Live, &wallet_confirm::NativeDialog(&app), &wallet_seed::KeyringStore, btc, &to, amount_sat, fee_rate).await
+}
+
+// ドージコイン・ライトコイン・ビットコインキャッシュ（docs/hub-desktop-wallet/MAJOR_CHAINS.md 段1）。本物のネットワークだけ。
+#[tauri::command]
+async fn wallet_coin_account(window: tauri::Webview, coin: String) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    wallet_coin::account(&wallet_net::Live, &wallet_seed::KeyringStore, wallet_coin::parse_coin(&coin)?).await
+}
+
+#[tauri::command]
+async fn wallet_coin_balance(window: tauri::Webview, coin: String) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    wallet_coin::balance(&wallet_net::Live, &wallet_seed::KeyringStore, wallet_coin::parse_coin(&coin)?).await
+}
+
+#[tauri::command]
+async fn wallet_coin_fees(window: tauri::Webview, coin: String) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    wallet_coin::fees(&wallet_net::Live, wallet_coin::parse_coin(&coin)?).await
+}
+
+#[tauri::command]
+async fn wallet_coin_send(window: tauri::Webview, app: tauri::AppHandle, coin: String, to: String, amount_sat: u64, fee_rate: f64) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    wallet_coin::send(&wallet_net::Live, &wallet_confirm::NativeDialog(&app), &wallet_seed::KeyringStore, wallet_coin::parse_coin(&coin)?, &to, amount_sat, fee_rate).await
+}
+
+// wallet_tron
+#[tauri::command]
+async fn wallet_tron_account(window: tauri::Webview) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    wallet_tron::account(&wallet_net::Live, &wallet_seed::KeyringStore).await
+}
+
+#[tauri::command]
+async fn wallet_tron_balance(window: tauri::Webview) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    wallet_tron::balance(&wallet_net::Live, &wallet_seed::KeyringStore).await
+}
+
+#[tauri::command]
+async fn wallet_tron_send(window: tauri::Webview, app: tauri::AppHandle, to: String, token: Option<String>, amount: String) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    let now_ms = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "wallet_clock_invalid".to_owned())?.as_millis() as u64;
+    wallet_tron::send(&wallet_net::Live, &wallet_confirm::NativeDialog(&app), &wallet_seed::KeyringStore, &to, token.as_deref(), &amount, now_ms).await
+}
+
+// wallet_xrp
+#[tauri::command]
+async fn wallet_xrp_account(window: tauri::Webview) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    wallet_xrp::account(&wallet_net::Live, &wallet_seed::KeyringStore).await
+}
+
+#[tauri::command]
+async fn wallet_xrp_balance(window: tauri::Webview) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    wallet_xrp::balance(&wallet_net::Live, &wallet_seed::KeyringStore).await
+}
+
+#[tauri::command]
+async fn wallet_xrp_send(window: tauri::Webview, app: tauri::AppHandle, to: String, amount: String, tag: Option<u32>) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    wallet_xrp::send(&wallet_net::Live, &wallet_confirm::NativeDialog(&app), &wallet_seed::KeyringStore, &to, &amount, tag).await
+}
+
+// wallet_xlm
+#[tauri::command]
+async fn wallet_xlm_account(window: tauri::Webview) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    wallet_xlm::account(&wallet_net::Live, &wallet_seed::KeyringStore).await
+}
+
+#[tauri::command]
+async fn wallet_xlm_balance(window: tauri::Webview) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    wallet_xlm::balance(&wallet_net::Live, &wallet_seed::KeyringStore).await
+}
+
+#[tauri::command]
+async fn wallet_xlm_send(window: tauri::Webview, app: tauri::AppHandle, to: String, asset: Option<String>, amount: String, memo: Option<String>) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "wallet_clock_invalid".to_owned())?.as_secs();
+    wallet_xlm::send(&wallet_net::Live, &wallet_confirm::NativeDialog(&app), &wallet_seed::KeyringStore, &to, asset.as_deref(), &amount, memo.as_deref(), now).await
+}
+
+#[tauri::command]
+async fn wallet_xlm_add_trustline(window: tauri::Webview, app: tauri::AppHandle) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "wallet_clock_invalid".to_owned())?.as_secs();
+    wallet_xlm::add_usdc_trustline(&wallet_net::Live, &wallet_confirm::NativeDialog(&app), &wallet_seed::KeyringStore, now).await
+}
+
+// wallet_ton
+#[tauri::command]
+async fn wallet_ton_account(window: tauri::Webview) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    wallet_ton::account(&wallet_net::Live, &wallet_seed::KeyringStore).await
+}
+
+#[tauri::command]
+async fn wallet_ton_balance(window: tauri::Webview) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    wallet_ton::balance(&wallet_net::Live, &wallet_seed::KeyringStore).await
+}
+
+#[tauri::command]
+async fn wallet_ton_send(window: tauri::Webview, app: tauri::AppHandle, to: String, token: Option<String>, amount: String, comment: Option<String>) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "wallet_clock_invalid".to_owned())?.as_secs();
+    wallet_ton::send(&wallet_net::Live, &wallet_confirm::NativeDialog(&app), &wallet_seed::KeyringStore, &to, token.as_deref(), &amount, comment.as_deref(), now).await
+}
+
+// wallet_near
+#[tauri::command]
+async fn wallet_near_account(window: tauri::Webview) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    wallet_near::account(&wallet_net::Live, &wallet_seed::KeyringStore).await
+}
+
+#[tauri::command]
+async fn wallet_near_balance(window: tauri::Webview) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    wallet_near::balance(&wallet_net::Live, &wallet_seed::KeyringStore).await
+}
+
+#[tauri::command]
+async fn wallet_near_send(window: tauri::Webview, app: tauri::AppHandle, to: String, token: Option<String>, amount: String) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    wallet_near::send(&wallet_net::Live, &wallet_confirm::NativeDialog(&app), &wallet_seed::KeyringStore, &to, token.as_deref(), &amount).await
+}
+
+// wallet_atom
+#[tauri::command]
+async fn wallet_atom_account(window: tauri::Webview) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    wallet_atom::account(&wallet_net::Live, &wallet_seed::KeyringStore).await
+}
+
+#[tauri::command]
+async fn wallet_atom_balance(window: tauri::Webview) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    wallet_atom::balance(&wallet_net::Live, &wallet_seed::KeyringStore).await
+}
+
+#[tauri::command]
+async fn wallet_atom_send(window: tauri::Webview, app: tauri::AppHandle, to: String, amount: String, memo: Option<String>) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    wallet_atom::send(&wallet_net::Live, &wallet_confirm::NativeDialog(&app), &wallet_seed::KeyringStore, &to, &amount, memo.as_deref()).await
+}
+
+// wallet_aptos
+#[tauri::command]
+async fn wallet_aptos_account(window: tauri::Webview) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    wallet_aptos::account(&wallet_net::Live, &wallet_seed::KeyringStore).await
+}
+
+#[tauri::command]
+async fn wallet_aptos_balance(window: tauri::Webview) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    wallet_aptos::balance(&wallet_net::Live, &wallet_seed::KeyringStore).await
+}
+
+#[tauri::command]
+async fn wallet_aptos_send(window: tauri::Webview, app: tauri::AppHandle, to: String, token: Option<String>, amount: String) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    if !wallet_aptos::INDEPENDENT_PROVIDERS { return Err("provider_not_independent".to_owned()); }
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_err(|_| "wallet_clock_invalid".to_owned())?.as_secs();
+    wallet_aptos::send(&wallet_net::Live, &wallet_confirm::NativeDialog(&app), &wallet_seed::KeyringStore, &to, token.as_deref(), &amount, now).await
+}
+
+#[tauri::command]
+async fn wallet_btc_bump(window: tauri::Webview, app: tauri::AppHandle, txid: String, fee_rate: f64, network: Option<String>) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    let btc = wallet_btc::parse_net(network.as_deref(), desktop_wallet::developer_enabled())?;
+    wallet_btc::bump(&wallet_net::Live, &wallet_confirm::NativeDialog(&app), &wallet_seed::KeyringStore, btc, &txid, fee_rate).await
+}
+
+#[tauri::command]
+async fn wallet_btc_history(window: tauri::Webview, network: Option<String>) -> Result<serde_json::Value, String> {
+    wallet_native_only(&window)?;
+    let btc = wallet_btc::parse_net(network.as_deref(), desktop_wallet::developer_enabled())?;
+    wallet_btc::history(&wallet_net::Live, &wallet_seed::KeyringStore, btc).await
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::future::IntoFuture;
+
+    #[test]
+    fn a_blocked_shutdown_cannot_hold_the_exit_past_its_budget() {
+        // A synchronous stall inside the shutdown (no await point) is beyond a tokio timeout's reach; it used to run on
+        // the thread that ends the app. The exit step must still run within the budget.
+        let started = std::time::Instant::now();
+        let reached = std::cell::Cell::new(false);
+        shutdown_then(Duration::from_millis(300), || std::thread::sleep(Duration::from_secs(30)), || reached.set(true));
+        assert!(reached.get());
+        assert!(started.elapsed() < Duration::from_secs(5), "exit step waited {:?}", started.elapsed());
+    }
+
+    #[test]
+    fn a_finished_shutdown_does_not_wait_for_the_budget() {
+        let started = std::time::Instant::now();
+        let reached = std::cell::Cell::new(false);
+        shutdown_then(Duration::from_secs(30), || {}, || reached.set(true));
+        assert!(reached.get() && started.elapsed() < Duration::from_secs(5));
+    }
 
     #[test]
     fn wallet_refund_quote_binding_refuses_stale_payment_parameters() {
@@ -5091,6 +6134,38 @@ mod tests {
         let denied = client.get(format!("http://{address}/health"))
             .header(header::ORIGIN, "https://evil.example").send().await.unwrap();
         assert!(denied.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
+        server.abort();
+    }
+    #[tokio::test]
+    async fn local_listener_refuses_foreign_origins_and_rebound_hosts() {
+        let state = Arc::new(RunnerState::new().unwrap());
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = listener.local_addr().unwrap();
+        let server = tokio::spawn(axum::serve(listener, router(state)).into_future());
+        let client = reqwest::Client::new();
+        let url = format!("http://{address}");
+        // Any site in a browser, simple POST or GET: refused before a route runs.
+        for (method, path) in [("POST", "/show"), ("POST", "/pair"), ("GET", "/health"), ("POST", "/local-window/show")] {
+            let denied = client.request(method.parse().unwrap(), format!("{url}{path}"))
+                .header(header::ORIGIN, "https://evil.example").send().await.unwrap();
+            assert_eq!(denied.status(), StatusCode::FORBIDDEN, "{method} {path}");
+            assert!(denied.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
+        }
+        // CORS preflight from a foreign origin is not answered with permission.
+        let preflight = client.request(axum::http::Method::OPTIONS, format!("{url}/pair"))
+            .header(header::ORIGIN, "https://evil.example")
+            .header("access-control-request-method", "POST").send().await.unwrap();
+        assert_eq!(preflight.status(), StatusCode::FORBIDDEN);
+        assert!(preflight.headers().get(header::ACCESS_CONTROL_ALLOW_ORIGIN).is_none());
+        // DNS rebinding: the page's name is not the loopback address, even with an allowed Origin.
+        for origin in [None, Some("http://localhost:3020")] {
+            let mut request = client.get(format!("{url}/health")).header(header::HOST, format!("rebind.evil.example:{}", address.port()));
+            if let Some(origin) = origin { request = request.header(header::ORIGIN, origin); }
+            assert_eq!(request.send().await.unwrap().status(), StatusCode::FORBIDDEN);
+        }
+        // The Hub pairing page and the same-machine caller still work.
+        assert_eq!(client.get(format!("{url}/health")).header(header::ORIGIN, "http://localhost:3020").send().await.unwrap().status(), StatusCode::OK);
+        assert_eq!(client.get(format!("{url}/health")).send().await.unwrap().status(), StatusCode::OK);
         server.abort();
     }
     #[test]

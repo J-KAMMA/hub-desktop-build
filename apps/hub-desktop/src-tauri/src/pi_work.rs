@@ -62,8 +62,8 @@ const APPROVAL_TOOL_CALL: Duration = Duration::from_secs(10 * 60);
 /// modest tok/s cost, and `warm_model` hides the cold load.
 const DEFAULT_MODEL: &str = "ollama/qwen2.5:3b";
 /// A prompt is one argv element, never a shell; the cap only bounds frame
-/// size and run-record bloat.
-const MAX_PROMPT_CHARS: usize = 8000;
+/// size and run-record bloat. 16000 matches the window's textarea (2026-12-02).
+const MAX_PROMPT_CHARS: usize = 16000;
 /// Run history is a JSONL file, one `PiRunState` per line appended at the
 /// terminal transition; past this many lines it is rewritten to the tail.
 const HISTORY_CAP_LINES: usize = 400;
@@ -114,6 +114,13 @@ pub enum WorkEngine {
     Opencode,
     #[serde(rename = "dsh-cli")]
     DshCli,
+    /// Codex through `codex app-server` (2026-11-20; `codex_app_server.rs`, `pi_work_codex.rs`):
+    /// the native window only, every command and file change asks, no resume yet.
+    Codex,
+    /// Claude Code (`claude -p`, stream-json) on the owner's own Claude login (2026-12-05;
+    /// `pi_work_claude.rs`, `claude_permission.rs`): the native window only, every command and file
+    /// change asks. It resumes only while this Desktop still holds the earlier run's session id.
+    Claude,
 }
 
 impl WorkEngine {
@@ -132,6 +139,8 @@ impl WorkEngine {
             WorkEngine::Thin => "thin",
             WorkEngine::Opencode => crate::external_engine::OPENCODE,
             WorkEngine::DshCli => crate::external_engine::DSH_CLI,
+            WorkEngine::Codex => "codex",
+            WorkEngine::Claude => "claude",
         }
     }
 
@@ -307,6 +316,14 @@ pub struct PiRunState {
     /// Present only on a best-of-N parent run (`pi_best_of.rs`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub best_of: Option<best_of::BestOfState>,
+    /// The model's own plan from `hub_todo`, the whole list (replaced on each update). The same list is journaled and sent as
+    /// the window event `pi-work:plan`; a finished or resumed run keeps showing the last one.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub plan: Vec<crate::pi_tools::PlanItem>,
+    /// Drafts from `hub_draft`, newest last. Local only, never published; the window opens one in the composer.
+    /// Not written to the plaintext history (bodies are content).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drafts: Vec<crate::pi_tools::Draft>,
     #[serde(default)]
     pub engine: WorkEngine,
     #[serde(default)]
@@ -333,7 +350,8 @@ pub struct PiRunState {
     /// `hub_test` was advertised. Environment-gated, never an operator flag.
     #[serde(default)]
     pub allow_test: bool,
-    /// "running" | "done" | "failed" | "cancelled".
+    /// "running" | "done" | "failed" | "cancelled" | "stopped_budget" (a `market:` model's next turn was not sent because the
+    /// run's spend cap was used up; the checkpoint is kept and a resume may name a higher cap).
     pub status: String,
     pub hello: Option<PiHello>,
     pub tool_calls: Vec<PiToolCall>,
@@ -667,6 +685,12 @@ pub struct PiWorkService {
     journals: Option<Arc<hub_loop::Store>>,
     /// Open journals of runs in flight, so every writer shares one sequence.
     live_journals: Arc<Mutex<HashMap<String, Arc<hub_loop::Journal>>>>,
+    /// Codex runs: run id -> the flag `cancel` raises so the app-server gets its declines and
+    /// `turn/interrupt` before the process is stopped.
+    codex_cancels: Arc<Mutex<HashMap<String, watch::Sender<bool>>>>,
+    /// Claude Code runs: run id -> (workspace, session id) for `--resume`. In memory only; the
+    /// same flag map above serves their cancel.
+    claude_sessions: Arc<Mutex<HashMap<String, (PathBuf, String)>>>,
 }
 
 fn now_ms() -> u128 {
@@ -924,7 +948,7 @@ impl PiWorkService {
             };
             // Only terminal states are recorded; a "running" line would be
             // a zombie with no process behind it.
-            if !matches!(state.status.as_str(), "done" | "failed" | "cancelled") {
+            if !matches!(state.status.as_str(), "done" | "failed" | "cancelled" | STOPPED_BUDGET) {
                 malformed += 1;
                 continue;
             }
@@ -1225,6 +1249,20 @@ impl PiWorkService {
         self.models_with_refresh(false).await
     }
 
+    /// The picker list for the paired panel: a connection or market model may not start a run from the panel, so it is never
+    /// offered there as the default.
+    pub(crate) async fn models_for_panel(&self, refresh: bool) -> serde_json::Value {
+        let mut body = self.models_with_refresh(refresh).await;
+        if body["default"].as_str().is_some_and(crate::byok::pi::is_any_reference) {
+            let (default, source) = crate::pi_model_default::resolve_local_only().await;
+            body["hints"] = serde_json::json!(body["hints"].as_object().map(|hints| hints.iter()
+                .filter(|(spec, _)| !crate::byok::pi::is_any_reference(spec)).map(|(k, v)| (k.clone(), v.clone())).collect::<serde_json::Map<_, _>>()));
+            body["default"] = serde_json::json!(default);
+            body["defaultSource"] = serde_json::json!(source.as_str());
+        }
+        body
+    }
+
     pub(crate) async fn models_with_refresh(&self, refresh: bool) -> serde_json::Value {
         let mut cache = self.model_probe.lock().await;
         let stamp = model_probe_stamp();
@@ -1264,9 +1302,19 @@ impl PiWorkService {
         models.extend(registry.as_ref().map(flatten_models).unwrap_or_default());
         models.sort();
         models.dedup();
+        // The strongest usable model (a BYOK connection, else the largest installed local model), unless `PI_WORK_MODEL`
+        // names one. `hints` is one short line per listed model on what it suits (`pi_model_default.rs`).
+        let (default, default_source) = crate::pi_model_default::resolve().await;
+        let local = crate::pi_model_default::local_models().await;
+        let mut hinted: Vec<String> = models.clone();
+        if !hinted.contains(&default) {
+            hinted.push(default.clone());
+        }
         let mut body = serde_json::json!({
             "models": models,
-            "default": default_model(),
+            "default": default,
+            "defaultSource": default_source.as_str(),
+            "hints": crate::pi_model_default::hints(&hinted, &local),
             "locations": probed.as_ref().map(|probe| &probe.locations),
         });
         // Absent (not empty) means "auth state unknown" — the picker shows
@@ -1357,7 +1405,7 @@ impl PiWorkService {
         queue_claim: Option<queue::Claim>,
     ) -> Result<PiRunState, String> {
         self.start_core_proxied(spec, model, prompt, allow_write, allow_exec, allow_http, allow_test, resume_id,
-            leases, verification, generation, image_context, queue_claim, None, Vec::new(), None).await
+            leases, verification, generation, image_context, queue_claim, None, Vec::new(), None, None).await
     }
 
     /// `byok_proxy` is the run's "AIの接続" proxy. The wait task owns it, so it stops when the
@@ -1381,6 +1429,8 @@ impl PiWorkService {
         checkers: Vec<crate::verification::VerificationCommand>,
         // External engines: the run's `engine-runs\<run>` folder, removed with the wait task.
         engine_run_dir: Option<crate::external_engine::RunDir>,
+        // The run's spend cap (see `MarketStart`). Its ID becomes the run's ID, and its market tools live as long as the run.
+        market_run: Option<MarketRun>,
 ) -> Result<PiRunState, String> {
         let mut queue_guard = queue_runtime::StartGuard::new(self, queue_claim);
         queue_guard.validate()?;
@@ -1443,7 +1493,7 @@ impl PiWorkService {
                 image_attachments.push(image.attachment()); image_transfers.push(image.into_transfer());
             }
         }
-        let id = uuid::Uuid::new_v4().to_string();
+        let id = market_run.as_ref().map_or_else(|| uuid::Uuid::new_v4().to_string(), |run| run.run_id.clone());
         let workspace = spec.workspace.clone();
         leases
             .lock()
@@ -1451,6 +1501,10 @@ impl PiWorkService {
             .reserve_work(&workspace, &id)
             .map_err(str::to_owned)?;
         let mut initialization = PiInitializationGuard::new(self, leases, &workspace, &id);
+        // Before the engine starts, so its first market tool call finds the cap. Every end path drops the guard (the wait task
+        // owns it from the spawn on), and the guard detaches the tools.
+        let market_guard = market_run.as_ref().map(|run| MarketGuard::new(run, &workspace));
+        let budget_exhausted = byok_proxy.as_ref().and_then(|proxy| proxy.exhausted_flag());
 
         if let Some(context) = &image_context {
             if let Some(request) = &context.request {
@@ -1469,7 +1523,7 @@ impl PiWorkService {
         let file_changes = Arc::new(Mutex::new(PiChangeArchive::new()));
         let state = Arc::new(Mutex::new(PiRunState {
             image_receipt_valid: image_refs.is_empty(), image_attachments, image_context_refs: image_refs.clone(), prompt_image_ids: prompt_image_ids.clone(), reattached_image_ids: Vec::new(), image_request_id,
-            fast_check: None, compaction: None, best_of: None,
+            fast_check: None, compaction: None, best_of: None, plan: Vec::new(), drafts: Vec::new(),
             generation: generation.clone(), supports_steering: false, instructions: Vec::new(), changes: PiChangeSummary::default(),
             verification: verification.as_ref().map(|_| Default::default()),
             engine,
@@ -1528,7 +1582,16 @@ impl PiWorkService {
             }
             // The earlier session is now carried by this one.
             if let (Some(old), Some(journals)) = (resume_id, &self.journals) {
-                if let Ok(Some(previous)) = journals.open_existing(old) { let _ = previous.done("resumed", true); }
+                if let Ok(Some(previous)) = journals.open_existing(old) {
+                    // The plan carries over: the resumed run starts from the last plan the earlier one committed.
+                    let carried = previous.replay().ok().and_then(|replay| replay.plan)
+                        .map(|payload| crate::pi_tools::plan_from_journal(&payload)).unwrap_or_default();
+                    if !carried.is_empty() {
+                        if let Some(journal) = &journal { let _ = journal.plan(serde_json::json!(carried)); }
+                        state.lock().unwrap().plan = carried;
+                    }
+                    let _ = previous.done("resumed", true);
+                }
             }
         }
         let observed = Arc::clone(&state);
@@ -1574,6 +1637,14 @@ impl PiWorkService {
         }
         let run_files = Arc::new(Mutex::new(run_files));
         let checkpoint_files = run_files.clone();
+        // The run's own approval channel. Only the exec-style calls may be covered by the verification declaration
+        // below; the browser and draft tools always get this one, so a declared check never approves a click.
+        let run_approver = approver_with_journal(
+            Arc::clone(&state),
+            Arc::clone(&decisions),
+            changes.clone(),
+            journal.clone(),
+        );
         let executor = hub_executor_sharing_files(
             workspace.clone(),
             allow_write,
@@ -1583,12 +1654,7 @@ impl PiWorkService {
                 test: allow_test, native_fs: engine == WorkEngine::Thin
             },
             Some({
-                let approver = approver_with_journal(
-                    Arc::clone(&state),
-                    Arc::clone(&decisions),
-                    changes.clone(),
-                    journal.clone(),
-                );
+                let approver = run_approver.clone();
                 // The operator's declaration of the command for this run is
                 // its approval (capped); every other action still parks.
                 match &verification {
@@ -1628,6 +1694,55 @@ impl PiWorkService {
                     changes.send_modify(|version| *version += 1);
                 }),
             )
+        } else {
+            executor
+        };
+        // Thin engine only: the plan, browser, Hub-read and draft tools (`pi_tools.rs`).
+        let executor = if engine == WorkEngine::Thin {
+            let app = market_run.as_ref().and_then(|run| run.app.clone());
+            let (plan_state, plan_journal, plan_changes, plan_app, plan_id) =
+                (state.clone(), journal.clone(), changes.clone(), app.clone(), id.clone());
+            let (draft_state, draft_changes, draft_app, draft_id) = (state.clone(), changes.clone(), app.clone(), id.clone());
+            let backend = crate::pi_tools::LiveBackend {
+                app,
+                run_id: id.clone(),
+                on_plan: Arc::new(move |items| {
+                    {
+                        let mut state = plan_state.lock().unwrap();
+                        if state.status != "running" {
+                            return Err("run_not_running".to_owned());
+                        }
+                        if plan_journal.as_ref().is_some_and(|journal| journal.plan(serde_json::json!(items)).is_err())
+                            && state.continuation.error.is_none() {
+                            state.continuation.error = Some("pi_journal_unavailable".into());
+                        }
+                        state.plan = items.clone();
+                    }
+                    plan_changes.send_modify(|version| *version += 1);
+                    if let Some(app) = &plan_app {
+                        let _ = tauri::Emitter::emit_to(app, "main", crate::pi_tools::PLAN_EVENT, crate::pi_tools::plan_event(&plan_id, &items));
+                    }
+                    Ok(())
+                }),
+                on_draft: Arc::new(move |draft| {
+                    {
+                        let mut state = draft_state.lock().unwrap();
+                        if state.status != "running" {
+                            return Err("run_not_running".to_owned());
+                        }
+                        if state.drafts.len() >= crate::pi_tools::MAX_DRAFTS_PER_RUN {
+                            return Err("draft_limit_reached".to_owned());
+                        }
+                        state.drafts.push(draft.clone());
+                    }
+                    draft_changes.send_modify(|version| *version += 1);
+                    if let Some(app) = &draft_app {
+                        let _ = tauri::Emitter::emit_to(app, "main", crate::pi_tools::DRAFT_EVENT, crate::pi_tools::draft_event(&draft_id, &draft));
+                    }
+                    Ok(())
+                }),
+            };
+            crate::pi_tools::wrap(executor, Arc::new(backend), crate::pi_tools::ToolCaps { http: allow_http }, Some(run_approver))
         } else {
             executor
         };
@@ -1875,10 +1990,12 @@ impl PiWorkService {
             Arc::clone(leases),
             self.clone(),
             Arc::clone(&run.recorded),
+            budget_exhausted,
         );
         *wait = Some(tokio::spawn(async move {
             let _byok_proxy = byok_proxy;
             let _engine_run_dir = engine_run_dir;
+            let _market_guard = market_guard;
             session_done.await
         }));
         drop(wait);
@@ -1894,14 +2011,33 @@ impl PiWorkService {
     ) -> Result<PiRunState, String> {
         let run = self.run(id).ok_or("pi_work_not_found")?;
         if let Some(steering) = &run.steering { steering.stop(); }
+        // The run's spend cap stops taking reservations at once and declines a wallet prompt that is still open.
+        let market_budget = market_budget_of(id);
+        if let Some(budget) = &market_budget { budget.cancel(); }
         // Aborting drops the wait future and the session inside it;
         // `kill_on_drop` then ends the child. Awaiting the handle returns only
         // after that teardown ran.
         let wait = run.wait.lock().unwrap().take();
-        if let Some(wait) = wait {
-            wait.abort();
-            let _ = wait.await;
+        let codex_cancel = self.codex_cancels.lock().unwrap().remove(id);
+        if let Some(mut wait) = wait {
+            if let Some(stop) = codex_cancel {
+                // Codex: decline what is waiting and interrupt the turn first, then stop the
+                // process; past the grace the task is aborted like any other engine.
+                let _ = stop.send(true);
+                if tokio::time::timeout(codex::CANCEL_GRACE, &mut wait).await.is_err() {
+                    wait.abort();
+                    let _ = wait.await;
+                }
+            } else {
+                wait.abort();
+                let _ = wait.await;
+            }
         }
+        // A turn cut off here cannot report back: what was never signed goes back to the cap, what was signed stays counted
+        // as in doubt (fail closed) until the pending record resolves it.
+        // It waits `CANCEL_GRACE` first (in the background): a payment that is being signed right now is counted when it lands, and
+        // the ledger cannot be reopened by a resume before this is done.
+        if let Some(budget) = market_budget { resolve_market_cancel_later(budget, crate::run_budget::CANCEL_GRACE); }
         // Best-of-N: the orchestrator is stopped, so no attempt can start now;
         // stop every attempt it started, then drop their scratch copies.
         let children = self.inner.lock().unwrap().children.get(id).cloned();
@@ -2055,6 +2191,8 @@ fn wait_session(
     leases: Arc<tokio::sync::Mutex<DevRuns>>,
     service: PiWorkService,
     recorded: Arc<AtomicBool>,
+    // A `market:` model's proxy sets this when it refused a turn because the spend cap was used up.
+    budget_exhausted: Option<Arc<AtomicBool>>,
 ) -> std::pin::Pin<Box<dyn std::future::Future<Output = ()> + Send>> {
     Box::pin(async move {
     for _ in 0..HELLO_TICKS {
@@ -2112,6 +2250,14 @@ fn wait_session(
                     exit_code: None,
                     error: Some(error.to_string()),
                 });
+            }
+        }
+        // The next turn was never sent because the run's spend cap is used up: not a failure of the work. The run stops here with
+        // its checkpoint, and a resume with a higher cap continues it.
+        if state.status == "failed" && budget_exhausted.as_ref().is_some_and(|flag| flag.load(Ordering::SeqCst)) {
+            state.status = STOPPED_BUDGET.into();
+            if let Some(outcome) = state.outcome.as_mut() {
+                outcome.error = Some("run_budget_exhausted".into());
             }
         }
         state.clone()
@@ -2173,16 +2319,6 @@ fn default_script() -> Option<PathBuf> {
             .join("vendor")
             .join("pi-sidecar")
             .join("pi-sidecar.mjs"),
-    )
-}
-
-/// The model a run uses when the caller names none: `PI_WORK_MODEL` when it
-/// holds a well-formed name, else the built-in default. `GET
-/// /pi-work/models` reports the same value as `default`.
-fn default_model() -> String {
-    crate::dev_cli::model_name(
-        std::env::var("PI_WORK_MODEL").ok().as_deref(),
-        DEFAULT_MODEL,
     )
 }
 
@@ -2349,6 +2485,7 @@ fn history_metadata(state: &PiRunState) -> PiRunState {
     metadata.partial_output.clear();
     metadata.stderr_tail.clear();
     metadata.pending_actions.clear();
+    metadata.drafts.clear();
     if let Some(best_of) = &mut metadata.best_of { best_of.review_diff.clear(); }
     metadata.supports_steering = false;
     for call in &mut metadata.tool_calls { call.detail = None; call.preview = None; }
@@ -2524,6 +2661,8 @@ pub async fn pi_work_compare_start(window: tauri::Webview, workspace: String, pr
 
 /// The deleted standard engine (2026-10-18, owner-approved): no new run and no resume.
 pub(crate) const STANDARD_ENGINE_RETIRED: &str = "standard_engine_retired";
+/// Run state of a market: model run whose next turn was not sent because its spend cap is used up.
+pub(crate) const STOPPED_BUDGET: &str = "stopped_budget";
 
 fn validate_engine(engine: WorkEngine, resume_id: Option<&str>) -> Result<(), String> {
     if engine == WorkEngine::Pi {
@@ -2531,6 +2670,9 @@ fn validate_engine(engine: WorkEngine, resume_id: Option<&str>) -> Result<(), St
     }
     if engine == WorkEngine::Dsh && resume_id.is_none() {
         return Err("legacy_engine_requires_resume".into());
+    }
+    if engine == WorkEngine::Codex && resume_id.is_some() {
+        return Err("codex_resume_unavailable".into());
     }
     Ok(())
 }
@@ -2556,11 +2698,26 @@ pub(crate) async fn launch(
     checkers: Vec<crate::verification::VerificationCommand>,
     best_of: Option<best_of::BestOfRequest>,
 ) -> Result<PiRunState, String> {
+    // Codex runs on the owner's own Codex login; it is offered only in the desktop window.
+    if engine == WorkEngine::Codex || engine == WorkEngine::Claude {
+        return Err(if engine == WorkEngine::Codex { "codex_native_only" } else { "claude_native_only" }.into());
+    }
     // The paired Hub panel is a browser surface: it cannot start a run on the owner's
     // API key. "AIの接続" for AI work is offered only in the desktop window.
-    if model.is_some_and(crate::byok::pi::is_reference) {
+    // The same holds for `market:<listing>/<model>` (docs/hub-harness-market/DESIGN.md section 6): the panel has no spend cap
+    // and no wallet, so it can neither pay a seller nor start a run on one.
+    if model.is_some_and(crate::byok::pi::is_any_reference) {
         return Err("byok_remote_not_allowed".into());
     }
+    // A bare start from the panel must not fall into the desktop's default (which may be a connection).
+    let panel_default;
+    let model = match model {
+        Some(named) => Some(named),
+        None => {
+            panel_default = crate::pi_model_default::resolve_local_only().await.0;
+            Some(panel_default.as_str())
+        }
+    };
     if let Some(request) = best_of {
         validate_engine(engine, resume_id)?;
         if script.is_some() || resume_id.is_some() || engine != WorkEngine::Thin {
@@ -2572,6 +2729,186 @@ pub(crate) async fn launch(
     launch_inner(service, leases, workspace, prompt, model, script, allow_write, allow_exec,
         allow_http, resume_id, engine, verification, None, None, checkers).await
 }
+
+/// What the desktop window sets for one run (never the paired panel, never the engine): the per-run spend cap
+/// (`{"USDC":"5000000", ...}`, atomic units per asset, default 0 = cannot pay), whether the run is private, and the app (the wallet
+/// prompt). With a cap the run gets a `RunBudget` in its own folder; the A tools and a `market:` model both spend from it.
+#[derive(Clone, Default)]
+pub(crate) struct MarketStart {
+    pub budget: Option<serde_json::Value>,
+    pub private: bool,
+    pub app: Option<tauri::AppHandle>,
+}
+
+/// One run's budget, opened at start. Its folder name is the run's ID, so the ledger and the run can be matched.
+#[derive(Clone)]
+pub(crate) struct MarketRun {
+    run_id: String,
+    budget: Arc<crate::run_budget::RunBudget>,
+    app: Option<tauri::AppHandle>,
+}
+
+/// Where the ledgers live: `<app data>\market-runs\<chain root id>\market-budget.jsonl`. (Tests use the temp folder.)
+pub(crate) fn market_runs_base() -> Option<PathBuf> {
+    #[cfg(test)]
+    let base = Some(std::env::temp_dir().join("jkamma-hub-test-market-runs"));
+    #[cfg(not(test))]
+    let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("HOME")).map(|base| PathBuf::from(base).join("jkamma-hub").join("market-runs"));
+    base
+}
+
+/// The ledger folder of one run chain, named by the chain's root run id. A run that is not resumed from another starts a chain of
+/// its own, so its root is its own id.
+pub(crate) fn market_run_dir(run_id: &str) -> Option<PathBuf> {
+    uuid::Uuid::parse_str(run_id).ok()?;
+    market_runs_base().map(|base| base.join(run_id))
+}
+
+/// `<base>\_chain\<run id>`: one line, the root id of the chain that run's spend belongs to.
+fn market_chain_file(run_id: &str) -> Option<PathBuf> {
+    uuid::Uuid::parse_str(run_id).ok()?;
+    market_runs_base().map(|base| base.join("_chain").join(run_id))
+}
+
+/// The root of the run chain that `run_id` belongs to, when it spent from a ledger at all.
+fn market_chain_root(run_id: &str) -> Option<String> {
+    let has_ledger = |root: &str| market_run_dir(root).is_some_and(|dir| dir.join(crate::run_budget::LEDGER_FILE).is_file());
+    if let Some(root) = std::fs::read_to_string(market_chain_file(run_id)?).ok().map(|text| text.trim().to_owned()) {
+        if uuid::Uuid::parse_str(&root).is_ok() && has_ledger(&root) {
+            return Some(root);
+        }
+    }
+    has_ledger(run_id).then(|| run_id.to_owned())
+}
+
+/// Ledgers whose run was cancelled and is still inside `CANCEL_GRACE`: a resume must wait until they are resolved.
+static MARKET_GRACE: std::sync::OnceLock<Mutex<std::collections::HashSet<PathBuf>>> = std::sync::OnceLock::new();
+
+fn market_grace() -> std::sync::MutexGuard<'static, std::collections::HashSet<PathBuf>> {
+    MARKET_GRACE.get_or_init(Mutex::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Whether a run (or a cancel that has not finished resolving) is using this ledger right now.
+pub(crate) fn market_ledger_busy(ledger: &Path) -> bool {
+    market_budgets().values().any(|budget| budget.ledger_path() == ledger) || market_grace().contains(ledger)
+}
+
+/// At app start: every ledger a crashed or killed process left is replayed, so unsigned reservations are released and signed ones
+/// become doubt (which keeps counting against the cap of the chain that owns it).
+pub(crate) fn recover_market_ledgers() -> usize {
+    let Some(base) = market_runs_base() else { return 0 };
+    crate::run_budget::replay_all(&base, &market_ledger_busy)
+}
+
+/// After a cancel: waits `grace` for payments that are already signed, then releases what was never signed and marks what is
+/// signed as doubt. The ledger stays busy (no resume can open it) until then.
+fn resolve_market_cancel_later(budget: Arc<crate::run_budget::RunBudget>, grace: Duration) {
+    let ledger = budget.ledger_path().to_path_buf();
+    market_grace().insert(ledger.clone());
+    tokio::spawn(async move {
+        tokio::time::sleep(grace).await;
+        budget.resolve_after_cancel();
+        market_grace().remove(&ledger);
+    });
+}
+
+/// Opens the run's `RunBudget` from the start's `budget` object. No cap (missing, empty or all zero) means no budget at all:
+/// the market tools then answer `run_budget_unset` and a `market:` model is refused.
+///
+/// A run resumed from an earlier run (`resume_id`) opens the SAME ledger as the chain it resumes, so what that chain already
+/// settled or left in doubt counts against the new cap, which is the user's new total for the chain. After a cancel, a crash or
+/// `stopped_budget` a resume therefore never starts from zero.
+fn open_market_run(run_id: &str, start: &MarketStart, resume_id: Option<&str>) -> Result<Option<MarketRun>, String> {
+    let Some(value) = &start.budget else { return Ok(None) };
+    let caps = crate::run_budget::caps_from_json(value);
+    if caps.values().all(|cap| *cap == 0) {
+        return Ok(None);
+    }
+    let root = resume_id.and_then(market_chain_root).unwrap_or_else(|| run_id.to_owned());
+    let dir = market_run_dir(&root).ok_or("run_budget_unavailable")?;
+    if market_ledger_busy(&dir.join(crate::run_budget::LEDGER_FILE)) {
+        return Err("run_budget_unavailable".into());
+    }
+    let budget = crate::run_budget::RunBudget::open(&dir, caps)?;
+    // Remember the chain before anything can be spent, so the next resume finds the same ledger.
+    let chain = market_chain_file(run_id).ok_or("run_budget_unavailable")?;
+    if let Some(parent) = chain.parent() {
+        std::fs::create_dir_all(parent).map_err(|_| "run_budget_unavailable".to_owned())?;
+    }
+    std::fs::write(&chain, &root).map_err(|_| "run_budget_unavailable".to_owned())?;
+    budget.set_run_id(run_id);
+    if start.private {
+        budget.mark_private();
+    }
+    Ok(Some(MarketRun { run_id: run_id.to_owned(), budget: Arc::new(budget), app: start.app.clone() }))
+}
+
+static MARKET_BUDGETS: std::sync::OnceLock<Mutex<HashMap<String, Arc<crate::run_budget::RunBudget>>>> = std::sync::OnceLock::new();
+
+fn market_budgets() -> std::sync::MutexGuard<'static, HashMap<String, Arc<crate::run_budget::RunBudget>>> {
+    MARKET_BUDGETS.get_or_init(Mutex::default).lock().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// The live run's budget, for cancel and for the window's spend display.
+pub(crate) fn market_budget_of(run_id: &str) -> Option<Arc<crate::run_budget::RunBudget>> {
+    market_budgets().get(run_id).cloned()
+}
+
+/// Per-asset cap, settled, in doubt and reserved of a live run (`RunBudget::summary`); `None` for a run without a budget.
+pub(crate) fn market_summary(run_id: &str) -> Option<serde_json::Value> {
+    market_budget_of(run_id).map(|budget| budget.summary())
+}
+
+/// The market tools and the budget registry exist exactly as long as the guard: dropped when the run ends (done, error), is
+/// cancelled (the wait task is aborted) or panics, and when a start fails after the guard was made.
+struct MarketGuard {
+    workspace: PathBuf,
+    run_id: String,
+    attached: bool,
+}
+
+/// Market tools are attached only when the release flag is on and the desktop window gave the run its app (the wallet prompt).
+fn attaches(released: bool, has_app: bool) -> bool {
+    released && has_app
+}
+
+impl MarketGuard {
+    fn new(run: &MarketRun, workspace: &Path) -> MarketGuard {
+        market_budgets().insert(run.run_id.clone(), Arc::clone(&run.budget));
+        let attached = attaches(crate::agent_market_pay::released(), run.app.is_some());
+        if let (true, Some(app)) = (attached, &run.app) {
+            crate::agent_market_pay::attach(workspace, crate::agent_market_pay::RunMarket { budget: Arc::clone(&run.budget), app: app.clone() });
+        }
+        MarketGuard { workspace: workspace.to_path_buf(), run_id: run.run_id.clone(), attached }
+    }
+}
+
+impl Drop for MarketGuard {
+    fn drop(&mut self) {
+        if self.attached {
+            crate::agent_market_pay::detach(&self.workspace);
+        }
+        market_budgets().remove(&self.run_id);
+    }
+}
+
+/// `market:<listing>/<model>`: resolved against the public catalog and the run's flags, then its proxy starts. Refusals (stable
+/// codes) come before any seller is contacted.
+async fn market_connection(reference: &str, run: Option<&MarketRun>) -> Result<crate::byok::pi::PiRunConnection, String> {
+    market_connection_with(crate::agent_market_pay::released(), reference, run).await
+}
+
+/// `market_connection` with the release flag given: not released is `market_not_released`, before the catalog is read or any
+/// seller is contacted.
+async fn market_connection_with(released: bool, reference: &str, run: Option<&MarketRun>) -> Result<crate::byok::pi::PiRunConnection, String> {
+    crate::byok::market_model::require_released(released)?;
+    let nets = crate::byok::market::networks();
+    let model = crate::byok::market_model::resolve(&crate::agent_market_pay::HubCatalog, &nets, reference, run.map(|run| &*run.budget)).await?;
+    let run = run.ok_or("run_budget_unset")?;
+    let app = run.app.clone().ok_or("market_unavailable")?;
+    crate::byok::market_model::start(model, Arc::clone(&run.budget), app).map_err(str::to_owned)
+}
+
 async fn launch_inner(
     service: &PiWorkService,
     leases: &Arc<tokio::sync::Mutex<DevRuns>>,
@@ -2589,6 +2926,28 @@ async fn launch_inner(
     queue_claim: Option<queue::Claim>,
     checkers: Vec<crate::verification::VerificationCommand>,
 ) -> Result<PiRunState, String> {
+    launch_run(service, leases, workspace, prompt, model, script, allow_write, allow_exec, allow_http, resume_id,
+        engine, verification, image_context, queue_claim, checkers, None).await
+}
+
+async fn launch_run(
+    service: &PiWorkService,
+    leases: &Arc<tokio::sync::Mutex<DevRuns>>,
+    workspace: PathBuf,
+    prompt: &str,
+    model: Option<&str>,
+    script: Option<&str>,
+    allow_write: bool,
+    allow_exec: bool,
+    allow_http: bool,
+    resume_id: Option<&str>,
+    engine: WorkEngine,
+    verification: Option<crate::verification::VerificationCommand>,
+    image_context: Option<NativeImageContext>,
+    queue_claim: Option<queue::Claim>,
+    checkers: Vec<crate::verification::VerificationCommand>,
+    market: Option<MarketStart>,
+) -> Result<PiRunState, String> {
     validate_engine(engine, resume_id)?;
     let prompt = prompt.trim();
     if prompt.is_empty() {
@@ -2603,19 +2962,54 @@ async fn launch_inner(
         }
         command.validate()?;
     }
+    // Codex picks its own model and sandbox; Hub passes only the folder and the prompt, and every
+    // command and file change asks. The sidecar-only options have no meaning here.
+    if engine == WorkEngine::Codex {
+        if script.is_some() || verification.is_some() || !checkers.is_empty() || queue_claim.is_some()
+            || image_context.as_ref().is_some_and(|context| context.request.is_some()) {
+            return Err("codex_option_unsupported".into());
+        }
+        return service.start_codex(workspace, prompt, leases).await;
+    }
+    // Claude Code: the same folder-and-prompt start; the model is only ever sonnet, opus or haiku.
+    if engine == WorkEngine::Claude {
+        if script.is_some() || verification.is_some() || !checkers.is_empty() || queue_claim.is_some()
+            || image_context.as_ref().is_some_and(|context| context.request.is_some()) {
+            return Err("claude_option_unsupported".into());
+        }
+        return service.start_claude(workspace, prompt, model, resume_id, leases).await;
+    }
     // Caller's pick wins, then the operator's `PI_WORK_MODEL`, then the
     // built-in default — the same chain `default_model()` reports.
     let env_model = std::env::var("PI_WORK_MODEL").ok();
-    let requested = model.or(env_model.as_deref());
+    // Nobody named a model: the strongest usable one (a BYOK connection, else the largest installed local model).
+    let resolved_default;
+    let requested = match model.or(env_model.as_deref()) {
+        Some(named) => Some(named),
+        None => {
+            resolved_default = crate::pi_model_default::resolve().await.0;
+            Some(resolved_default.as_str())
+        }
+    };
     // "AIの接続": Rust resolves the connection, reads its key and starts this run's proxy now.
     // The sidecar gets only the proxy URL and a one-time token; the key stays in the proxy and
     // never reaches the engine, the run record, history or checkpoint.
+    // The run's own ID is chosen here so that its spend ledger and the run share one name.
+    let run_id = uuid::Uuid::new_v4().to_string();
+    let market_run = match &market {
+        Some(start) => open_market_run(&run_id, start, resume_id)?,
+        None => None,
+    };
     let connection = match requested {
         Some(reference) if crate::byok::pi::is_reference(reference) => Some(
             crate::byok::pi::resolve_installed(reference)
                 .and_then(crate::byok::pi::start)
                 .map_err(str::to_owned)?,
         ),
+        // A seller is the model: no key, a spend cap, the wallet. See `byok/market_model.rs`.
+        Some(reference) if crate::byok::market_model::is_reference(reference) => {
+            Some(market_connection(reference, market_run.as_ref()).await?)
+        }
         _ => None,
     };
     let model = match &connection {
@@ -2655,10 +3049,15 @@ async fn launch_inner(
     if allow_test {
         caps.push("test");
     }
-    let (connection_env, byok_proxy) = match connection {
+    let (mut connection_env, byok_proxy) = match connection {
         Some(connection) => (connection.env, Some(connection.proxy)),
         None => (Vec::new(), None),
     };
+    // The sidecar and the engine bridge declare the market tools only with this. It is exactly the condition under which
+    // `MarketGuard` attaches the run's budget (before the engine starts), so a declared tool always finds its cap.
+    if market_run.as_ref().is_some_and(|run| attaches(crate::agent_market_pay::released(), run.app.is_some())) {
+        connection_env.extend(crate::external_engine::market_env(&workspace));
+    }
     let (spec, engine_run_dir) = match engine.external_kind() {
         Some(kind) => {
             let (spec, run_dir) = external_spec(kind, false, workspace, sidecar_model, prompt, connection_env, &caps)?;
@@ -2698,7 +3097,8 @@ async fn launch_inner(
             queue_claim,
             byok_proxy,
             checkers,
-            engine_run_dir,)
+            engine_run_dir,
+            market_run,)
         .await
 }
 
@@ -2759,6 +3159,11 @@ pub async fn pi_work_start(
     checkers: Option<Vec<crate::verification::VerificationCommand>>,
     best_of: Option<best_of::BestOfRequest>,
     image: Option<NativeImageStart>,
+    // The run's market spend cap, per asset in atomic units: `{"USDC":"5000000","JPYC":"..."}`. Missing or all zero = the run
+    // cannot pay. A resume names its own (new) cap here, so raising it after `stopped_budget` is the same call as any resume.
+    budget: Option<serde_json::Value>,
+    // The run is private: its data never goes to a market seller.
+    private_run: Option<bool>,
     images: tauri::State<'_, Arc<crate::pi_images::PiImageStore>>,
     service: tauri::State<'_, PiWorkService>,
     state: tauri::State<'_, Arc<crate::RunnerState>>,
@@ -2781,7 +3186,8 @@ pub async fn pi_work_start(
     let image_context = if native_image_window(&window).is_ok() { Some(NativeImageContext { images: images.inner().clone(), request: image }) } else {
         if image.is_some() { return Err("native_window_required".into()); } None
     };
-    launch_inner(
+    let market = MarketStart { budget, private: private_run.unwrap_or(false), app: Some(tauri::Manager::app_handle(&window).clone()) };
+    launch_run(
         &service,
         &state.dev_runs,
         workspace,
@@ -2796,7 +3202,8 @@ pub async fn pi_work_start(
         verification,
         image_context,
         None,
-        checkers.unwrap_or_default(),)
+        checkers.unwrap_or_default(),
+        Some(market),)
     .await
 }
 
@@ -3220,7 +3627,7 @@ else if(m.type==='tool_error'){send({type:'agent_done',ok:false});process.exit(1
     fn run_state_serializes_camel_case() {
         let state = PiRunState {
             image_attachments: Vec::new(), image_context_refs: Vec::new(), prompt_image_ids: Vec::new(), reattached_image_ids: Vec::new(), image_request_id: None, image_receipt_valid: true,
-            fast_check: None, compaction: None, best_of: None,
+            fast_check: None, compaction: None, best_of: None, plan: Vec::new(), drafts: Vec::new(),
             generation: None, supports_steering: false, instructions: Vec::new(), changes: PiChangeSummary::default(),
             verification: None,
             engine: WorkEngine::Thin,
@@ -4153,7 +4560,7 @@ console.log(JSON.stringify({type:'models',models:['test/a'],ready:JSON.parse(fs.
         assert!(!format!("{:?}{:?}", spec.args, spec.env).contains(KEY), "the sidecar's argv and environment never hold the key");
         let started = service
             .start_core_proxied(spec, connection.reference.clone(), "Read".into(),
-                false, false, false, false, None, &leases, None, None, None, None, Some(connection.proxy), Vec::new(), None)
+                false, false, false, false, None, &leases, None, None, None, None, Some(connection.proxy), Vec::new(), None, None)
             .await
             .unwrap();
         let done = terminal(&service, &started.id).await;
@@ -4432,7 +4839,7 @@ console.log(JSON.stringify({type:'models',models:['test/a'],ready:JSON.parse(fs.
         };
         let started = service
             .start_core_proxied(spec("thin", connection.env.clone()), connection.reference.clone(), "Thin".into(),
-                false, false, false, false, None, &leases, None, None, None, None, Some(connection.proxy), Vec::new(), None)
+                false, false, false, false, None, &leases, None, None, None, None, Some(connection.proxy), Vec::new(), None, None)
             .await
             .unwrap();
         assert_eq!(started.engine, WorkEngine::Thin);
@@ -4642,7 +5049,7 @@ console.log(JSON.stringify({type:'models',models:['test/a'],ready:JSON.parse(fs.
     fn running_state(id: &str, root: &std::path::Path) -> PiRunState {
         PiRunState {
             image_attachments: Vec::new(), image_context_refs: Vec::new(), prompt_image_ids: Vec::new(), reattached_image_ids: Vec::new(), image_request_id: None, image_receipt_valid: true,
-            fast_check: None, compaction: None, best_of: None,
+            fast_check: None, compaction: None, best_of: None, plan: Vec::new(), drafts: Vec::new(),
             generation: None, supports_steering: false, instructions: Vec::new(), changes: PiChangeSummary::default(),
             verification: None,
             engine: WorkEngine::Thin,
@@ -5766,7 +6173,7 @@ setInterval(() => {}, 1000);
         // The window reads exact keys; pin the whole contract of one run.
         let state = PiRunState {
             image_attachments: Vec::new(), image_context_refs: Vec::new(), prompt_image_ids: Vec::new(), reattached_image_ids: Vec::new(), image_request_id: None, image_receipt_valid: true,
-            fast_check: None, compaction: None, best_of: None,
+            fast_check: None, compaction: None, best_of: None, plan: Vec::new(), drafts: Vec::new(),
             generation: None, supports_steering: false, instructions: Vec::new(), changes: PiChangeSummary::default(),
             verification: None,
             engine: WorkEngine::Thin,
@@ -6211,6 +6618,310 @@ rl.on('line', (line) => {
         if let Some(ready) = &probe.ready {
             assert!(ready.iter().all(|m| probe.models.contains(m)));
         }
+    }
+
+    // ---- B: a `market:` model as the run's model (docs/hub-harness-market/DESIGN.md sections 4 and 6; tests 11, 12, 13, 17)
+
+    const MARKET_LISTING: &str = "11111111-2222-3333-4444-555555555555";
+
+    /// A turn runner with a real `RunBudget` and no seller: each turn reserves 1000 USDC like the proxy's runner does, and answers
+    /// from a script. `served` counts the turns that were actually sent.
+    struct CapTurns {
+        budget: Arc<crate::run_budget::RunBudget>,
+        served: std::sync::atomic::AtomicUsize,
+        answers: Mutex<Vec<String>>,
+    }
+
+    impl crate::byok::market_model::MarketTurns for CapTurns {
+        fn run<'a>(
+            &'a self,
+            _body: serde_json::Value,
+            _sink: Option<tokio::sync::mpsc::Sender<crate::byok::market_model::Part>>,
+        ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<crate::byok::market_model::TurnReply, String>> + Send + 'a>> {
+            Box::pin(async move {
+                let hold = crate::run_budget::Hold::reserve(&self.budget, "USDC", 1_000)?;
+                self.served.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let answer = self.answers.lock().unwrap().remove(0);
+                hold.finish_ok(1_000);
+                Ok(crate::byok::market_model::TurnReply { status: 200, content_type: "application/json".into(), body: answer, streamed: false, paid: 1_000 })
+            })
+        }
+    }
+
+    async fn market_terminal(service: &PiWorkService, id: &str) -> PiRunState {
+        for _ in 0..2400 {
+            if let Some(state) = service.status(id) {
+                if state.status != "running" {
+                    return state;
+                }
+            }
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+        panic!("market run did not reach a terminal state");
+    }
+
+    fn completion(content: Option<&str>, call: Option<(&str, serde_json::Value)>) -> String {
+        let tool_calls = call.map(|(name, args)| serde_json::json!([{ "id": "call_1", "type": "function", "function": { "name": name, "arguments": args.to_string() } }]));
+        serde_json::json!({ "id": "c", "object": "chat.completion", "created": 1, "model": "fixture-model",
+            "choices": [{ "index": 0, "finish_reason": if tool_calls.is_some() { "tool_calls" } else { "stop" },
+                "message": { "role": "assistant", "content": content, "tool_calls": tool_calls } }],
+            "usage": { "prompt_tokens": 3, "completion_tokens": 2, "total_tokens": 5 } }).to_string()
+    }
+
+    /// One run on the real sidecar whose only model is `CapTurns`.
+    async fn market_run(service: &PiWorkService, leases: &Arc<AsyncMutex<DevRuns>>, root: &Path, cap: u128,
+        answers: Vec<String>, resume: Option<&str>) -> (PiRunState, Arc<CapTurns>, Arc<crate::run_budget::RunBudget>) {
+        let run_id = uuid::Uuid::new_v4().to_string();
+        let budget = Arc::new(crate::run_budget::RunBudget::open(&market_run_dir(&run_id).unwrap(),
+            [("USDC".to_owned(), cap)].into_iter().collect()).unwrap());
+        budget.set_run_id(&run_id);
+        let turns = Arc::new(CapTurns { budget: Arc::clone(&budget), served: Default::default(), answers: Mutex::new(answers) });
+        let reference = format!("market:{MARKET_LISTING}/fixture-model");
+        let connection = crate::byok::market_model::start_with(reference.clone(), "hub-byok/fixture-model".into(),
+            "fixture-model".into(), false, turns.clone()).unwrap();
+        let mut env = connection.env.clone();
+        env.extend([
+            ("PI_WORK_ENGINE".to_owned(), "thin".to_owned()),
+            ("PI_SIDECAR_SESSION".into(), "1".into()),
+            ("PI_SIDECAR_CAPS".into(), "".into()),
+            ("PI_SIDECAR_CWD".into(), non_verbatim(root.to_path_buf()).to_string_lossy().into_owned()),
+            ("PI_CODING_AGENT_DIR".into(), non_verbatim(root.join("agent-dir")).to_string_lossy().into_owned()),
+        ]);
+        let spec = SidecarSpec {
+            program: "node".into(),
+            args: vec![resolve_script(None).unwrap().to_string_lossy().into_owned(), connection.sidecar_model.clone(), "Make out.txt, then say DONE".into()],
+            workspace: root.to_path_buf(),
+            env,
+        };
+        let market_run = MarketRun { run_id, budget: Arc::clone(&budget), app: None };
+        let started = service
+            .start_core_proxied(spec, reference, "Make out.txt, then say DONE".into(), true, false, false, false, resume, leases,
+                None, None, None, None, Some(connection.proxy), Vec::new(), None, Some(market_run))
+            .await
+            .unwrap();
+        (started, turns, budget)
+    }
+
+    /// Test 11: the cap runs out mid-run. The next turn is not sent, the run ends `stopped_budget` with its checkpoint, and a
+    /// resume with a higher cap carries on from it. Test 17: no run token, key or signature in the run record or the ledger.
+    #[tokio::test]
+    async fn negative_11_a_cap_hit_mid_run_stops_the_run_in_stopped_budget_and_a_resume_with_a_higher_cap_finishes_it() {
+        let (_guard, root) = temp_workspace();
+        let store = crate::checkpoint::CheckpointStore::test(root.join("saved"), [41; 32]);
+        let history = root.join("history.jsonl");
+        let service = PiWorkService { checkpoints: Some(store.clone()), history: Some(history.clone()), ..PiWorkService::default() };
+        let leases = leases();
+        // One turn fits the cap; the model uses it to ask for a file.
+        let write = completion(None, Some(("write", serde_json::json!({ "path": "out.txt", "content": "hello" }))));
+        let (first, turns, budget) = market_run(&service, &leases, &root, 1_000, vec![write, completion(Some("never sent"), None)], None).await;
+        let stopped = market_terminal(&service, &first.id).await;
+        assert_eq!(stopped.status, "stopped_budget", "{} / {:?}", stopped.stderr_tail, stopped.outcome);
+        assert_eq!(stopped.outcome.as_ref().unwrap().error.as_deref(), Some("run_budget_exhausted"));
+        assert!(!stopped.outcome.as_ref().unwrap().ok);
+        assert_eq!(turns.served.load(std::sync::atomic::Ordering::SeqCst), 1, "the second turn was never sent upstream");
+        assert_eq!(budget.summary()["USDC"]["settled"], "1000");
+        assert_eq!(budget.remaining()["USDC"], 0);
+        assert_eq!(std::fs::read_to_string(root.join("out.txt")).unwrap(), "hello", "the first turn's work stands");
+        assert!(stopped.continuation.available, "{:?}", stopped.continuation);
+        let checkpoint = store.load::<PiCheckpoint>(&first.id).unwrap();
+        assert_eq!(context_engine(&checkpoint.entries), Some(WorkEngine::Thin), "the checkpoint is kept");
+        // Test 17: nothing secret in the run record, the history, the checkpoint or the ledger.
+        let record = serde_json::to_string(&stopped).unwrap();
+        let ledger = std::fs::read_to_string(budget.ledger_path()).unwrap();
+        for text in [record, std::fs::read_to_string(&history).unwrap(), serde_json::to_string(&checkpoint).unwrap(), ledger] {
+            for forbidden in ["0xdeadbeef", "signature", "voucher", "authorization"] {
+                assert!(!text.to_ascii_lowercase().contains(forbidden), "{forbidden} in {}", &text[..text.len().min(200)]);
+            }
+        }
+        assert!(std::fs::read_to_string(&history).unwrap().contains("stopped_budget"), "a stopped run is a recorded terminal state");
+        assert!(market_budget_of(&first.id).is_none(), "the run's budget registry entry ends with the run");
+
+        // A fresh service is a desktop restart; the resume names a higher cap and finishes the work.
+        let restored = PiWorkService { checkpoints: Some(store), history: Some(history), ..PiWorkService::default() };
+        restored.restore_history();
+        assert_eq!(restored.status(&first.id).unwrap().status, "stopped_budget");
+        let (second, turns2, _budget2) = market_run(&restored, &leases, &root, 5_000, vec![completion(Some("DONE"), None)], Some(&first.id)).await;
+        assert_eq!(second.continuation.resumed_from.as_deref(), Some(first.id.as_str()));
+        let done = market_terminal(&restored, &second.id).await;
+        assert_eq!(done.status, "done", "{} / {:?}", done.stderr_tail, done.outcome);
+        assert!(done.final_output.contains("DONE"), "{}", done.final_output);
+        assert_eq!(turns2.served.load(std::sync::atomic::Ordering::SeqCst), 1);
+    }
+
+    /// Test 12: the paired Hub panel can neither name a market model nor reach one.
+    #[tokio::test]
+    async fn negative_12_a_market_model_is_refused_from_the_paired_panel() {
+        let (_guard, root) = temp_workspace();
+        let service = PiWorkService::default();
+        let error = launch(&service, &leases(), root, "fix it", Some(&format!("market:{MARKET_LISTING}/m")),
+            None, false, false, false, None, WorkEngine::Thin, None, Vec::new(), None).await.unwrap_err();
+        assert_eq!(error, "byok_remote_not_allowed");
+    }
+
+    /// Tests 1 and 13: a `market:` model needs a cap, and a private run never reaches a seller. Both are refused before the
+    /// catalog is read, so no network is touched.
+    #[tokio::test]
+    async fn negative_1_and_13_a_market_model_without_a_cap_or_in_a_private_run_is_refused_at_start() {
+        let (_guard, root) = temp_workspace();
+        let service = PiWorkService::default();
+        let model = format!("market:{MARKET_LISTING}/m");
+        let start = |budget: Option<serde_json::Value>, private: bool| MarketStart { budget, private, app: None };
+        for (market, code) in [
+            (None, "run_budget_unset"),
+            (Some(start(None, false)), "run_budget_unset"),
+            (Some(start(Some(serde_json::json!({ "USDC": "0" })), false)), "run_budget_unset"),
+            (Some(start(Some(serde_json::json!({ "USDC": "5000000" })), true)), "market_private_blocked"),
+        ] {
+            let error = launch_run(&service, &leases(), root.clone(), "fix it", Some(&model), None, false, false, false, None,
+                WorkEngine::Thin, None, None, None, Vec::new(), market).await.unwrap_err();
+            assert_eq!(error, code);
+        }
+        assert!(service.list().is_empty(), "no run was started");
+    }
+
+    #[test]
+    fn a_run_budget_opens_only_with_a_cap_in_the_run_folder_and_carries_the_private_mark() {
+        let run_id = uuid::Uuid::new_v4().to_string();
+        let open = |budget: Option<serde_json::Value>, private: bool| open_market_run(&run_id, &MarketStart { budget, private, app: None }, None).unwrap();
+        assert!(open(None, false).is_none());
+        assert!(open(Some(serde_json::json!({})), false).is_none());
+        assert!(open(Some(serde_json::json!({ "USDC": "0", "XYZ": "5", "JPYC": "-1" })), false).is_none(), "no valid cap, no budget");
+        let run = open(Some(serde_json::json!({ "USDC": "5000000" })), true).unwrap();
+        assert_eq!(run.run_id, run_id);
+        assert_eq!(run.budget.cap("USDC"), 5_000_000);
+        assert!(run.budget.is_private() && !run.budget.is_remote());
+        assert_eq!(run.budget.run_id(), run_id);
+        assert!(run.budget.ledger_path().starts_with(market_run_dir(&run_id).unwrap()));
+        assert!(market_run_dir("not-a-uuid").is_none());
+        let public = open(Some(serde_json::json!({ "USDC": "5000000" })), false).unwrap();
+        assert!(!public.budget.is_private());
+    }
+
+    /// The market tools and the registry live exactly as long as the run's guard, and are attached only when the release flag is
+    /// on and the window gave the run its app.
+    #[test]
+    fn the_market_guard_registers_the_budget_and_removes_it_when_dropped() {
+        assert!(!attaches(false, true) && !attaches(true, false) && attaches(true, true));
+        let (_guard, root) = temp_workspace();
+        let run_id = uuid::Uuid::new_v4().to_string();
+        let run = open_market_run(&run_id, &MarketStart { budget: Some(serde_json::json!({ "USDC": "5000000" })), private: false, app: None }, None)
+            .unwrap().unwrap();
+        {
+            let guard = MarketGuard::new(&run, &root);
+            assert!(!guard.attached, "without an app there is no wallet prompt, so no tools");
+            assert!(crate::agent_market_pay::context_for(&root).is_none());
+            assert_eq!(market_summary(&run_id).unwrap()["USDC"]["cap"], "5000000");
+        }
+        assert!(market_budget_of(&run_id).is_none() && market_summary(&run_id).is_none());
+        assert!(market_summary(&uuid::Uuid::new_v4().to_string()).is_none(), "a run without a budget has no summary");
+    }
+
+    /// Finding 1: a `market:` model follows the release flag; not released is refused before the catalog is read or any seller is
+    /// contacted. (A test build is always released, so the flag is given explicitly.)
+    #[tokio::test]
+    async fn a_market_model_is_refused_when_the_market_is_not_released() {
+        let reference = format!("market:{MARKET_LISTING}/m");
+        let error = market_connection_with(false, &reference, None).await.err();
+        assert_eq!(error.as_deref(), Some("market_not_released"));
+        // with a cap and an app-less run too: the flag comes first
+        let run_id = uuid::Uuid::new_v4().to_string();
+        let run = open_market_run(&run_id, &MarketStart { budget: Some(serde_json::json!({ "USDC": "5000000" })), private: false, app: None }, None).unwrap().unwrap();
+        assert_eq!(market_connection_with(false, &reference, Some(&run)).await.err().as_deref(), Some("market_not_released"));
+        assert_eq!(crate::agent_market_pay::stable_error("market_not_released"), "market_not_released");
+    }
+
+    fn market_cap(total: &str) -> MarketStart {
+        MarketStart { budget: Some(serde_json::json!({ "USDC": total })), private: false, app: None }
+    }
+
+    /// Finding 3: a resumed run opens the ledger of the chain it resumes, so prior settled and doubt spend counts against the new cap.
+    #[test]
+    fn a_resumed_run_opens_the_same_ledger_and_prior_spend_counts_against_the_new_total() {
+        let first = uuid::Uuid::new_v4().to_string();
+        let second = uuid::Uuid::new_v4().to_string();
+        let third = uuid::Uuid::new_v4().to_string();
+        let unrelated = uuid::Uuid::new_v4().to_string();
+        {
+            let run = open_market_run(&first, &market_cap("5000000"), None).unwrap().unwrap();
+            let paid = crate::run_budget::Hold::reserve(&run.budget, "USDC", 1_000_000).unwrap();
+            paid.signed(crate::run_budget::Path2::Exact, 1_000_000).unwrap();
+            paid.finish_ok(800_000);
+            let doubtful = crate::run_budget::Hold::reserve(&run.budget, "USDC", 500_000).unwrap();
+            doubtful.signed(crate::run_budget::Path2::Exact, 500_000).unwrap();
+            // the process dies here: nothing finished the second hold
+            assert_eq!(run.budget.remaining()["USDC"], 5_000_000 - 800_000 - 500_000);
+        }
+        // resume with a new TOTAL cap of 2,000,000: 800,000 settled and 500,000 in doubt already count
+        let resumed = open_market_run(&second, &market_cap("2000000"), Some(&first)).unwrap().unwrap();
+        assert_eq!(resumed.budget.ledger_path(), market_run_dir(&first).unwrap().join(crate::run_budget::LEDGER_FILE));
+        assert_eq!(resumed.budget.run_id(), second, "usage rows still carry the run's own id");
+        assert_eq!(resumed.budget.remaining()["USDC"], 2_000_000 - 800_000 - 500_000);
+        let summary = resumed.budget.summary();
+        assert_eq!((summary["USDC"]["settled"].as_str(), summary["USDC"]["doubt"].as_str()), (Some("800000"), Some("500000")));
+        assert_eq!(resumed.budget.reserve("USDC", 800_001).unwrap_err(), "run_budget_exhausted");
+        let more = resumed.budget.reserve("USDC", 700_000).unwrap();
+        resumed.budget.settle(more, 700_000);
+        drop(resumed);
+        // a resume of the resume reaches the same root
+        let again = open_market_run(&third, &market_cap("3000000"), Some(&second)).unwrap().unwrap();
+        assert_eq!(again.budget.ledger_path(), market_run_dir(&first).unwrap().join(crate::run_budget::LEDGER_FILE));
+        assert_eq!(again.budget.remaining()["USDC"], 3_000_000 - 800_000 - 500_000 - 700_000);
+        drop(again);
+        // a resume of a run that never had a ledger starts its own
+        let other = open_market_run(&unrelated, &market_cap("1000000"), Some(&uuid::Uuid::new_v4().to_string())).unwrap().unwrap();
+        assert_eq!(other.budget.ledger_path(), market_run_dir(&unrelated).unwrap().join(crate::run_budget::LEDGER_FILE));
+        assert_eq!(other.budget.remaining()["USDC"], 1_000_000);
+    }
+
+    /// A chain's ledger is never open twice: not while a run uses it, and not while a cancelled run is inside its grace.
+    #[tokio::test]
+    async fn a_ledger_in_use_or_in_its_cancel_grace_cannot_be_reopened_by_a_resume() {
+        let (_guard, root) = temp_workspace();
+        let first = uuid::Uuid::new_v4().to_string();
+        let run = open_market_run(&first, &market_cap("5000000"), None).unwrap().unwrap();
+        let open_hold = run.budget.reserve("USDC", 1_000).unwrap();
+        let guard = MarketGuard::new(&run, &root);
+        let resume = |id: &str| open_market_run(id, &market_cap("5000000"), Some(&first)).map(|run| run.is_some());
+        assert_eq!(resume(&uuid::Uuid::new_v4().to_string()).unwrap_err(), "run_budget_unavailable", "the run is still using it");
+        run.budget.cancel();
+        drop(guard);
+        resolve_market_cancel_later(Arc::clone(&run.budget), Duration::from_millis(150));
+        assert_eq!(resume(&uuid::Uuid::new_v4().to_string()).unwrap_err(), "run_budget_unavailable", "inside the cancel grace");
+        assert!(run.budget.has_unsigned_reservation(), "nothing is resolved before the grace is over");
+        for _ in 0..100 {
+            if !run.budget.has_unsigned_reservation() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert!(!run.budget.has_unsigned_reservation(), "after the grace the unsigned reservation is released");
+        for _ in 0..50 {
+            if resume(&uuid::Uuid::new_v4().to_string()).is_ok() {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        assert_eq!(resume(&uuid::Uuid::new_v4().to_string()), Ok(true));
+        let _ = open_hold;
+    }
+
+    /// Finding 3: at app start every ledger is replayed (unsigned released, signed becomes doubt), except ledgers a run is using.
+    #[test]
+    fn replaying_the_ledgers_at_start_resolves_what_a_crash_left() {
+        let base = std::env::temp_dir().join(format!("hub-market-replay-{}", uuid::Uuid::new_v4()));
+        let make = |name: &str| {
+            let budget = crate::run_budget::RunBudget::open(&base.join(name), [("USDC".to_owned(), 5_000_000u128)].into_iter().collect()).unwrap();
+            let _unsigned = budget.reserve("USDC", 100).unwrap();
+            let signed = budget.reserve("USDC", 300).unwrap();
+            budget.signed(signed, 300).unwrap();
+            budget.ledger_path().to_path_buf()
+        };
+        let (left, busy) = (make("left"), make("busy"));
+        assert_eq!(crate::run_budget::replay_all(&base, &|path| path == busy), 1);
+        let again = crate::run_budget::RunBudget::open(left.parent().unwrap(), [("USDC".to_owned(), 5_000_000u128)].into_iter().collect()).unwrap();
+        assert_eq!(again.remaining()["USDC"], 5_000_000 - 300);
+        assert_eq!(again.summary()["USDC"]["doubt"], "300");
+        let _ = std::fs::remove_dir_all(base);
     }
 }
 
@@ -7845,6 +8556,7 @@ mod image_sdk_integration_tests {
             .await
             .release_work(&root, "lease-cleanup-proof");
     }
+
 }
 
 #[path = "pi_best_of.rs"]
@@ -7853,3 +8565,7 @@ pub(crate) mod best_of;
 pub(crate) mod queue;
 #[path = "pi_work_queue_runtime.rs"]
 pub(crate) mod queue_runtime;
+#[path = "pi_work_codex.rs"]
+pub(crate) mod codex;
+#[path = "pi_work_claude.rs"]
+pub(crate) mod claude;

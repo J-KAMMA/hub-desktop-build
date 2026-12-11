@@ -1,7 +1,8 @@
+import {withoutV2Prefix} from './hub-legacy-path.mjs';
 const node=(d,tag,text,cls='')=>{const n=d.createElement(tag);if(text!=null)n.textContent=text;n.className=cls;return n;};
 const id=v=>typeof v==='string'&&v.length>0&&v.length<=128&&!/[^A-Za-z0-9_-]/.test(v);
 const uuid=v=>typeof v==='string'&&v.length===36&&/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(v);
-const href=v=>`/v2/threads/${encodeURIComponent(v)}`;
+const href=v=>`/threads/${encodeURIComponent(v)}`;
 const denied=e=>/見つかりませんでした|このアカウントは停止|権限がありません|ハブが (?:401|403|404) を返しています|desktop_not_connected|research_proposal_(?:link|unlink)_rejected:(?:401|403|404):/.test(String(e?.message??e));
 const invalid=()=>{throw Error('関連スレッドの内容を確認できませんでした。');};
 function parse(value,proposalId){
@@ -9,7 +10,7 @@ function parse(value,proposalId){
   if(value?.proposalId!==proposalId||typeof value.canManage!=='boolean'||!Array.isArray(value.links)||value.links.length>100)invalid();
   const ids=new Set(),threads=new Set(),links=value.links.map(row=>{
     if(!uuid(row?.linkId)||!id(row.threadId)||typeof row.linked!=='boolean'||typeof row.available!=='boolean'||ids.has(row.linkId)||threads.has(row.threadId))invalid();
-    if(row.available){if(typeof row.title!=='string'||!row.title.trim()||row.title.length>240||/[\u0000-\u001f\u007f\ud800-\udfff]/u.test(row.title)||row.href!==href(row.threadId))invalid();}
+    if(row.available){if(typeof row.title!=='string'||!row.title.trim()||row.title.length>240||/[\u0000-\u001f\u007f\ud800-\udfff]/u.test(row.title)||withoutV2Prefix(row.href)!==href(row.threadId))invalid();}
     else if(row.title!==null||row.href!==null)invalid();
     ids.add(row.linkId);threads.add(row.threadId);return{linkId:row.linkId,threadId:row.threadId,linked:row.linked,available:row.available,title:row.title,href:row.href};
   });return{proposalId,canManage:value.canManage,links};

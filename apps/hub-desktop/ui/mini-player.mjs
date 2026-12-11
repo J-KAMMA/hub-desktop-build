@@ -2,6 +2,7 @@
 // YouTube の埋め込みは yt-dock.mjs の枠がそのまま小窓になる（iframe は一度作ったら動かさない）。
 // この小窓は音声エンジンの操作盤だけを持つ。エンジンは app.js が渡す（前後・再生・位置・閉じる・元の画面）。
 import { CORNER_KEY, readCorner, writeCorner, nearestCorner, cornerInsets, clampInsets, stackedBottom } from './mini-snap.mjs';
+import { playModeView, paintModeButton } from './music-play-mode.mjs';
 
 export { CORNER_KEY };
 const W = 320;
@@ -24,6 +25,7 @@ const clock = seconds => { const t = Math.max(0, Math.round(Number(seconds) || 0
 
 /**
  * engine: { state(): {track,paused,currentTime,duration,hasPrev,hasNext}, subscribe(fn)->off, toggle, prev, next, seek(s), close, expand }
+ *         任意で mode() / toggleShuffle() / cycleRepeat() / volume() / setVolume(v) / subscribeMode(fn)->off（シャッフル・リピート・ミュート）
  * dock: yt-dock の返り値（任意）。YouTube の小窓が出ているときは、重ならないよう寄せる。
  */
 export function createMiniPlayer({ document, engine, dock = null, storage = null } = {}) {
@@ -51,8 +53,39 @@ export function createMiniPlayer({ document, engine, dock = null, storage = null
   const seek = document.createElement('input'); seek.type = 'range'; seek.className = 'mini-seek'; seek.min = '0'; seek.max = '100'; seek.value = '0'; seek.step = '1'; seek.setAttribute('aria-label', '再生位置');
   seek.addEventListener('input', () => engine.seek?.(Number(seek.value)));
   const time = document.createElement('span'); time.className = 'mini-time meta';
-  const bottom = document.createElement('div'); bottom.className = 'mini-bottom'; bottom.append(prev, toggle, next, seek, time);
-  host.append(top, bottom);
+  const bottom = document.createElement('div'); bottom.className = 'mini-bottom';
+  // シャッフル・リピート・ミュートは右列のカード・下の再生バーと同じ値。あるときは操作の段と送りの段に分ける。
+  const hasMode = typeof engine?.mode === 'function';
+  const modeButton = (name, onClick) => {
+    const el = document.createElement('button'); el.type = 'button'; el.className = `mini-btn mini-${name}`; el.dataset.iconClass = 'ic';
+    el.addEventListener('click', () => { onClick(); paintMode(); }); return el;
+  };
+  let lastVolume = 0.8;
+  const shuffle = hasMode ? modeButton('shuffle', () => engine.toggleShuffle?.()) : null;
+  const repeat = hasMode ? modeButton('repeat', () => engine.cycleRepeat?.()) : null;
+  const mute = hasMode && typeof engine.volume === 'function' ? modeButton('mute', () => {
+    const value = Number(engine.volume()) || 0;
+    if (value > 0) { lastVolume = value; engine.setVolume?.(0); } else engine.setVolume?.(lastVolume > 0 ? lastVolume : 0.8);
+  }) : null;
+  if (hasMode) {
+    const spacer = document.createElement('span'); spacer.className = 'mini-spacer';
+    bottom.append(shuffle, prev, toggle, next, repeat, spacer, ...(mute ? [mute] : []));
+    const seekRow = document.createElement('div'); seekRow.className = 'mini-seekrow'; seekRow.append(seek, time);
+    host.append(top, bottom, seekRow);
+  } else {
+    bottom.append(prev, toggle, next, seek, time);
+    host.append(top, bottom);
+  }
+  function paintMode() {
+    if (!hasMode) return;
+    const v = playModeView(engine.mode() ?? {}, mute ? engine.volume() : 1);
+    paintModeButton(document, shuffle, v.shuffle);
+    paintModeButton(document, repeat, v.repeat);
+    repeat.dataset.repeat = v.repeat.mode;
+    if (mute) paintModeButton(document, mute, { label: v.mute.label, icon: v.mute.icon });
+  }
+  paintMode();
+  const offMode = hasMode && typeof engine.subscribeMode === 'function' ? engine.subscribeMode(paintMode) : () => {};
   document.body.append(host);
 
   let corner = readCorner(storage) ?? 'br', dragging = null;
@@ -130,6 +163,6 @@ export function createMiniPlayer({ document, engine, dock = null, storage = null
     refresh: paint,
     corner: () => corner,
     setCorner(next) { corner = next; writeCorner(storage, corner); place(); },
-    destroy() { offEngine(); offDock(); window.removeEventListener('resize', place); host.remove(); document.body.classList.remove('has-mini-player'); },
+    destroy() { offEngine(); offDock(); offMode?.(); window.removeEventListener('resize', place); host.remove(); document.body.classList.remove('has-mini-player'); },
   };
 }

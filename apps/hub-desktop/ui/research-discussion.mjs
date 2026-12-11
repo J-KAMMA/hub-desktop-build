@@ -1,3 +1,4 @@
+import {withoutV2Prefix} from './hub-legacy-path.mjs';
 const kinds={question:'質問',issue:'課題・不具合',discussion:'議論'};
 const id=value=>typeof value==='string'&&/^[A-Za-z0-9_-]{1,128}$/.test(value);
 const version=value=>Number.isSafeInteger(value)&&value>0;
@@ -10,7 +11,7 @@ function preparedSource(value,reference) {
   const raw=value?.source;
   if(!raw||raw.projectId!==reference.projectId||raw.documentId!==reference.documentId||raw.version!==reference.version
     ||typeof raw.projectTitle!=='string'||typeof raw.title!=='string'||!/^sha256:[0-9a-f]{64}$/.test(raw.contentHash)
-    ||raw.href!==`/v2/research/${encodeURIComponent(reference.projectId)}?document=${encodeURIComponent(reference.documentId)}&version=${reference.version}`)throw new Error('公開された文書の版を確認できません。');
+    ||withoutV2Prefix(raw.href)!==`/research/${encodeURIComponent(reference.projectId)}?document=${encodeURIComponent(reference.documentId)}&version=${reference.version}`)throw new Error('公開された文書の版を確認できません。');
   return {projectId:raw.projectId,projectTitle:raw.projectTitle,documentId:raw.documentId,title:raw.title,version:raw.version,contentHash:raw.contentHash,href:raw.href};
 }
 export function researchDiscussion(target,reference,options={}) {

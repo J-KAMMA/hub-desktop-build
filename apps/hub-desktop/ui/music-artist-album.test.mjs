@@ -145,7 +145,7 @@ test('favorite button starts loading, not as 再取得, even when its host is at
   const invoke = (command, args) => { calls.push([command, args.name]); return new Promise((r) => { resolve = r; }); };
   const detached = document.createElement('div');
   const control = attachMusicFavorite({ document, host: detached, workId: 'music:' + uuid(1), invoke, isCurrent: () => true });
-  const retry = () => [...detached.querySelectorAll('button')].find((b) => b.textContent === '保存状態を再取得');
+  const retry = () => [...detached.querySelectorAll('button')].find((b) => b.textContent === '再読み込み');
   assert.equal(retry().hidden, true);
   host.append(detached);
   await tick();
@@ -159,11 +159,11 @@ test('favorite button starts loading, not as 再取得, even when its host is at
   const failing = document.createElement('div'); host.append(failing);
   const bad = attachMusicFavorite({ document, host: failing, workId: 'w1', invoke: async () => { throw Error('x'); }, isCurrent: () => true });
   await bad.ready; await tick();
-  assert.equal([...failing.querySelectorAll('button')].find((b) => b.textContent === '保存状態を再取得').hidden, false);
+  assert.equal([...failing.querySelectorAll('button')].find((b) => b.textContent === '再読み込み').hidden, false);
 
   const save = document.createElement('div'); host.append(save);
   const watch = attachContentSave({ document, host: save, kind: 'video', id: 'v1', invoke: () => new Promise(() => {}), isCurrent: () => true });
-  assert.equal([...save.querySelectorAll('button')].find((b) => b.textContent === '保存状態を再取得').hidden, true);
+  assert.equal([...save.querySelectorAll('button')].find((b) => b.textContent === '再読み込み').hidden, true);
   void watch;
 });
 

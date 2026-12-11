@@ -1,8 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { LOCALE_KEY, createTranslator, installI18n, createLanguageSetting, loadLocale, normalizeLocale } from './i18n.mjs';
-import * as en from './locales/en.mjs';
+import { LOCALE_KEY, LOCALES, createTranslator, installI18n, createLanguageSetting, loadLocale, normalizeLocale } from './i18n.mjs';
+import en from './locales/en.mjs';
 
 const memory = () => { const map = new Map(); return { map, getItem: (key) => map.get(key) ?? null, setItem: (key, value) => { map.set(key, String(value)); } }; };
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -14,7 +14,9 @@ const page = (html, storage = memory(), locale) => {
 };
 
 test('the locale defaults to Japanese, survives broken storage and unknown values', () => {
-  assert.equal(normalizeLocale('fr'), 'ja');
+  assert.equal(normalizeLocale('xx'), 'ja');
+  assert.equal(normalizeLocale('ar'), 'ar');
+  assert.equal(LOCALES.length, 15);
   assert.equal(loadLocale(null), 'ja');
   assert.equal(loadLocale({ getItem() { throw new Error('blocked'); } }), 'ja');
   const s = memory(); s.setItem(LOCALE_KEY, 'en');
@@ -84,17 +86,17 @@ test('the language row switches at once and keeps the language names as they are
   const f = page('<main></main>');
   const row = createLanguageSetting({ document: f.document, i18n: f.i18n });
   f.document.querySelector('main').append(row);
-  assert.deepEqual([...row.querySelectorAll('[role=radio]')].map((b) => [b.textContent, b.getAttribute('aria-checked')]), [['日本語', 'true'], ['English', 'false']]);
+  assert.deepEqual([...row.querySelectorAll('[role=radio]')].map((b) => [b.textContent, b.getAttribute('aria-checked')]), [['日本語', 'true'], ['English', 'false'], ...LOCALES.slice(2).map(([, name]) => [name, 'false'])]);
   row.querySelector('[data-locale="en"]').click();
   await tick();
   assert.equal(row.querySelector('.setting-label').textContent, 'Language');
-  assert.deepEqual([...row.querySelectorAll('[role=radio]')].map((b) => [b.textContent, b.getAttribute('aria-checked')]), [['日本語', 'false'], ['English', 'true']]);
+  assert.deepEqual([...row.querySelectorAll('[role=radio]')].map((b) => [b.textContent, b.getAttribute('aria-checked')]), [['日本語', 'false'], ['English', 'true'], ...LOCALES.slice(2).map(([, name]) => [name, 'false'])]);
   f.dom.window.close();
 });
 
 test('the English dictionary: every key is Japanese, every value is not, and patterns keep their numbers', () => {
   const japanese = /[぀-ヿ㐀-鿿]/;
-  const entries = Object.entries(en.EXACT);
+  const entries = Object.entries(en.exact);
   assert.ok(entries.length > 200);
   for (const [key, value] of entries) {
     assert.ok(japanese.test(key), `key is Japanese: ${key}`);
@@ -104,7 +106,7 @@ test('the English dictionary: every key is Japanese, every value is not, and pat
     assert.ok(value.trim().length > 0 && !japanese.test(typed), `value is translated: ${key} -> ${value}`);
     assert.equal(key, key.trim());
   }
-  const t = createTranslator({ exact: en.EXACT, patterns: en.PATTERNS });
+  const t = createTranslator({ exact: en.exact, patterns: en.patterns });
   assert.equal(t('3日前'), '3d ago');
   assert.equal(t('5時間前'), '5h ago');
   assert.equal(t('2か月前'), '2mo ago');

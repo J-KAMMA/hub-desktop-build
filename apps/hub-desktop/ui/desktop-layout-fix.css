@@ -1,0 +1,90 @@
+/* Hub Desktop layout fixes (2026-12-10, docs/ui-audit-2026-12-10/desktop.md). Loaded just before icon-buttons.css. Semantic tokens only.
+   1) Top bar: the centred bar (Hub search / address) starts after the leading group, including the right-panel toggle, and ends before the trailing group.
+   3) Browser top bar: the address bar gets priority; the Hub name collapses to its icon below 1041 wide.
+   6) Reserved space so entering the browser view and loading panels do not move content. */
+
+/* ===== Top bar: lead and trail widths =====
+   --omni-lead is the width of the leading group (menu, back/forward, Hub name), set from the real boxes by app.js
+   (placeBrowserStrip). --omni-trail is the room kept on the trailing side. Both run from the inline start, so RTL mirrors. */
+#hub-shell {
+  --omni-trail: calc(var(--window-controls-w) + 16px);
+  --omni-w-eff: max(120px, min(var(--omni-w), calc(100vw - var(--omni-lead, 316px) - var(--omni-trail))));
+  --omni-start: clamp(var(--omni-lead, 316px), calc(50% - var(--omni-w-eff) / 2), calc(100vw - var(--omni-trail) - var(--omni-w-eff)));
+}
+/* The address bar keeps its own width (app.js --omni-width: up to 980 on a wide window) and gives way only to the groups around it. */
+#hub-shell.browser-active {
+  --omni-trail: calc(var(--window-controls-w) + 156px + 24px);
+  --omni-w-eff: max(120px, min(var(--omni-width, 600px), calc(100vw - var(--omni-lead, 316px) - var(--omni-trail))));
+}
+@media (max-width: 1040px) {
+  /* Narrow window: the address bar takes everything the groups around it leave. */
+  #hub-shell.browser-active { --omni-w-eff: max(120px, min(980px, calc(100vw - var(--omni-lead, 316px) - var(--omni-trail)))); }
+}
+@media (min-width: 1041px) {
+  #hub-shell.rail-open { --omni-trail: calc(var(--desktop-rail-width, 300px) + 16px); }
+  #hub-shell.rail-open.browser-active { --omni-trail: calc(var(--desktop-rail-width, 300px) + 156px + 24px); }
+}
+#hub-shell .app-toolbar #toolbar-search-form:not(#_):not(#_),
+#hub-shell.browser-active #view-browser #browser-form:not(#_):not(#_) {
+  left: auto;
+  inset-inline-start: var(--omni-start);
+  transform: none;
+  width: var(--omni-w-eff);
+}
+#hub-shell.browser-active #view-browser #browser-navigation > #browser-form:not(#_):not(#_):not(#_) { flex-basis: var(--omni-w-eff); width: var(--omni-w-eff); }
+#hub-shell .app-toolbar .toolbar-location:not(#_):not(#_) { max-width: max(0px, calc(var(--omni-start) - var(--omni-lead, 316px) - 8px)); }
+/* The right-panel toggle stays in the leading group (the open panel covers the trailing end), before the page name, so the bar clears it. */
+#hub-shell .app-toolbar #toolbar-rail:not(#_) { order: 2; }
+#hub-shell .app-toolbar .toolbar-location:not(#_):not(#_):not(#_) { order: 3; }
+
+/* ===== Reserved space (audit findings 6 and 7) =====
+   The leading group is 164 wide on a normal page and 200 wide in the browser view (back/forward/reload replace back/forward), so the Hub name
+   and everything after it jumped 36px when the browser opened. Keep it at the wider size in both. */
+#hub-shell .app-toolbar .toolbar-navigation:not(#_) { min-width: 200px; }
+/* Lists that fill in after a read keep their final footprint instead of growing from a single line. */
+#hub-shell #rail-wallet .rail-wallet-panels:not(#_) { min-height: 320px; }
+#hub-shell #view-notifications #notifications-list:not(#_) { min-height: 320px; }
+#hub-shell #view-me .me-links:not(#_) { min-height: 240px; }
+
+/* ===== Column resize handles (audit finding 8) =====
+   shadcn-base.css made every vertical separator 1px wide, which left the two handles with a 1px hit area and no focus ring.
+   The handle straddles the column edge (translateX(50%) in styles.css), so its box does not change the layout. */
+#hub-shell .column-resizer[role="separator"][aria-orientation="vertical"]:not(#_):not(#_):not(#_) { width: 8px; }
+#hub-shell .column-resizer:not(#_):not(#_):not(#_):focus-visible {
+  outline: var(--focus-ring-width) solid var(--focus-ring);
+  outline-offset: calc(var(--focus-ring-width) * -1);
+}
+
+/* Right-to-left: the browser button group sits on the side of the window controls (the left), not under the address bar. */
+[dir="rtl"] #hub-shell.browser-active:not(.rail-open) #view-browser .browser-strip:not(#_):not(#_):not(#_) { left: calc(var(--window-controls-w) + var(--space-2)); }
+@media (min-width: 1041px) {
+  [dir="rtl"] #hub-shell.rail-open.browser-active #view-browser .browser-strip:not(#_):not(#_):not(#_) { left: calc(var(--desktop-rail-width, 300px) + var(--space-2)); }
+}
+
+/* The Hub name collapses to its icon while the browser view needs the room. It stays readable to assistive tech. */
+@media (max-width: 1040px) {
+  #hub-shell.browser-active .toolbar-hub .hub-switch .hub-switch-name,
+  #hub-shell.browser-active .toolbar-hub .hub-switch .hub-switch-count:not(#_) {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap;
+  }
+}
+
+/* ===== Browser view top bar: the address bar has priority (2026-12-10 round 2, finding N1/N3) =====
+   The search form is the Hub search, not the address bar: in the browser view it is removed from layout instead of only hidden,
+   so it no longer overlaps the address bar's box. Below 1041 wide the less important items give way, most expendable first:
+   the Hub name (icon only until now), then the downloads and site-permissions buttons (both are in the browser menu, #browser-tools),
+   and below 801 the star (Ctrl+D still adds a favourite). The right-panel toggle is not shown in the browser view. */
+#hub-shell.browser-active .app-toolbar #toolbar-search-form:not(#_):not(#_):not(#_) { display: none; }
+@media (max-width: 1040px) {
+  #hub-shell.browser-active { --omni-trail: calc(var(--window-controls-w) + 2 * 36px + 20px); }
+  #hub-shell.browser-active .app-toolbar #toolbar-hub:not(#_):not(#_):not(#_) { display: none; }
+  #hub-shell.browser-active #view-browser #browser-downloads:not(#_):not(#_):not(#_):not(#_),
+  #hub-shell.browser-active #view-browser #browser-protection:not(#_):not(#_):not(#_):not(#_) { display: none; }
+}
+@media (max-width: 800px) {
+  /* Narrowest windows: the address bar and the browser menu only (the star and the "send to AI" button give way), and the leading group is no longer held at 200 wide. */
+  #hub-shell.browser-active .app-toolbar .toolbar-navigation:not(#_):not(#_) { min-width: 0; }
+  #hub-shell.browser-active { --omni-trail: calc(var(--window-controls-w) + 36px + 12px); }
+  #hub-shell.browser-active #view-browser #browser-form > #browser-fav:not(#_):not(#_):not(#_):not(#_),
+  #hub-shell.browser-active #view-browser #browser-ai:not(#_):not(#_):not(#_):not(#_) { display: none; }
+}

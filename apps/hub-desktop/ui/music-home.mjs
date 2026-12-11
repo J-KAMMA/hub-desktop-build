@@ -1,4 +1,4 @@
-// 音楽のホーム：検索欄と、横に並ぶ4本の棚（最近再生 / おすすめ / 新着 / YouTube Music）。
+// 音楽のホーム：検索欄と、横に並ぶ3本の棚（最近再生 / おすすめ / 新着）。
 // 各棚は1回だけ読み込む（music-shelves.mjs）。続きを読む操作も、無限送りも無い。並びは描き直しても変わらない。
 // Hub のオリジナル曲は Hub の再生経路、外部の曲は YouTube の埋め込みだけ（2026-10-12）。購入の操作は置かない。
 import { createArtwork } from './music-youtube.mjs';
@@ -9,17 +9,27 @@ import { musicMenuButton } from './music-track-menu.mjs';
 const RECENT_LIMIT = 20;
 
 /** このセッションで再生した作品。永続化しない。 */
-export function createMusicHistory(limit = RECENT_LIMIT) {
-  let entries = [];
+// 再生の記録はこの端末の中だけに残す（storage を渡したとき）。起動し直しても「最近再生」と「最近聴いた順」が続く。
+export const MUSIC_HISTORY_KEY = 'hub.desktop.musicHistory';
+const validEntry = entry => Boolean(entry) && ((entry.kind === 'work' && typeof entry.work?.id === 'string' && entry.work.id)
+  || (entry.kind === 'track' && typeof entry.track?.id === 'string' && entry.track.id));
+
+export function createMusicHistory(limit = RECENT_LIMIT, { storage = null, key = MUSIC_HISTORY_KEY } = {}) {
   const keyOf = entry => `${entry.kind}:${entry.kind === 'track' ? entry.track.id : entry.work.id}`;
+  let entries = [];
+  try {
+    const saved = storage ? JSON.parse(storage.getItem(key) ?? '[]') : [];
+    if (Array.isArray(saved)) entries = saved.filter(validEntry).slice(0, limit);
+  } catch { entries = []; }
+  const save = () => { try { storage?.setItem(key, JSON.stringify(entries)); } catch { /* 保存できなくても再生は続ける */ } };
   return {
     add(entry) {
-      if (!entry || (entry.kind !== 'work' && entry.kind !== 'track')) return;
-      if ((entry.kind === 'work' && !entry.work?.id) || (entry.kind === 'track' && !entry.track?.id)) return;
+      if (!validEntry(entry)) return;
       entries = [entry, ...entries.filter(item => keyOf(item) !== keyOf(entry))].slice(0, limit);
+      save();
     },
     list: () => [...entries],
-    clear() { entries = []; },
+    clear() { entries = []; save(); },
   };
 }
 
@@ -77,7 +87,8 @@ function itemView(entry) {
   return { title: entry.work.title || '楽曲', artist: entry.work.artist || '', artworkSource: entry.work, key: `work:${entry.work.id}`, duration: durationLabel(entry.work.durationSeconds ?? entry.work.duration) };
 }
 
-export function createMusicHome({ document, host, hubAsset, history, loaders, actions, now = () => new Date() }) {
+// discovery（music-discovery.mjs）は任意。あれば棚の下に「探す」の節（入力候補・札・人気の棚）を足す。
+export function createMusicHome({ document, host, hubAsset, history, loaders, actions, discovery = null, now = () => new Date() }) {
   const root = el(document, 'div', 'mh');
   host.append(root);
   const store = createShelfStore({ loaders });
@@ -100,8 +111,10 @@ export function createMusicHome({ document, host, hubAsset, history, loaders, ac
   form.onsubmit = event => { event.preventDefault(); actions.search(input.value.trim()); };
   head.append(form);
 
-  const open = entry => {
-    if (entry.kind === 'track') actions.playTrack(entry.track);
+  const open = (entry, siblings = null) => {
+    // 棚の中から押した曲は、その棚の続きを順に流す（外部の曲も混ぜて）。
+    if (entry.kind !== 'peer' && actions.playQueue && Array.isArray(siblings) && siblings.includes(entry)) actions.playQueue(siblings.slice(siblings.indexOf(entry)));
+    else if (entry.kind === 'track') actions.playTrack(entry.track);
     else if (entry.kind === 'peer') actions.playPeer?.(entry.peer);
     else actions.playWork(entry.work);
   };
@@ -141,7 +154,8 @@ export function createMusicHome({ document, host, hubAsset, history, loaders, ac
       button.type = 'button';
       button.setAttribute('aria-label', direction < 0 ? '前へ' : '次へ');
       button.append(chevron(direction));
-      button.onclick = () => scroller.scrollBy({ left: direction * scroller.clientWidth, behavior: 'smooth' });
+      // 右から左の言語では、scrollLeft の向きが逆（前へ = 右へ）。
+      button.onclick = () => scroller.scrollBy({ left: direction * scroller.clientWidth * (document.documentElement.dir === 'rtl' ? -1 : 1), behavior: 'smooth' });
       return button;
     };
     tools.append(step(-1), step(1));
@@ -150,7 +164,7 @@ export function createMusicHome({ document, host, hubAsset, history, loaders, ac
   }
 
   // 曲の一行：56px の絵、題、「アーティスト・アルバム」。押すと再生。
-  function songRow(entry) {
+  function songRow(entry, siblings = null) {
     const view = itemView(entry);
     const source = entry.kind === 'track' ? entry.track : entry.kind === 'peer' ? entry.peer : entry.work;
     const album = typeof source?.album === 'string' ? source.album : (typeof source?.album?.title === 'string' ? source.album.title : '');
@@ -163,20 +177,20 @@ export function createMusicHome({ document, host, hubAsset, history, loaders, ac
     const copy = el(document, 'span', 'mh-song-copy');
     copy.append(el(document, 'strong', 'mh-song-title', view.title), el(document, 'span', 'mh-song-meta', [view.artist, album, view.host].filter(Boolean).join('・')));
     button.append(createArtwork(document, view.artworkSource, { hubAsset, className: 'mw-art mw-art-tile' }), copy);
-    button.onclick = () => open(entry);
+    button.onclick = () => open(entry, siblings);
     node.append(button);
     if (entry.kind !== 'peer') node.append(musicMenuButton(document, entry.kind === 'track' ? { ...entry.track, id: `music:${entry.track.id}` } : entry.work, { className: 'mh-song-more' }));
     return node;
   }
 
-  // 2026-11-05 所有者「列のだけでよくね」：YouTube Music の棚も札ではなく行の列にする。
+  // 2026-11-05 所有者「列のだけでよくね」：棚は札ではなく行の列にする。
   function shelf(spec) {
     const section = el(document, 'section', 'mh-shelf');
     section.dataset.shelf = spec.id;
     section.setAttribute('aria-label', spec.name);
     const scroller = el(document, 'div', 'mh-pager');
     scroller.setAttribute('role', 'list');
-    for (const entry of spec.entries) scroller.append(songRow(entry));
+    for (const entry of spec.entries) scroller.append(songRow(entry, spec.entries));
     section.append(shelfHead(spec, scroller), scroller);
     return section;
   }
@@ -192,7 +206,7 @@ export function createMusicHome({ document, host, hubAsset, history, loaders, ac
 
   function failedShelf() {
     const section = el(document, 'section', 'mh-shelf');
-    section.dataset.shelf = 'youtube';
+    section.dataset.shelf = 'failed';
     const state = el(document, 'div', 'mh-quiet');
     state.append(el(document, 'p', 'mh-quiet-line', '読み込めません'));
     const retry = el(document, 'button', 'btn btn-secondary state-action', '再試行');
@@ -203,7 +217,7 @@ export function createMusicHome({ document, host, hubAsset, history, loaders, ac
     return section;
   }
 
-  // 空の棚は描かない。曲の棚は縦4段の列を横に送る。アルバム・アーティスト型（YouTube Music）は札のまま。
+  // 空の棚は描かない。曲の棚は縦4段の列を横に送る。
   function paint() {
     if (disposed) return;
     const filled = store.shelves(history).filter(spec => spec.entries.length);
@@ -212,20 +226,60 @@ export function createMusicHome({ document, host, hubAsset, history, loaders, ac
     else if (store.state.loading || !store.state.loaded) body = [loadingShelf()];
     else if (store.state.error) body = [failedShelf()];
     else body = [el(document, 'p', 'mh-quiet-line', '曲がまだありません')];
-    root.replaceChildren(head, ...body);
+    root.replaceChildren(head, ...body, ...(discovery ? [discovery.element] : []));
   }
 
   // 読み込み済みなら何もしない（各棚は1回だけ）。入る・戻るたびに呼ばれても読み直さない。
-  function refresh() { return disposed ? Promise.resolve() : store.ensure(paint).then(paint); }
+  function refresh() { if (disposed) return Promise.resolve(); void discovery?.refresh(); return store.ensure(paint).then(paint); }
   // 利用者が「更新」を押したときだけ読み直す。
   function reload() { return disposed ? Promise.resolve() : (paint(), store.reload(paint).then(paint)); }
+
+  function reroll() { if (disposed) return Promise.resolve(); void discovery?.reroll?.(); return store.reroll(paint).then(paint); }
 
   paint();
   return {
     element: root,
     refresh,
+    reroll,
     reload,
     repaint: paint,
     destroy() { disposed = true; root.remove(); },
   };
+}
+
+// ---- おすすめの棚を開くたびに変える（デスクトップ側だけ。サーバーの /api/music は先頭の1ページを固定の順で返す） ----
+const PAGE = 50;
+/** 小さな種つき乱数（mulberry32）。同じ種なら同じ列になる。 */
+export function seededRandom(seed) {
+  let a = Number(seed) >>> 0;
+  return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+}
+export function seededShuffle(list, random) {
+  const out = [...list];
+  for (let i = out.length - 1; i > 0; i--) { const j = Math.floor(random() * (i + 1)); [out[i], out[j]] = [out[j], out[i]]; }
+  return out;
+}
+const historyWorkId = entry => entry?.kind === 'track' ? (entry.track?.id ? `music:${entry.track.id}` : null) : (entry?.work?.id ?? null);
+/**
+ * 先頭ページ＋ランダムな位置の1〜2ページ＋（あれば）直近の再生を種にしたラジオの1回分を混ぜ、
+ * 最近再生した曲と重複を除いて種つきで並べ替える。追加分の取得が失敗しても、あるものだけで返す。
+ * 先頭ページが取れないときは例外（呼び出し側が従来どおり失敗として扱う）。
+ */
+export async function loadVariedRecommended({ fetchPage, fetchRadio = null, history = [], seed = 1 }) {
+  const random = seededRandom(seed);
+  const first = await fetchPage(0);
+  const base = Array.isArray(first?.works) ? first.works : [];
+  const total = Number(first?.total) || 0;
+  const pages = Math.ceil(total / PAGE);
+  const candidates = Array.from({ length: Math.max(0, pages - 1) }, (_, i) => (i + 1) * PAGE);
+  const offsets = seededShuffle(candidates, random).slice(0, 1 + Math.floor(random() * 2));
+  const seedId = historyWorkId(Array.isArray(history) ? history[0] : null);
+  const jobs = [...offsets.map(offset => Promise.resolve().then(() => fetchPage(offset)).then(page => page?.works)),
+    ...(fetchRadio && seedId ? [Promise.resolve().then(() => fetchRadio(seedId)).then(data => data?.works)] : [])];
+  const extra = (await Promise.allSettled(jobs)).flatMap(result => result.status === 'fulfilled' && Array.isArray(result.value) ? result.value : []);
+  const seen = new Set(), pool = [];
+  for (const work of [...base, ...extra]) { if (work && typeof work.id === 'string' && !seen.has(work.id)) { seen.add(work.id); pool.push(work); } }
+  const recent = new Set((Array.isArray(history) ? history : []).map(historyWorkId).filter(Boolean));
+  const fresh = pool.filter(work => !recent.has(work.id));
+  return seededShuffle(fresh.length ? fresh : pool, random);
 }

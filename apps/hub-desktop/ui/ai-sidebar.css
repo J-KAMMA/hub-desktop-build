@@ -1,93 +1,69 @@
-/* AI screen redesign (2026-10-11): ai-sidebar. Existing CSS variables only. */
-#sidebar-ai-history { gap: var(--space-2); padding: var(--space-2) var(--space-2) var(--space-2); }
-#sidebar-ai-history > .sidebar-context-title { display: none; }
-#sidebar-ai-history > #sidebar-ai-new { display: flex; width: 100%; min-height: 36px; align-items: center; justify-content: center; margin: 0; border-radius: var(--radius-sm); background: var(--interactive); color: var(--text); font-size: var(--type-subhead); font-weight: 400; }
-#sidebar-ai-history > #sidebar-ai-new:hover { background: var(--interactive-hover); }
-#sidebar-ai-history > .harness-history { order: 2; display: flex; min-height: 0; flex: 1; flex-direction: column; padding: 0; overflow-y: auto; scrollbar-width: thin; }
-#sidebar-ai-history .piw-history-search { flex: none; min-height: 32px; height: 32px; margin: 0 0 var(--space-2); padding: 0 var(--space-2); border-radius: var(--radius-sm); font-size: var(--type-caption); }
-#sidebar-ai-history .piw-history-list { display: block; }
-#sidebar-ai-history .piw-history-list > .meta { margin: var(--space-3) var(--space-2); font-size: var(--type-caption); }
-#sidebar-ai-history .piw-history-project { margin: 0 0 var(--space-1); }
-#sidebar-ai-history .piw-history-project-head { display: flex; height: 34px; min-height: 34px; align-items: center; gap: var(--space-2); padding: 0 var(--space-2) 0 var(--space-6); border-radius: var(--radius-sm); }
-#sidebar-ai-history .piw-history-project-head::before { top: 50%; transform: translateY(-50%); }
-#sidebar-ai-history .piw-history-project[open] > .piw-history-project-head::before { transform: translateY(-50%) rotate(90deg); }
-#sidebar-ai-history .piw-history-project-name { min-width: 0; flex: 1; overflow: hidden; font-size: var(--type-subhead); font-weight: 400; line-height: 34px; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
-#sidebar-ai-history .piw-history-project-head > .piw-history-count { flex: none; margin: 0; color: var(--muted); font-size:var(--type-caption); line-height: 34px; }
-#sidebar-ai-history .piw-history-project > .piw-history-item { display: flex; width: calc(100% - 8px); height: 32px; min-height: 32px; align-items: center; gap: var(--space-2); margin: 0 0 0 var(--space-2); padding: 0 var(--space-2); border-radius: var(--radius-sm); font-size: var(--type-subhead); }
-#sidebar-ai-history .piw-history-project > .piw-history-item[hidden] { display: none; }
-#sidebar-ai-history .piw-history-project > .piw-history-item:hover { background: var(--interactive); }
-#sidebar-ai-history .piw-history-project > .piw-history-item[aria-current="true"] { background: var(--selected); }
-#sidebar-ai-history .piw-history-dot { width: 7px; height: 7px; flex: none; border-radius: 50%; background: var(--muted); }
-#sidebar-ai-history .piw-history-dot[data-tone="running"] { background: transparent; box-shadow: inset 0 0 0 2px var(--emphasis); }
-#sidebar-ai-history .piw-history-dot[data-tone="approval"] { background: var(--warning-text); }
-#sidebar-ai-history .piw-history-dot[data-tone="done"] { background: var(--positive); }
-#sidebar-ai-history .piw-history-dot[data-tone="failed"] { background: var(--danger); }
-#sidebar-ai-history .piw-history-item .piw-history-title { display: block; min-width: 0; flex: 1; overflow: hidden; font-size: var(--type-subhead); line-height: 32px; text-overflow: ellipsis; white-space: nowrap; overflow-wrap: normal; }
-#sidebar-ai-history .piw-history-time { flex: none; color: var(--muted); font-size:var(--type-caption); font-variant-numeric: tabular-nums; }
-#sidebar-ai-history .piw-history-more { display: block; width: calc(100% - 8px); height: 28px; margin: 0 0 0 var(--space-2); padding: 0 var(--space-2); border-radius: var(--radius-sm); background: transparent; color: var(--muted); font-size: var(--type-caption); text-align: left; }
-#sidebar-ai-history .piw-history-more:hover { background: var(--interactive); color: var(--text); }
-#sidebar-ai-history > #ai-more-open { order: 3; display: flex; width: 100%; min-height: 34px; flex: none; align-items: center; justify-content: flex-start; margin: 0; padding: 0 var(--space-2); border: 0; border-top: 1px solid var(--line); border-radius: var(--radius-sm); background: transparent; color: var(--muted); font-size: var(--type-subhead); }
-#sidebar-ai-history > #ai-more-open:hover { background: var(--interactive); color: var(--text); }
-/* The selected row must stay one line too (an older rule lets selected titles wrap). */
-#sidebar-ai-history .piw-history-item,
-#sidebar-ai-history .piw-history-item * {
-  white-space: nowrap;
-}
-#sidebar-ai-history .piw-history-item > :not(.piw-history-dot) {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-#sidebar-ai-history .piw-history-item[aria-current="true"] .piw-history-title {
-  display: block;
-  -webkit-line-clamp: unset;
-  white-space: nowrap;
-}
-/* 会話の一覧：検索欄は枠なしの面（日付の見出しの下に行が並ぶ） */
-#sidebar-ai-history .piw-history-search { border: 0; background: var(--interactive); }
-#sidebar-ai-history .piw-history-search:focus-visible { outline: 1px solid var(--emphasis); }
-#sidebar-ai-history .piw-history-delete { display: block; width: auto; min-height: 28px; margin: 0 0 var(--space-1) var(--space-2); padding: 0 var(--space-2); border: 0; background: transparent; color: var(--muted); font-size: var(--type-caption); text-align: left; }
-#sidebar-ai-history .piw-history-delete:hover { background: var(--interactive); color: var(--text); }
-/* Tree guides (2026-11-04): the runs under 今日 / 過去7日 / それ以前 hang off the same guide and elbow as the feed column. */
-#sidebar-ai-history .piw-history-project > :is(.piw-history-item, .piw-history-more, .piw-history-delete):not(#_) { position: relative; box-sizing: border-box; width: calc(100% - 22px); margin-left: 22px; }
-#sidebar-ai-history .piw-history-project > :is(.piw-history-item, .piw-history-more, .piw-history-delete):not(#_)::before { content: ""; position: absolute; top: -1px; bottom: -1px; left: -6px; border-left: 1px solid var(--line-strong); pointer-events: none; }
-#sidebar-ai-history .piw-history-project > :is(.piw-history-item, .piw-history-more):not(#_)::after { content: ""; position: absolute; top: -1px; height: calc(50% + 1px); left: -6px; width: 6px; border-left: 1px solid var(--line-strong); border-bottom: 1px solid var(--line-strong); border-bottom-left-radius: 8px; pointer-events: none; }
-#sidebar-ai-history .piw-history-project > :is(.piw-history-item, .piw-history-more, .piw-history-delete):not([hidden]):not(:has(~ :is(.piw-history-item, .piw-history-more, .piw-history-delete):not([hidden]))):not(#_)::before { content: none; }
-#sidebar-ai-history .piw-history-project-head + .piw-history-item:not(#_)::before { top: -6px; }
-#sidebar-ai-history .piw-history-project-head + .piw-history-item:not(#_)::after { top: -6px; height: calc(50% + 6px); }
+/* 作業の一覧（左の列・1か所だけ）。上段＝検索＋新しい作業の記号。状態で区切り、行は 36px。
+   目標・アイデア・ライブラリ・環境とツールは下の「その他」に畳む。色と字の大きさは既存のトークンだけ。 */
+#sidebar-ai-history { gap: var(--space-2); padding: var(--space-2); }
+#hub-shell .harness-history { display: flex; min-height: 0; flex: 1; flex-direction: column; gap: var(--space-2); padding: 0; overflow: hidden; }
+#hub-shell .harness-history h3:not(.piw-history-section-title) { display: none; }
+
+#hub-shell .harness-history .piw-history-top { display: flex; flex: none; align-items: center; gap: var(--space-2); }
+#hub-shell .harness-history .piw-history-search:not(#_):not(#_) { min-width: 0; flex: 1; height: 32px; min-height: 32px; margin: 0; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: var(--interactive); font-size: var(--type-subhead); }
+#hub-shell .harness-history .piw-history-search:focus-visible { outline: 1px solid var(--emphasis); }
+#hub-shell .harness-history .piw-history-new:not(#_):not(#_) { display: inline-flex; width: 32px; height: 32px; min-height: 32px; flex: none; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); }
+#hub-shell .harness-history .piw-history-new:hover:not(:disabled) { background: var(--interactive); color: var(--text); }
+#hub-shell .harness-history .piw-history-new[aria-current="true"] { background: var(--interactive); color: var(--text); }
+#hub-shell .harness-history .piw-history-new svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
+
+#hub-shell .harness-history .piw-history-list { display: block; min-height: 0; flex: 1; overflow-y: auto; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--text) 16%, transparent) transparent; }
+#hub-shell .harness-history .piw-history-list::-webkit-scrollbar-button { display: none; }
+#hub-shell .harness-history .piw-history-list > .meta { margin: var(--space-3) var(--space-2); font-size: var(--type-caption); }
+#hub-shell .harness-history .piw-history-section { margin: 0 0 var(--space-2); }
+#hub-shell .harness-history .piw-history-section-title { margin: var(--space-2) var(--space-2) var(--space-1); color: var(--muted); font-size: var(--type-caption); font-weight: 400; line-height: 16px; }
+
+#hub-shell .harness-history .piw-history-row { position: relative; }
+#hub-shell .harness-history .piw-history-row > .piw-history-item:not(#_):not(#_) { display: flex; width: 100%; height: 36px; min-height: 36px; align-items: center; gap: var(--space-2); margin: 0; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: var(--type-body); font-weight: 400; text-align: left; }
+#hub-shell .harness-history .piw-history-row > .piw-history-item:hover:not(:disabled):not(#_):not(#_) { background: var(--interactive); }
+/* 選んでいる作業の行。上の素の行（:not(#_) 2つ）より重くしないと透けていた（2026-11-21）。 */
+#hub-shell .harness-history .piw-history-row > .piw-history-item[aria-current="true"]:not(#_):not(#_) { background: var(--selected); }
+#hub-shell .harness-history .piw-history-item .piw-history-title:not(#_) { display: block; min-width: 0; flex: 1; overflow: hidden; font-size: var(--type-body); font-weight: 400; line-height: 36px; text-overflow: ellipsis; white-space: nowrap; }
+#hub-shell .harness-history .piw-history-item .piw-history-time:not(#_) { flex: none; color: var(--muted); font-size: var(--type-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#hub-shell .harness-history .piw-history-item .piw-history-badge:not(#_) { flex: none; padding: 0 var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--muted); font-size: var(--type-caption); line-height: 18px; }
+#hub-shell .harness-history .piw-history-dot { width: 6px; height: 6px; flex: none; border-radius: 50%; background: transparent; }
+#hub-shell .harness-history .piw-history-dot[data-tone="approval"] { background: var(--warning-text); }
+#hub-shell .harness-history .piw-history-dot[data-tone="running"] { background: transparent; box-shadow: inset 0 0 0 2px var(--emphasis); animation: piw-pulse 1.2s ease-in-out infinite; }
+#hub-shell .harness-history .piw-history-dot[data-tone="failed"] { background: var(--danger); }
+@media (prefers-reduced-motion: reduce) { #hub-shell .harness-history .piw-history-dot[data-tone="running"] { animation: none; } }
+
+/* 行にカーソルを乗せると、時刻が「⋯」（削除の操作）に変わる。キーボードでも届く。 */
+#hub-shell .harness-history .piw-history-menu:not(#_):not(#_) { position: absolute; top: 4px; right: var(--space-1); display: inline-flex; width: 28px; height: 28px; min-height: 28px; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); font-size: var(--type-body); opacity: 0; pointer-events: none; }
+#hub-shell .harness-history .piw-history-row:hover .piw-history-menu,
+#hub-shell .harness-history .piw-history-row:focus-within .piw-history-menu { opacity: 1; pointer-events: auto; }
+#hub-shell .harness-history .piw-history-row:hover .piw-history-time,
+#hub-shell .harness-history .piw-history-row:has(.piw-history-menu:focus-visible) .piw-history-time { visibility: hidden; }
+#hub-shell .harness-history .piw-history-menu:hover:not(:disabled) { background: var(--interactive-hover); color: var(--text); }
+#hub-shell .harness-history .piw-history-menu[data-armed="true"]:not(#_) { width: auto; padding: 0 var(--space-2); background: var(--selected); color: var(--danger); font-size: var(--type-caption); }
+#hub-shell .harness-history .piw-history-more:not(#_):not(#_) { display: block; width: 100%; height: 28px; margin: 0; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); font-size: var(--type-caption); text-align: left; }
+#hub-shell .harness-history .piw-history-more:hover { background: var(--interactive); color: var(--text); }
 
 
-/* 2026-11-05 (owner-approved): quiet list. A full-width 新しい作業 button on top, borderless rows,
-   hover and selection are a soft fill, no tree guides. */
-#hub-shell #sidebar-ai-history > #sidebar-ai-new:not(#_):not(#_):not(#_) { display: flex; width: 100%; min-height: 40px; align-items: center; justify-content: flex-start; gap: var(--space-2); margin: 0 0 var(--space-2); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-pill); background: var(--interactive); color: var(--text); font-size: var(--type-subhead); font-weight: var(--weight-regular); }
-#hub-shell #sidebar-ai-history > #sidebar-ai-new:not(#_):not(#_):not(#_)::before, #sidebar-ai-history > #sidebar-ai-new:not(#_):not(#_):not(#_)::after { content: none; }
-#hub-shell #sidebar-ai-history > #sidebar-ai-new:not(#_):not(#_):not(#_):hover:not(:disabled) { background: var(--interactive-hover); }
-#hub-shell #sidebar-ai-history > #sidebar-ai-new:not(#_):not(#_):not(#_)[aria-current="true"] { background: var(--interactive); }
-#hub-shell #sidebar-ai-history > #sidebar-ai-new svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; }
-#hub-shell #sidebar-ai-history .piw-history-project > :is(.piw-history-item, .piw-history-more, .piw-history-delete):not(#_):not(#_):not(#_) { width: 100%; margin-left: 0; border: 0; }
-#hub-shell #sidebar-ai-history .piw-history-project > :is(.piw-history-item, .piw-history-more, .piw-history-delete):not(#_):not(#_):not(#_)::before,
-#hub-shell #sidebar-ai-history .piw-history-project > :is(.piw-history-item, .piw-history-more, .piw-history-delete):not(#_):not(#_):not(#_)::after { content: none; }
-#hub-shell #sidebar-ai-history .piw-history-project-head:not(#_):not(#_):not(#_) { padding-left: var(--space-2); color: var(--muted); }
-#hub-shell #sidebar-ai-history .piw-history-project-head::before { content: none; }
-#hub-shell #sidebar-ai-history .piw-history-project > .piw-history-item { border-radius: var(--radius-md); background: transparent; }
-#hub-shell #sidebar-ai-history .piw-history-project > .piw-history-item:hover { background: var(--interactive); }
-#hub-shell #sidebar-ai-history .piw-history-project > .piw-history-item[aria-current="true"] { background: var(--selected); }
-#hub-shell #sidebar-ai-history > #ai-more-open { border-top: 0; }
+/* 右列の AI では、一覧は見出しの履歴ボタンから開く（重ねて出す） */
+#rail-ai-workspace-host.history-open .harness-history { position: absolute; top: var(--space-1); right: var(--space-2); left: var(--space-2); z-index: 20; max-height: min(480px, 80%); padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-sm); }
 
-/* 2026-11-05 所有者「よさそう」: AI 画面の作法を広げる。
-   削除の操作は選んでいる行にホバーかフォーカスしたときだけ見せる（キーボードでは到達できる）。 */
-#hub-shell #sidebar-ai-history .piw-history-delete:not(#_):not(#_):not(#_) { position: absolute; width: 1px; height: 1px; min-height: 0; margin: -1px; padding: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-#hub-shell #sidebar-ai-history .piw-history-project { position: relative; }
-#hub-shell #sidebar-ai-history .piw-history-item:hover + .piw-history-delete:not(#_):not(#_):not(#_),
-#hub-shell #sidebar-ai-history .piw-history-item:focus-visible + .piw-history-delete:not(#_):not(#_):not(#_),
-#hub-shell #sidebar-ai-history .piw-history-delete:hover:not(#_):not(#_):not(#_),
-#hub-shell #sidebar-ai-history .piw-history-delete:focus:not(#_):not(#_):not(#_),
-#hub-shell #sidebar-ai-history .piw-history-delete[data-armed="true"]:not(#_):not(#_):not(#_) { position: static; display: block; width: 100%; height: auto; min-height: 28px; margin: 0; padding: 0 var(--space-2); overflow: visible; clip-path: none; border-radius: var(--radius-md); }
-#hub-shell #sidebar-ai-history .piw-history-delete[data-armed="true"] { color: var(--danger); }
-/* 権限の注記は小さく静かに（文言は変えない） */
-#hub-shell #pi-work-finished-text:not(#_):not(#_), #hub-shell #pi-work-resume-text:not(#_):not(#_) { font-size: var(--type-caption); color: var(--muted); }
-#sidebar-ai-history .piw-history-badge { flex: none; padding: 0 var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--muted); font-size: var(--type-caption); line-height: 18px; }
+/* 「⋯」のメニュー：目標・アイデア・ライブラリ・環境とツール。画面に固定し、押した「⋯」のそばに出す（pi-other-menu.mjs） */
+.piw-other-menu { position: fixed; z-index: 60; display: grid; min-width: 168px; max-width: calc(100vw - 16px); gap: 2px; padding: var(--space-1); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-sm); }
+.piw-other-menu[hidden] { display: none; }
+.piw-other-menu .piw-history-other-item:not(#_):not(#_) { display: flex; width: 100%; height: 32px; min-height: 32px; align-items: center; justify-content: flex-start; gap: var(--space-2); margin: 0; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: var(--type-subhead); font-weight: 400; text-align: start; }
+.piw-other-menu .piw-history-other-item:hover:not(:disabled), .piw-other-menu .piw-history-other-item:focus-visible { background: var(--interactive); }
+.piw-other-menu .piw-history-other-item[aria-current="true"] { background: var(--selected); }
+.piw-other-menu .piw-history-other-item svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#hub-shell #rail-ai-workspace-host #sidebar-ai-more:not(#_):not(#_) { display: none; }
+#hub-shell .harness-history .piw-history-new[aria-expanded="true"] { background: var(--interactive); color: var(--text); }
 
-/* 履歴の送り：矢印つきの太い帯にしない（ほかの列と同じ細い帯）。 */
-#sidebar-ai-history > .harness-history { scrollbar-color: color-mix(in srgb, var(--text) 16%, transparent) transparent; }
-#sidebar-ai-history > .harness-history::-webkit-scrollbar-button { display: none; }
+/* 履歴が空のとき：記号と短い1行だけ */
+#hub-shell .harness-history .piw-history-list > .piw-history-empty { display: flex; align-items: center; gap: var(--space-2); margin: var(--space-1) var(--space-2); color: var(--muted); }
+#hub-shell .harness-history .piw-history-empty svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+
+/* 右列：履歴は既定で隠し、見出しの時計で開く（重ねて出す・高さは右列の6割まで・中でスクロール）。作業の表示が上から使う。 */
+#hub-shell #rail-ai-workspace-host .harness-layout > .harness-history { display: none; }
+#hub-shell #rail-ai-workspace-host.history-open .harness-layout > .harness-history { position: absolute; top: var(--space-1); right: var(--space-2); left: var(--space-2); z-index: 20; display: flex; flex: none; min-height: 0; max-height: 60%; padding: var(--space-2); overflow: hidden; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-sm); }
+#hub-shell #rail-ai-workspace-host.history-open .harness-history .piw-history-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; }
+#hub-shell #rail-ai-workspace-host #sidebar-ai-new:not(#_):not(#_) { display: none; }
+#hub-shell #rail-ai-workspace-host .harness-history.is-empty .piw-history-top { display: none; }

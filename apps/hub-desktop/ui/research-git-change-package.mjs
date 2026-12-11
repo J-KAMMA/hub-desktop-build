@@ -1,3 +1,4 @@
+import {withoutV2Prefix} from './hub-legacy-path.mjs';
 export const RESEARCH_GIT_CHANGE_BYTES=8192;
 const fields=['protocol','target','baseOid','headOid','title','summary'];
 const fail=()=>{throw Error('Git変更ファイルの対象・版・内容を確認できません。');};
@@ -41,8 +42,8 @@ export async function readResearchGitChangeFile(file){
   return parseResearchGitChangePackage(JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes)));
 }
 export function parseResearchGitChangeTarget(value){
-  if(typeof value!=='string'||value!==value.trim()||!/^https?:\/\/[^/?#\\\s]+\/v2\/research\/rp_[a-f0-9]{32}(?:#git)?$/i.test(value))fail();
-  const url=new URL(value),projectId=project(url.pathname.slice('/v2/research/'.length));
-  if(url.username||url.password||url.search||url.pathname!==`/v2/research/${projectId}`||url.hash&&url.hash!=='#git')fail();
+  if(typeof value!=='string'||value!==value.trim()||!/^https?:\/\/[^/?#\\\s]+\/(?:v2\/)?research\/rp_[a-f0-9]{32}(?:#git)?$/i.test(value))fail();
+  const url=new URL(value),projectId=project(withoutV2Prefix(url.pathname).slice('/research/'.length));
+  if(url.username||url.password||url.search||withoutV2Prefix(url.pathname)!==`/research/${projectId}`||url.hash&&url.hash!=='#git')fail();
   return {origin:origin(url.origin),projectId};
 }

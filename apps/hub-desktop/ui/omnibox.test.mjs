@@ -86,3 +86,48 @@ test('game results from Hub search appear as ゲーム rows', async () => {
   assert.equal(rows[0].group, 'games');
   assert.equal(rows[0].detail, 'ゲーム');
 });
+
+test('suggestQueryText and suggestRows keep only safe, short rows', async () => {
+  const { suggestQueryText, suggestRows } = await import('./omnibox.mjs');
+  assert.equal(suggestQueryText('  猫\u0000 '), '猫');
+  assert.equal(suggestQueryText('   '), null);
+  assert.equal([...suggestQueryText('あ'.repeat(60))].length, 40);
+  const rows = suggestRows({ items: [
+    { kind: 'person', label: '山田', href: '/profile/yamada', hint: '@yamada' },
+    { kind: 'thread', label: 'x', href: '//evil.example/a' },
+    { kind: 'article', label: 'y', href: 'https://evil.example' },
+    { kind: 'bogus', label: 'z', href: '/a' },
+    { kind: 'tag', label: '', href: '/tag/a' },
+  ] });
+  assert.deepEqual(rows.map(row => [row.kind, row.group, row.title, row.href]), [['suggest', 'person', '山田', '/profile/yamada']]);
+  assert.deepEqual(suggestRows(null), []);
+});
+
+test('suggest: from one character, stale answers are dropped, arrows and Enter open the row, Escape closes', async t => {
+  const dom = new JSDOM('<form id="f"><input id="q"></form>', { url: 'http://fixture.invalid/' }), { document } = dom.window;
+  const calls = [], asked = [];
+  const answers = { '猫': { items: [{ kind: 'person', label: '猫田', href: '/profile/nekota' }, { kind: 'article', label: '猫の記事', href: '/articles/a1' }] }, '猫舎': { items: [{ kind: 'thread', label: '猫舎の話', href: '/threads/t1' }] } };
+  createOmnibox({ document, window: dom.window, form: document.querySelector('#f'), input: document.querySelector('#q'), debounceMs: 0,
+    searchSuggest: async (q, signal) => { asked.push(q); if (q === '猫') await new Promise(resolve => setTimeout(resolve, 40)); return answers[q]; },
+    onHubSearch: q => calls.push(['hub', q]), onOpen: url => calls.push(['open', url]), onOpenSuggest: (href, title) => calls.push(['suggest', href, title]) });
+  t.after(() => dom.window.close());
+  const input = document.querySelector('#q'), type = value => { input.value = value; input.dispatchEvent(new dom.window.Event('input')); };
+  const key = (name, extra = {}) => input.dispatchEvent(new dom.window.KeyboardEvent('keydown', { key: name, bubbles: true, cancelable: true, ...extra }));
+  type('猫'); await new Promise(resolve => setTimeout(resolve, 5)); type('猫舎');
+  await new Promise(resolve => setTimeout(resolve, 80));
+  assert.deepEqual(asked, ['猫', '猫舎']);
+  let rows = [...document.querySelectorAll('.omnibox-row')];
+  assert.ok(rows.some(row => row.dataset.kind === 'suggest' && row.textContent.includes('猫舎の話')));
+  assert.ok(!rows.some(row => row.textContent.includes('猫田')));
+  assert.ok(rows.find(row => row.dataset.kind === 'suggest').querySelector('.omnibox-icon'));
+  const at = rows.findIndex(row => row.dataset.kind === 'suggest');
+  for (let i = 0; i < at; i++) key('ArrowDown');
+  key('Enter');
+  assert.deepEqual(calls.at(-1), ['suggest', '/threads/t1', '猫舎の話']);
+  type('猫'); await new Promise(resolve => setTimeout(resolve, 80));
+  rows = [...document.querySelectorAll('.omnibox-row')];
+  rows.find(row => row.textContent.includes('猫の記事')).click();
+  assert.deepEqual(calls.at(-1), ['suggest', '/articles/a1', '猫の記事']);
+  type('猫'); key('Escape');
+  assert.equal(document.querySelector('#toolbar-suggestions').hidden, true);
+});

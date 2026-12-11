@@ -26,9 +26,21 @@ const ICONS = {
   api: 'M8.5 7 4 12l4.5 5M15.5 7 20 12l-4.5 5M13.5 5l-3 14',
   stock: 'M4 8 12 4l8 4v8l-8 4-8-4ZM4 8l8 4 8-4M12 12v8',
   shipping: 'M3 6.5h11v9.5H3ZM14 9.5h3.8l3.2 3.2V16h-7M7 18.5a1.5 1.5 0 1 0 0 .01M17.5 18.5a1.5 1.5 0 1 0 0 .01',
+  p2p: 'M7 8h11l-3-3M17 16H6l3 3',
+  heart: 'M12 19.5s-7-4.3-7-9.6A3.9 3.9 0 0 1 12 7.6a3.9 3.9 0 0 1 7 2.3c0 5.3-7 9.6-7 9.6Z',
+  globe: 'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM4 12h16M12 4c2.3 2.2 3.4 4.9 3.4 8s-1.100 5.800-3.400 8c-2.300-2.200-3.400-4.900-3.400-8s1.100-5.800 3.400-8Z',
+  clock: 'M12 20a8 8 0 1 0 0-16 8 8 0 0 0 0 16ZM12 7.5V12l3 2',
+  retry: 'M5 12a7 7 0 1 1 2.200 5M5 18v-5h5',
+  external:'M14 5h5v5M19 5l-8 8M18 14v4a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h4',
   sort: 'M7.5 4.5v15M4.5 16.5l3 3 3-3M16.5 19.5v-15M13.5 7.5l3-3 3 3',
+  unlink: 'M9.5 14.5 7 17a2.8 2.8 0 0 1-4-4l2.5-2.5M14.5 9.5 17 7a2.8 2.8 0 0 1 4 4l-2.5 2.5M5 5l14 14',
 };
 
+// APIの購入・売上はライブラリ（page: 'purchased'）と別の行。page が同じだと2行が同時に現在になるので、枝で分ける。
+export const API_PURCHASED_ROUTE = Object.freeze({ page: 'api', category: 'purchased' });
+export const API_SALES_ROUTE = Object.freeze({ page: 'api', category: 'sales' });
+/** API の面の頁名（api / purchased / sales）から木の行へ。 */
+export const apiTreeRoute = page => (page === 'purchased' ? API_PURCHASED_ROUTE : page === 'sales' ? API_SALES_ROUTE : { page: 'api' });
 export const sameMarketRoute = (a, b) => Boolean(a && b) && a.page === b.page && String(a.category ?? '') === String(b.category ?? '');
 export const marketRouteKey = route => `${route.page}${route.category ? `:${route.category}` : ''}`;
 
@@ -47,9 +59,11 @@ function icon(document, name) {
 
 /** 木の定義。sells：出品者として使っているか（既存の販売者の面が使えるときだけ true）。cartCount：カートの点数。 */
 /** apiMarket：APIの窓口（api-market-view.mjs）を木に出すか。app.js が onGo の page 'api' を扱うまで false のまま（patch-notes-api-market.md）。 */
-export function marketTreeModel({ sells = false, canList = false, cartCount = 0, apiMarket = false } = {}) {
+/** p2p：P2P マーケット（p2p-market-view.mjs、署名つき出品を端末どうしで渡し、手数料0で払う）を木に出すか。 */
+export function marketTreeModel({ sells = false, canList = false, cartCount = 0, apiMarket = false, p2p = false } = {}) {
   const market = CATEGORIES.map(({ key, label }) => ({ label, icon: key, route: { page: 'browse', category: key } }));
-  if (apiMarket) market.push({ label: 'APIの窓口', icon: 'api', route: { page: 'api' } });
+  if (p2p) market.push({ label: 'P2P', icon: 'p2p', route: { page: 'p2p' } });
+  if (apiMarket) { market.push({ label: 'APIの窓口', icon: 'api', route: { page: 'api' } }); market.push({ label: 'APIの購入', icon: 'purchased', route: API_PURCHASED_ROUTE }); market.push({ label: 'APIの売上', icon: 'selling', route: API_SALES_ROUTE }); }
   const mine = [
     { label: 'カート', icon: 'cart', route: { page: 'cart' }, count: Math.max(0, Math.trunc(Number(cartCount) || 0)), countKey: 'cart' },
     { label: 'ライブラリ', icon: 'library', route: { page: 'purchased' } },
@@ -91,9 +105,13 @@ export function renderMarketTree({ document, host, model, route, onGo }) {
   for (const root of model) {
     const group = document.createElement('div');
     group.className = 'sidebar-tree';
-    const head = row(group, root, 'sidebar-nav-row sidebar-tree-root');
+    // 根は押せない分類名（2026-11-19 所有者「そろえる」）。行は枝だけ。
+    const head = document.createElement('div');
+    head.className = 'sidebar-tree-group-label';
     head.dataset.root = root.root;
-    head.onclick = () => { if (root.children[0]) onGo(root.children[0].route); };
+    head.textContent = root.label;
+    // 最初の「マーケット」の分類名は見せない（Web の左の列と同じ：種類の行が先頭、名前の付いた分類は「自分」だけ、2026-11-20）。
+    if (root.root === 'market') head.hidden = true;
     group.append(head);
     const kids = document.createElement('div');
     kids.className = 'sidebar-tree-children';
@@ -133,5 +151,5 @@ export function renderMarketTree({ document, host, model, route, onGo }) {
   }
   select(route);
   setCount(model.flatMap(root => root.children).find(child => child.countKey === 'cart')?.count ?? 0);
-  return { select, setCount, rows: () => leaves.map(item => item.button), roots: () => [...host.querySelectorAll('.sidebar-tree-root')] };
+  return { select, setCount, rows: () => leaves.map(item => item.button), roots: () => [...host.querySelectorAll('.sidebar-tree-group-label')] };
 }

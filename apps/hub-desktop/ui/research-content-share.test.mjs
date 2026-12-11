@@ -11,7 +11,7 @@ function fixture(t,data=page()){
 test('selected public old version is reread and shared as a pinned page reference only',async t=>{
  const f=fixture(t);assert.equal(f.calls.length,0);await f.root.querySelector('button').onclick();
  assert.deepEqual(f.calls,[{name:'hub_detail',args:{name:'research_revision',ids:['project','doc','1']}}]);
- assert.equal(f.shares[0].href,'/v2/research/project?document=doc&version=1');assert.equal(f.shares[0].title,'Paper · v1');assert.equal(Object.hasOwn(f.shares[0],'body'),false);
+ assert.equal(f.shares[0].href,'/research/project?document=doc&version=1');assert.equal(f.shares[0].title,'Paper · v1');assert.equal(Object.hasOwn(f.shares[0],'body'),false);
 });
 test('private, withdrawn, missing authority and malformed fields never expose the entry',t=>{
  for(const data of [page({canDiscuss:false}),page({canDiscuss:'true'}),page({document:{id:'doc',projectId:'p',title:'Private',visibility:'confidential'}}),page({revision:{version:0,contentHash:'sha256:'+'a'.repeat(64)}}),page({revision:{version:1,contentHash:'unknown'}}),page({document:{id:'doc',title:'Missing project',visibility:'public'}})])assert.equal(fixture(t,data).controller,null);

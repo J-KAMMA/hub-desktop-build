@@ -3,6 +3,7 @@
 // ゲート付きは題と錠前と条件だけで、抜粋は出さない。操作はすべて呼び出し側が渡した関数（ここでは何も送らない）。
 import { createPostRow } from "./post-row.mjs";
 import { KIND_BADGE } from "./post-kind.mjs";
+import { adBadgeFor } from "./referral-ad.mjs";
 
 const make = (document, tag, className, text) => {
   const node = document.createElement(tag);
@@ -104,6 +105,9 @@ export function createUnifiedRow(document, post, deps) {
     else if (!post.title && post.summary) body.append(make(document, "p", "post-body uc-row-excerpt", post.summary));
     const primary = primaryAttachment(post);
     if (primary) body.append(attachmentNode(document, post, primary, deps));
+    // 全文に紹介リンクがあれば（抜粋に出ていなくても）「広告」の印を付ける。
+    const adMark = adBadgeFor(document, post.body);
+    if (adMark) body.prepend(adMark);
   }
 
   const meta = [];

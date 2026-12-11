@@ -26,20 +26,20 @@ test('one failure shape for catalog and video', () => {
 test('in-pane duplicates of sidebar choices are gone', () => {
   assert.equal(html.includes('notif-tabs'), false);
   assert.equal(html.includes('feed-sources-toggle'), false);
-  assert.match(profile, /tablist\.hidden = true/);
+  assert.doesNotMatch(profile, /profile-tabs|"tablist"/); // 本文に札の帯を置かない（種類は左の列の木）
   assert.equal(/CATEGORIES\) \{\s*const chip = iconChip/.test(market), false);
   assert.equal(market.includes('販売者が出品すると'), false);
 });
 
-test('feed sources toggle lives in the sidebar feed row', () => {
-  assert.match(app, /label: "表示元と接続先", icon: "more"/);
+test('feed sources toggle lives in the sidebar 自分 group', () => {
+  assert.match(app, /\["表示元と接続先", "more"/);
   assert.match(app, /function toggleFeedSources\(\)/);
 });
 
 test('all-features list: icons, single line, single current', () => {
-  assert.match(app, /\["Hubpedia", "hubpedia"\]/);
-  assert.match(app, /glyph\.classList\.add\("sidebar-icon"\)/);
-  assert.ok(app.includes('const selected = !appsOpen && item.dataset.view === main;'));
+  assert.doesNotMatch(app, /\["Hubpedia", "hubpedia"\]/);
+  assert.ok(app.includes('button.append(sidebarIcon(document, icon), name)'));
+  assert.ok(app.includes('const selected = item.dataset.view === main;'));
 });
 
 test('DM image control is an icon button with a label', () => {

@@ -13,19 +13,21 @@ const origin='https://hub.example',scope={key:JSON.stringify([origin,'device-a']
 const cmId=(viewer,community,req)=>'cm-'+createHash('sha256').update(JSON.stringify(['hub-community-message-v1',viewer,community,req])).digest('hex');
 const dmId=(viewer,conv,req)=>'dm-'+createHash('sha256').update(JSON.stringify(['hub-dm-send-v1',viewer,conv,req])).digest('hex');
 
-function build(t,{kind='public',canPost=true,invoke:custom,e2ee=false,uploadImages,processImage,subscribe}={}){
+function build(t,{kind='public',canPost=true,invoke:custom,e2ee=false,channel=false,owner=true,deviceFail=null,uploadImages,processImage,subscribe}={}){
  const w=new JSDOM('<!doctype html><body></body>').window;t.after(()=>w.close());
  const document=w.document;const calls=[];const central=[];
  const community={viewerProfileId:'me',canPost,profiles:{me:{displayName:'私'}},messages:[]};
  const dmConv={id:'g1',participantIds:['me','u1','u2'],isE2ee:e2ee,verificationStatus:'unverified',fingerprint:'',unreadCountByProfileId:{me:0},lastMessageAt:'2026-11-05T09:00:00Z'};
  const dmMessages=[];
- const state={community,dmMessages};
+ const state={community,dmMessages,deviceThread:[],deviceFail};
  const invoke=async(name,args)=>{
   calls.push([name,structuredClone(args)]);
   if(custom){const r=await custom(name,args,state);if(r!==undefined)return r;}
   if(name==='hub_detail'&&(args.name==='community_posts'||args.name==='community_posts_kind'))return structuredClone(community);
   if(name==='hub_detail'&&args.name==='dm_snapshot')return {currentProfileId:'me',conversations:[dmConv],messages:structuredClone(dmMessages),profiles:[{id:'me',displayName:'私',handle:'me'},{id:'u1',displayName:'A',handle:'a'},{id:'u2',displayName:'B',handle:'b'}],messageCount:0};
-  if(name==='hub_client'&&args.name==='conversations')return {currentProfileId:'me',profiles:[{id:'me',displayName:'私'}],messages:structuredClone(dmMessages)};
+  if(name==='dm_group_thread')return structuredClone(state.deviceThread);
+  if(name==='dm_group_mark_read')return null;
+  if(name==='dm_group_send'||name==='dm_channel_post'){if(state.deviceFail)throw new Error(state.deviceFail);const m={id:'dg'+(state.deviceThread.length+1),mine:true,person:'k-me',device:'d',ts:Date.parse('2026-11-05T10:00:00Z'),body:args.text};state.deviceThread.push(m);return {id:m.id};}
   if(name==='hub_client_action'&&args.action==='read_conversation')return {viewerId:'me',conversationId:args.target,unreadCount:0};
   if(name==='hub_client_action'&&args.action==='community_post'){
    const m={id:cmId('me','c1',args.requestId),communityId:'c1',authorProfileId:'me',body:args.text,kind:args.options.kind,replyToMessageId:null,images:(args.options.imageIds??[]).map(id=>({id})),createdAt:'2026-11-05T10:00:00Z'};
@@ -36,9 +38,9 @@ function build(t,{kind='public',canPost=true,invoke:custom,e2ee=false,uploadImag
   throw new Error('unexpected '+name);
  };
  const chat=createRailChat({document,invoke,deps:{relTime:()=>'今',hubAsset(){},icon:n=>`<svg data-icon="${n}"></svg>`,paintAvatar(){},friendlyError:e=>String(e?.message??e),
-  openCentral:g=>central.push(g.id),getScope:async()=>scope,getDmScope:async()=>scope,uploadImages,uploadDmImages:async()=>[],processImage,subscribe:subscribe??(()=>({sync(){},stop(){}}))}});
+  openCentral:g=>central.push(g.id),getScope:async()=>scope,uploadImages,subscribe:subscribe??(()=>({sync(){},stop(){}}))}});
  document.body.append(chat.element);
- const group=kind==='private'?{kind:'private',id:'g1',title:'私的',count:3}:{kind:'public',id:'c1',title:'公開',count:10};
+ const group=kind==='private'?{kind:'private',id:'g1',title:'私的',count:3,channel,owner,raw:{}}:{kind:'public',id:'c1',title:'公開',count:10};
  const type=text=>{chat.compose.input.value=text;chat.compose.input.dispatchEvent(new w.Event('input'));};
  const press=(init)=>{const e=new w.KeyboardEvent('keydown',{key:'Enter',bubbles:true,cancelable:true,...init});chat.compose.input.dispatchEvent(e);return e;};
  return {chat,document,w,calls,central,state,group,type,press,actions:()=>calls.filter(c=>c[0]==='hub_client_action'&&['community_post','send_message'].includes(c[1].action))};
@@ -109,40 +111,60 @@ test('drafts are kept per group in memory and come back on reopen',async t=>{
  assert.ok(!/localStorage|sessionStorage/.test(readFileSync(new URL('./rail-chat.mjs',import.meta.url),'utf8')));
 });
 
-test('private: sends only through the DM path (dm_snapshot, then send_message) and never community_post',async t=>{
+test('private: sends only through dm_group_send (a device group) and never community_post, send_message or the server conversations',async t=>{
  const x=build(t,{kind:'private'});await x.chat.open(x.group);
  x.type('内緒');x.press();
  assert.equal(x.document.querySelectorAll('.rail-chat-msg.is-pending').length,1);
- assert.equal(x.chat.compose.input.maxLength,280);
+ assert.equal(x.chat.compose.input.maxLength,4000);
  await flush();
- const acts=x.actions();assert.equal(acts.length,1);assert.equal(acts[0][1].action,'send_message');assert.equal(acts[0][1].target,'g1');assert.equal(acts[0][1].text,'内緒');
- assert.equal(acts[0][1].options.expectedViewerId,'me');
- assert.ok(x.calls.some(c=>c[0]==='hub_detail'&&c[1].name==='dm_snapshot'));
- assert.ok(!x.calls.some(c=>c[1]?.action==='community_post'));
+ const sent=x.calls.filter(c=>c[0]==='dm_group_send');
+ assert.deepEqual(sent,[['dm_group_send',{gref:'g1',text:'内緒'}]]);
+ assert.equal(x.actions().length,0,'no server action at all');
+ assert.ok(!x.calls.some(c=>c[0]==='hub_client'||c[0]==='dm_channel_post'));
  assert.equal(x.document.querySelectorAll('.is-pending,.is-failed').length,0);
  assert.equal(x.document.querySelectorAll('.rail-chat-msg').length,1);
+ assert.equal(x.chat.compose.attach.hidden,true,'no image attach in device groups');
 });
 
-test('private: an end-to-end encrypted group is never sent in the clear; the row points to the centre',async t=>{
- const x=build(t,{kind:'private',e2ee:true});await x.chat.open(x.group);
- x.type('秘密');x.press();await flush();
- assert.equal(x.actions().length,0,'nothing was sent');
- const row=x.document.querySelector('.rail-chat-msg.is-failed');assert.match(row.textContent,/暗号化/);
- [...row.querySelectorAll('button')].find(b=>b.textContent==='中央で開く').click();assert.deepEqual(x.central,['g1']);
+test('private channel: only the owner can post; a subscriber sees no composer and never calls dm_channel_post',async t=>{
+ const owner=build(t,{kind:'private',channel:true,owner:true});await owner.chat.open(owner.group);
+ owner.type('お知らせ');owner.press();await flush();
+ assert.ok(owner.calls.some(c=>c[0]==='dm_channel_post'&&c[1].gref==='g1'&&c[1].text==='お知らせ'));
+ assert.ok(!owner.calls.some(c=>c[0]==='dm_group_send'));
+ const sub=build(t,{kind:'private',channel:true,owner:false});await sub.chat.open(sub.group);await flush();
+ assert.equal(sub.chat.compose.form.hidden,true);
+ assert.equal(sub.calls.filter(c=>c[0]==='dm_channel_post'||c[0]==='dm_group_send').length,0);
 });
 
-test('private: a rejected send can be retried; an unknown one is rechecked instead of re-sent',async t=>{
- let n=0;
- const x=build(t,{kind:'private',invoke:async(name,args,state)=>{if(args.action==='send_message'){n++;if(n===1)throw new Error('dm_rejected:400');if(n===2){state.dmMessages.push({id:dmId('me',args.target,args.requestId),conversationId:args.target,senderProfileId:'me',encryptedPayload:'',previewText:args.text,encryptionVersion:'plaintext-v1',encryptionState:'sealed',createdAt:'2026-11-05T10:00:00Z',images:[]});throw new Error('network');}}}});
+test('private: a failed send shows the failure and can be retried (the same text, a new call)',async t=>{
+ const x=build(t,{kind:'private',deviceFail:'tor_unavailable'});
  await x.chat.open(x.group);
  x.type('一回目');x.press();await flush();
  let row=x.document.querySelector('.rail-chat-msg.is-failed');assert.ok(row);
+ x.state.deviceFail=null;
  [...row.querySelectorAll('button')].find(b=>b.textContent==='再試行').click();await flush();
- row=x.document.querySelector('.rail-chat-msg.is-failed');assert.match(row.textContent,/不明/);
- assert.equal(x.chat.compose.send.disabled,true,'blocked while a result is unknown');
- [...row.querySelectorAll('button')].find(b=>b.textContent==='結果を確認').click();await flush();
- assert.equal(n,2,'recheck found it; no third send');
+ assert.equal(x.calls.filter(c=>c[0]==='dm_group_send').length,2);
  assert.equal(x.document.querySelectorAll('.is-failed,.is-pending').length,0);
+});
+
+test('private: dm://group-message for the open group reloads it; another group is ignored; dm://group-left sends the chat back',async t=>{
+ const handlers={};
+ const w=new JSDOM('<!doctype html><body></body>').window;t.after(()=>w.close());
+ let thread=[];const calls=[];
+ const invoke=async(name,args)=>{calls.push(name);if(name==='dm_group_thread')return structuredClone(thread);if(name==='dm_group_mark_read')return null;throw new Error('unexpected '+name);};
+ const chat=createRailChat({document:w.document,invoke,deps:{relTime:()=>'今',hubAsset(){},icon:n=>n,paintAvatar(){},friendlyError:String,openCentral(){},
+  listen:async(name,h)=>{handlers[name]=h;return()=>{delete handlers[name];};}}});
+ w.document.body.append(chat.element);
+ let backed=0;chat.onBack(()=>backed++);
+ await chat.open({kind:'private',id:'g1',title:'私的',count:3,channel:false,owner:true,raw:{}});await flush();
+ assert.equal(w.document.querySelectorAll('.rail-chat-msg').length,0);
+ thread=[{id:'a1',mine:false,person:'k',ts:1,body:'来た',device:'d'}];
+ handlers['dm://group-message']({gref:'other'});await flush();
+ assert.equal(w.document.querySelectorAll('.rail-chat-msg').length,0,'other group ignored');
+ handlers['dm://group-message']({gref:'g1'});await flush();
+ assert.equal(w.document.querySelectorAll('.rail-chat-msg').length,1);
+ handlers['dm://group-left']({gref:'g1'});assert.equal(backed,1);
+ chat.close();assert.deepEqual(Object.keys(handlers),[],'listeners are released on close');
 });
 
 test('polling lifecycle: 10 s focused, 60 s unfocused, stops when hidden, resumes on sync, stops on stop()',async()=>{
@@ -191,7 +213,8 @@ test('thread reader: inline reply posts thread_reply with the thread settings an
 test('wiring: the rail passes the centre scope, upload and DM pieces; view changes sync the poll',()=>{
  const app=readFileSync(new URL('./app.js',import.meta.url),'utf8');
  assert.match(app,/uploadImages: \(files, ctx\) => uploadChannelImages\(files, ctx\)/);
- assert.match(app,/uploadDmImages: \(items, ctx\) => uploadDmImages\(items, ctx\)/);
+ assert.doesNotMatch(app,/railChat = createRailChat[\s\S]{0,900}uploadDmImages/,'device groups carry no images');
+ assert.match(app,/nameOfPerson: \(key\) =>/);
  assert.match(app,/placeRailAiWorkspace\(\);\s*railChat\.sync\(\);/);
  assert.match(app,/replyThread:\(\{threadId,text,thread\}\)=>[\s\S]*action:'thread_reply'/);
  assert.match(readFileSync(new URL('./rail-group-live.mjs',import.meta.url),'utf8'),/hub_realtime_open/);

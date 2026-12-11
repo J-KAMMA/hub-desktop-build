@@ -86,29 +86,26 @@ test('the home shelf names the origin host, plays on click, and a failing peer l
   const entries = peerMusicEntries([item(), track()]);
   const make = loaders => createMusicHome({
     document, host: document.getElementById('host').appendChild(document.createElement('div')), hubAsset: () => {}, history: createMusicHistory(),
-    loaders: { recommended: async () => [{ id: 'sample-1', title: 'Own', artist: 'O', services: [] }], favorites: async () => [], tracks: () => [], ...loaders },
+    loaders: { recommended: async () => [{ id: 'music:00000000-0000-4000-8000-000000000001', title: 'Own', artist: 'O', services: [] }], favorites: async () => [], tracks: () => [], ...loaders },
     actions: { openWork() {}, playWork() {}, playTrack() {}, search() {}, playPeer: entry => played.push(entry.id) },
   });
   const home = make({ peers: async () => entries });
   await home.refresh();
-  // 他Hubの音声つきの曲は おすすめ の棚、YouTube だけの曲は YouTube Music の棚。どちらも提供元のホスト名を添える。
+  // 他Hubの音声つきの曲は おすすめ の棚に提供元のホスト名つきで出る。YouTube だけの曲はホームに棚を持たない。
   const shelf = home.element.querySelector('.mh-peer-card').closest('.mh-shelf');
   assert.equal(shelf.dataset.shelf, 'recommended');
   const cards = [...shelf.querySelectorAll('.mh-peer-card')];
   assert.equal(cards.length, 1);
   assert.match(cards[0].querySelector('.mh-song-meta').textContent, /peer.example/);
   cards[0].querySelector('.mh-song-open').click();
-  const external = [...home.element.querySelectorAll('.mh-shelf[data-shelf="youtube"] .mh-peer-card')].find(card => /peer.example/.test(card.textContent));
-  assert.ok(external, 'a YouTube-only peer work is on the YouTube Music shelf, tagged with its host');
-  assert.match(external.querySelector('.mh-song-meta').textContent, /peer.example$/);
-  external.querySelector('.mh-song-open').click();
-  assert.deepEqual(played, [TRACK, 'w1']);
+  assert.equal(home.element.querySelector('.mh-shelf[data-shelf="youtube"]'), null, 'a YouTube-only peer work has no shelf');
+  assert.deepEqual(played, [TRACK]);
   home.destroy();
 
   const broken = make({ peers: async () => { throw Error('down'); } });
   await broken.refresh();
   assert.equal(broken.element.querySelector('.mh-peer-card'), null);
-  assert.equal(broken.element.querySelectorAll('.mh-shelf[data-shelf="youtube"] .mh-song').length, 1); // the own work is unaffected
+  assert.equal(broken.element.querySelectorAll('.mh-shelf[data-shelf="recommended"] .mh-song').length, 1); // the own work is unaffected
   broken.destroy();
 
   const none = make({});

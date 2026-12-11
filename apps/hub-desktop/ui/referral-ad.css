@@ -1,0 +1,2 @@
+/* 紹介リンクを含む投稿に付ける「広告」の小さな印。意味色は使わず、通常のバッジと同じ記号体系。 */
+#hub-shell .hub-ad-badge { flex: none; display: inline-flex; align-items: center; height: var(--ds-badge-h); padding: 0 var(--ds-badge-status-px); border: 1px solid var(--ds-badge-status-line); border-radius: var(--ds-radius-badge); color: var(--ds-badge-status-fg); font-size: var(--ds-type-meta-size); line-height: 1; font-weight: var(--ds-weight-text); white-space: nowrap; margin-inline-end: var(--ds-space-2); }

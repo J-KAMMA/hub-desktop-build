@@ -27,9 +27,12 @@
 /* Hover and pin expand over the page without changing its viewport. */
 @media(min-width:861px){
   .app-shell.browser-tabs-peek:not(.browser-tabs-overlay-unavailable){grid-template-columns:var(--rail-w) 52px minmax(0,1fr)}
-  .app-shell.browser-tabs-peek:not(.browser-tabs-overlay-unavailable) .sidebar{position:relative;z-index:13;width:52px;min-width:0}
+  .app-shell.browser-tabs-peek:not(.browser-tabs-overlay-unavailable) .sidebar{position:relative;inset:auto;z-index:13;width:52px;min-width:0}
   .app-shell.browser-tabs-peek.browser-tabs-peek-open:not(.browser-tabs-overlay-unavailable) .sidebar{width:var(--desktop-sidebar-width,230px);background:var(--panel);box-shadow:var(--shadow-lg)}
   .app-shell.browser-tabs-peek.browser-tabs-peek-open:not(.browser-tabs-overlay-unavailable) #sidebar-resizer{position:fixed;z-index:14;left:calc(var(--rail-w) + var(--desktop-sidebar-width,230px));top:var(--toolbar-height);bottom:0;grid-column:auto;grid-row:auto;height:auto;transform:translateX(-50%)}
+}
+/* The right column exists only from 1180 (below it the rail is hidden); a 4th track there was an empty 48px hole. */
+@media(min-width:1180px){
   .app-shell.browser-tabs-peek:not(.browser-tabs-overlay-unavailable):not(.rail-open){grid-template-columns:var(--rail-w) 52px minmax(0,1fr) 48px}
   .app-shell.browser-tabs-peek:not(.browser-tabs-overlay-unavailable).rail-open{grid-template-columns:var(--rail-w) 52px minmax(0,1fr) var(--desktop-rail-width,300px)}
 }
@@ -44,10 +47,13 @@
 /* 太くしても細い帯と同じ位置に並べる（Braveと同じく、太くすると題名が右に出るだけ）。2026-10-12 ユーザー指定。
    タブの検索は上の行の「タブを検索」から使う。 */
 @media(min-width:861px){
-  #hub-shell:is(.browser-tabs-pinned, .browser-tabs-peek-open) #sidebar-tabs { padding:0 var(--space-2) var(--space-3); gap:1px; }
+  #hub-shell.browser-tabs-pinned #sidebar-tabs { padding:0 var(--space-2) var(--space-3); gap:1px; }
+  /* 触って広げたときは、上と左の余白・タブの間隔を細い帯と同じにする。記号（20px）は細い帯の 40px の真ん中と同じ x（左 10px）。 */
+  #hub-shell.browser-tabs-peek-open #sidebar-tabs { padding:var(--space-2) var(--space-1) var(--space-3); gap:var(--space-1); }
   #hub-shell:is(.browser-tabs-pinned, .browser-tabs-peek-open) :is(#sidebar-tab-query,#sidebar-tab-count) { display:none; }
   #hub-shell:is(.browser-tabs-pinned, .browser-tabs-peek-open) .sidebar-tab { height:38px; min-height:38px; margin:0; }
   #hub-shell:is(.browser-tabs-pinned, .browser-tabs-peek-open) .browser-tab-select { min-height:38px; padding:0 var(--space-2); gap:var(--space-2); }
+  #hub-shell.browser-tabs-peek-open .browser-tab-select { padding-left:10px; }
   #hub-shell:is(.browser-tabs-pinned, .browser-tabs-peek-open) .browser-tab-badge { flex:none; width:20px; height:20px; }
   #hub-shell:is(.browser-tabs-pinned, .browser-tabs-peek-open) #browser-tabs-pin { height:32px; min-height:32px; padding:0 var(--space-3); gap:var(--space-2); }
   #hub-shell:is(.browser-tabs-pinned, .browser-tabs-peek-open) #sidebar-new-tab { height:32px; min-height:32px; padding:0 var(--space-3); gap:var(--space-2); }
@@ -71,9 +77,5 @@
   .app-shell.browser-tabs-peek:not(.browser-tabs-peek-open) #sidebar-new-tab .sidebar-new-tab-label { display:none; }
 }
 
-/* ブックマークバーはページの列の上の自分の段。重ねて開く細い列／広い列は、その段の下から始める
-   （さもないと列がバーの左側を覆い、バーの右端だけが列の外へはみ出して見えた）。 */
-@media(min-width:861px){
-  #hub-shell.browser-tabs-peek:not(.browser-tabs-overlay-unavailable):has(#browser-bookmark-bar:not([hidden])) .sidebar { margin-top:calc(var(--tap-compact) + 5px); }
-  #hub-shell.browser-tabs-peek-open:not(.browser-tabs-overlay-unavailable):has(#browser-bookmark-bar:not([hidden])) #sidebar-resizer { top:calc(var(--toolbar-height) + var(--tap-compact) + 5px); }
-}
+/* 広げた列も細い帯と同じ高さ（ツールバーのすぐ下）から始め、ブックマークバーの上に重ねる（2026-11-21 所有者
+   「触ったときと細いときの位置がずれるのが嫌」）。前はバーの下から始めていたので、広げるたびに 37px 下へ跳んでいた。 */

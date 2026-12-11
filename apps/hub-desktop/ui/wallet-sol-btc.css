@@ -1,0 +1,27 @@
+/* 端末ウォレットのソラナ・ビットコイン（docs/hub-desktop-wallet/SOL_BTC.md §5）。色は意味の名前だけ。 */
+#hub-shell #view-wallet .wallet-sb:not(#_) { display: grid; gap: var(--space-3); padding: var(--space-3) 0; border-top: 1px solid var(--divider); }
+#hub-shell #view-wallet .wallet-sb-head:not(#_) { display: flex; align-items: center; gap: var(--space-2); }
+#hub-shell #view-wallet .wallet-sb-head-actions:not(#_) { display: inline-flex; align-items: center; gap: var(--space-2); margin-inline-start: auto; }
+#hub-shell #view-wallet .wallet-sb-title:not(#_) { font-size: var(--type-subhead); }
+#hub-shell #view-wallet .wallet-sb-test:not(#_) { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--muted); font-size: var(--type-caption); }
+#hub-shell #view-wallet .wallet-sb-seed:not(#_) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+#hub-shell #view-wallet .wallet-sb-seed > textarea:not(#_) { flex: 1 1 100%; font-family: var(--font-mono, monospace); }
+#hub-shell #view-wallet .wallet-sb-capture:not(#_) { flex: 1 1 100%; margin: 0; }
+#hub-shell #view-wallet .wallet-sb-words:not(#_) { flex: 1 1 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1) var(--space-3); margin: 0; padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); font-variant-numeric: tabular-nums; }
+#hub-shell #view-wallet .wallet-sb-seed-actions:not(#_), #hub-shell #view-wallet .wallet-sb-challenge:not(#_) { display: inline-flex; align-items: center; gap: var(--space-2); }
+#hub-shell #view-wallet .wallet-sb-challenge label:not(#_) { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--muted); }
+#hub-shell #view-wallet .wallet-sb-challenge input:not(#_) { width: 9ch; }
+#hub-shell #view-wallet .wallet-sb-rows:not(#_) { display: grid; }
+#hub-shell #view-wallet .wallet-sb-row:not(#_) { display: flex; align-items: center; gap: var(--space-3); }
+#hub-shell #view-wallet .wallet-sb-row .wallet-token-name:not(#_) { flex: 1; min-width: 0; }
+#hub-shell #view-wallet .wallet-sb-warn:not(#_) { display: inline-flex; color: var(--warning-text); }
+#hub-shell #view-wallet .wallet-sb-warn .ic:not(#_) { width: 16px; height: 16px; }
+#hub-shell #view-wallet .wallet-sb-panel:not(#_) { display: grid; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); }
+#hub-shell #view-wallet .wallet-sb-panel[hidden]:not(#_) { display: none; }
+#hub-shell #view-wallet .wallet-sb-panel-bar:not(#_) { display: flex; align-items: center; gap: var(--space-2); }
+#hub-shell #view-wallet .wallet-sb-panel-bar > strong:not(#_) { flex: 1; }
+#hub-shell #view-wallet .wallet-sb-qr:not(#_) { justify-self: center; padding: var(--space-2); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); line-height: 0; }
+#hub-shell #view-wallet .wallet-sb-qr svg:not(#_) { width: 176px; height: 176px; }
+#hub-shell #view-wallet .wallet-sb-tiers:not(#_) { display: flex; gap: var(--space-2); }
+#hub-shell #view-wallet .wallet-sb-tier[aria-checked="true"]:not(#_) { border-color: var(--emphasis); color: var(--emphasis); }
+#hub-shell #view-wallet .wallet-sb-note:not(#_) { margin: 0; min-height: 1.2em; }

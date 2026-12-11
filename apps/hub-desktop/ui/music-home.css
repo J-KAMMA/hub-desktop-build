@@ -19,14 +19,14 @@
 
 /* ヒーロー：注目のオリジナル1曲 */
 .mh-hero { display: flex; align-items: center; gap: var(--space-6); padding: var(--space-4); border-radius: var(--radius-lg); background: var(--content-nested); }
-.mh-hero.is-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); max-width: none; margin: 0; padding: var(--space-4) var(--space-6); text-align: left; }
+.mh-hero.is-empty { display: flex; flex-direction: column; align-items: flex-start; gap: var(--space-1); max-width: none; margin: 0; padding: var(--space-4) var(--space-6); text-align: start; }
 .mh-hero-copy { display: grid; gap: var(--space-2); min-width: 0; align-content: center; }
 .mh-hero-badge { justify-self: start; padding: 2px var(--space-2); border-radius: var(--radius-pill); background: var(--interactive); color: var(--text); font-size: var(--type-caption); line-height: var(--lh-caption); font-weight: var(--weight-bold); }
 .mh-hero-title { margin: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: var(--type-title1); line-height: var(--lh-title1); font-weight: var(--weight-bold); font-feature-settings: "palt"; overflow-wrap: anywhere; }
 .mh-hero-artist { margin: 0; color: var(--muted); font-size: var(--type-headline); line-height: var(--lh-headline); }
 .mh-hero-artist:empty { display: none; }
 .mh-hero-actions { display: flex; align-items: center; gap: var(--space-3); margin-top: var(--space-1); }
-.mh-hero-play { display: grid; place-items: center; width: 48px; height: 48px; padding: 0 0 0 2px; border: 0; border-radius: 50%; background: var(--surface-raised); color: var(--ds-btn-primary-line); box-shadow: inset 0 0 0 1px var(--ds-btn-primary-line); font-size: var(--type-headline); cursor: pointer; }
+.mh-hero-play { display: grid; place-items: center; width: 48px; height: 48px; padding: 0; padding-inline-start: 2px; border: 0; border-radius: 50%; background: var(--surface-raised); color: var(--ds-btn-primary-line); box-shadow: inset 0 0 0 1px var(--ds-btn-primary-line); font-size: var(--type-headline); cursor: pointer; }
 .mh-hero-play:hover { background: var(--interactive-hover); }
 
 /* オリジナルの棚 */
@@ -35,7 +35,7 @@
 .mh-row { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: var(--space-4); }
 .mh-card { position: relative; border-radius: var(--radius-md); transition: background var(--dur-fast) var(--ease-out); }
 .mh-card:hover, .mh-card:focus-within { background: var(--interactive-hover); }
-.mh-card-open { display: grid; gap: var(--space-1); width: 100%; padding: var(--space-3); border: 0; border-radius: var(--radius-md); background: none; color: var(--text); text-align: left; cursor: pointer; }
+.mh-card-open { display: grid; gap: var(--space-1); width: 100%; padding: var(--space-3); border: 0; border-radius: var(--radius-md); background: none; color: var(--text); text-align: start; cursor: pointer; }
 .mh-card-open .mw-art-card { margin-bottom: var(--space-2); }
 .mh-card-title, .mh-card-artist { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mh-card-title { font-size: var(--type-body); line-height: var(--lh-subhead); font-weight: var(--weight-bold); }
@@ -53,7 +53,7 @@
 .mh-ext-list { display: grid; }
 .mh-ext-row { position: relative; display: flex; align-items: center; min-height: 56px; border-radius: var(--radius-sm); }
 .mh-ext-row:hover, .mh-ext-row:focus-within { background: var(--interactive-hover); }
-.mh-ext-open { display: flex; flex: 1; align-items: center; gap: var(--space-3); min-width: 0; min-height: 56px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); text-align: left; cursor: pointer; }
+.mh-ext-open { display: flex; flex: 1; align-items: center; gap: var(--space-3); min-width: 0; min-height: 56px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); text-align: start; cursor: pointer; }
 .mh-ext-copy { display: grid; flex: 1; min-width: 0; }
 .mh-ext-title, .mh-ext-artist { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mh-ext-title { font-size: var(--type-body); line-height: var(--lh-subhead); font-weight: var(--weight-bold); }
@@ -61,7 +61,7 @@
 .mh-ext-host { overflow: hidden; color: var(--muted); font-size: var(--type-caption); line-height: var(--lh-caption); text-overflow: ellipsis; white-space: nowrap; }
 .mh-ext-duration { flex: none; min-width: var(--space-7); color: var(--muted); font-size: var(--type-subhead); line-height: var(--lh-subhead); text-align: right; font-variant-numeric: tabular-nums; }
 .mh-ext-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
-.mh-ext-play { flex: none; width: 32px; height: 32px; margin-right: var(--space-2); padding: 0 0 0 2px; border: 0; border-radius: 50%; background: var(--surface-raised); color: var(--ds-btn-primary-line); box-shadow: inset 0 0 0 1px var(--ds-btn-primary-line); font-size: var(--type-caption); cursor: pointer; opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out); }
+.mh-ext-play { flex: none; width: 32px; height: 32px; margin-inline-end: var(--space-2); padding: 0 0 0 2px; border: 0; border-radius: 50%; background: var(--surface-raised); color: var(--ds-btn-primary-line); box-shadow: inset 0 0 0 1px var(--ds-btn-primary-line); font-size: var(--type-caption); cursor: pointer; opacity: 0; pointer-events: none; transition: opacity var(--dur-fast) var(--ease-out), background var(--dur-fast) var(--ease-out); }
 .mh-ext-row:hover .mh-ext-play, .mh-ext-row:focus-within .mh-ext-play, .mh-ext-play:focus-visible { opacity: 1; pointer-events: auto; }
 .mh-ext-play:hover { background: var(--interactive-hover); }
 .mh-ext-play:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
@@ -91,6 +91,8 @@
 
 .yt-player { position: relative; width: 100%; aspect-ratio: 16 / 9; background: var(--surface-sunken); }
 .yt-player iframe { position: absolute; inset: 0; width: 100%; height: 100%; border: 0; }
+.yt-player-held { display: grid; place-items: center; }
+.yt-player-held-icon { font-size: 2rem; color: var(--muted); }
 
 .yt-now-bar { position: fixed; bottom: 0; z-index: 26; display: flex; align-items: center; gap: var(--space-3); min-height: 64px; padding: var(--space-2) var(--space-6); border: 1px solid var(--line); background: var(--panel); box-shadow: var(--elevation-2); }
 .yt-now-bar[hidden] { display: none; }
@@ -122,7 +124,7 @@
 /* ===== 再生中のバー：画面の下に1つだけ（#music-player）。左に絵・題・アーティスト、中央に操作とシーク、右に音量と再生待ち。===== */
 #hub-shell #music-player { grid-template-columns: minmax(180px, 1fr) minmax(260px, 1.6fr) minmax(110px, 1fr); min-height: 72px; padding: var(--space-2) var(--space-4); box-shadow: none; border-width: 1px 0 0; }
 #hub-shell #music-player .music-player-art { grid-column: 1; grid-row: 1; justify-self: start; }
-#hub-shell #music-player .music-player-text { grid-column: 1; grid-row: 1; margin-left: 64px; }
+#hub-shell #music-player .music-player-text { grid-column: 1; grid-row: 1; margin-inline-start: 64px; }
 #hub-shell #music-player .music-player-controls { grid-column: 2; grid-row: 1; }
 #hub-shell #music-player .music-volume { grid-column: 3; grid-row: 1; justify-self: end; font-size: 0; }
 #hub-shell #music-player .music-volume input { font-size: var(--type-caption); }
@@ -148,15 +150,22 @@
 .mh-play-all:focus-visible, .mh-pager-btn:focus-visible, .mh-song-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .mh-chevron-icon { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
+/* 矢印で送る棚。全体の細いスクロールバーの指定（desktop-shell.css）より強くする。 */
+#hub-shell :is(.workspace-main, .rail-body) .mh-pager { scrollbar-width: none; }
 .mh-pager { display: grid; grid-template-rows: repeat(4, auto); grid-auto-flow: column; grid-auto-columns: calc((100% - var(--space-6)) / 2); column-gap: var(--space-6); overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x mandatory; scrollbar-width: none; min-width: 0; }
 .mh-pager::-webkit-scrollbar { display: none; }
 .mh-song { position: relative; display: flex; align-items: center; min-width: 0; border-radius: var(--radius-sm); scroll-snap-align: start; }
 .mh-song:hover, .mh-song:focus-within { background: var(--fill-subtle-hover); }
-.mh-song-open { display: flex; flex: 1; align-items: center; gap: var(--space-3); min-width: 0; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); text-align: left; cursor: pointer; }
+.mh-song-open { display: flex; flex: 1; align-items: center; gap: var(--space-3); min-width: 0; padding: var(--space-1) var(--space-2); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); text-align: start; cursor: pointer; }
 .mh-song .mw-art-tile { border-radius: var(--radius-xs); }
 .mh-song-copy { display: grid; flex: 1; min-width: 0; }
 .mh-song-title, .mh-song-meta { display: block; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .mh-song-title { font-size: var(--type-body); line-height: var(--lh-subhead); font-weight: var(--weight-bold); }
 .mh-song-meta { color: var(--muted); font-size: var(--type-subhead); line-height: var(--lh-subhead); }
-.mh-song-more { margin-right: var(--space-2); opacity: 0; }
+.mh-song-more { margin-inline-end: var(--space-2); opacity: 0; }
 .mh-song:hover .mh-song-more, .mh-song:focus-within .mh-song-more, .mh-song-more:focus-visible { opacity: 1; }
+/* シャッフル・リピート・ミュート（2026-12-06）。絵は線、押している間は強調の色。ミュートは音量のつまみの左。 */
+#hub-shell #music-player .music-mode { display: grid; place-items: center; width: 30px; min-height: 28px; padding: 0; border: 0; border-radius: 50%; background: none; box-shadow: none; color: var(--muted); cursor: pointer; }
+#hub-shell #music-player .music-mode:hover { background: var(--interactive); color: var(--text); }
+#hub-shell #music-player .music-mode[aria-pressed="true"] { color: var(--emphasis); }
+#hub-shell #music-player .music-mode .ic { width: 18px; height: 18px; }

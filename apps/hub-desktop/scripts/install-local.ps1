@@ -8,7 +8,8 @@ param(
     [switch]$CloseRunning,
     [ValidateRange(5,600)][int]$ExitTimeoutSeconds = 60,
     [string]$StartMenuDirectory = (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'),
-    [string]$UninstallRegistryRoot = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall'
+    [string]$UninstallRegistryRoot = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
+    [string]$ClassesRegistryRoot = 'HKCU:\Software\Classes'
 )
 
 $ErrorActionPreference = 'Stop'
@@ -33,11 +34,90 @@ function Get-InstallPath([string]$Path) {
     return $full
 }
 function Get-InstallHash([string]$Path) { return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash }
+# A process that lost its path is usually leaving. The old check threw on it at once, so the later
+# "wait for it to drop out of the list" loop never waited (12/07). Wait on the process handle for up to
+# 60s instead; only a path-less process that is still alive after that fails the install.
+function Wait-PathlessExit($proc) {
+    # The handle wait covers the whole 60s; polling is only the fallback when no handle can be opened.
+    try { return [bool]$proc.WaitForExit(60000) } catch {}
+    for ($attempt = 0; $attempt -lt 240; $attempt++) {
+        $again = Get-Process -Id $proc.Id -ErrorAction SilentlyContinue
+        if (-not $again) { return $true }
+        try { if ($again.StartTime -ne $proc.StartTime) { return $true } } catch {}
+        if ($again.Path) { return $false }
+        Start-Sleep -Milliseconds 250
+    }
+    return $false
+}
 function Get-TargetProcesses {
     @(Get-Process -Name 'hub-local-runner' -ErrorAction SilentlyContinue) | Where-Object {
-        if (-not $_.Path) { throw 'cannot verify running executable' }
+        if (-not $_.Path) {
+            if (Wait-PathlessExit $_) { return $false }
+            $_.Refresh()
+            if (-not $_.Path) { throw 'cannot verify running executable' }
+        }
         [string]::Equals([IO.Path]::GetFullPath($_.Path), $target, [StringComparison]::OrdinalIgnoreCase)
     }
+}
+# Close request to the app window itself (see close-main-window.ps1: Process.CloseMainWindow can hit the toolkit
+# helper window and be ignored). Falls back to CloseMainWindow when the helper finds no app window.
+function Request-HubClose($proc) {
+    $helper = Join-Path $PSScriptRoot "close-main-window.ps1"
+    $out = & powershell -NoProfile -ExecutionPolicy Bypass -File $helper -ProcId $proc.Id 2>$null
+    if ($LASTEXITCODE -eq 0 -and "$out" -match "posted") { return $true }
+    return [bool]$proc.CloseMainWindow()
+}
+# Slow exit diagnosis (2026-12-06): if the app is still alive 15s and 45s after the close request, record its
+# windows, threads and child processes to %LOCALAPPDATA%\Hub Local Runner\exit-captures. Read-only; never kills anything.
+function Save-ExitCapture([int]$ProcessId, [int]$Seconds) {
+    try {
+        if (-not ('HubExitProbe' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System; using System.Collections.Generic; using System.Text; using System.Runtime.InteropServices;
+public static class HubExitProbe {
+    delegate bool P(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] static extern bool EnumWindows(P p, IntPtr l);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] static extern IntPtr GetWindow(IntPtr h, uint c);
+    [DllImport("user32.dll")] static extern bool IsHungAppWindow(IntPtr h);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetWindowText(IntPtr h, StringBuilder s, int n);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, StringBuilder s, int n);
+    public static List<string> List(uint pid) {
+        var o = new List<string>();
+        EnumWindows(delegate (IntPtr h, IntPtr l) {
+            uint p; uint tid = GetWindowThreadProcessId(h, out p);
+            if (p == pid) {
+                var t = new StringBuilder(128); var c = new StringBuilder(64);
+                GetWindowText(h, t, 128); GetClassName(h, c, 64);
+                o.Add(h + " tid=" + tid + " vis=" + (IsWindowVisible(h) ? 1 : 0) + " owned=" + (GetWindow(h, 4) != IntPtr.Zero ? 1 : 0) + " hung=" + (IsHungAppWindow(h) ? 1 : 0) + " " + c + " '" + t + "'");
+            }
+            return true;
+        }, IntPtr.Zero);
+        return o;
+    }
+}
+'@
+        }
+        $proc = Get-Process -Id $ProcessId -ErrorAction Stop
+        $dir = Join-Path $env:LOCALAPPDATA 'Hub Local Runner\exit-captures'
+        [void](New-Item -ItemType Directory -Force -Path $dir)
+        $file = Join-Path $dir ('exit-' + $ProcessId + '-' + $Seconds + 's-' + (Get-Date -Format 'yyyyMMdd-HHmmss') + '.log')
+        $lines = @(
+            ('pid=' + $ProcessId + ' started=' + $proc.StartTime.ToString('s') + ' uptime_min=' + [int]((Get-Date) - $proc.StartTime).TotalMinutes + ' after_close_s=' + $Seconds),
+            ('cpu_s=' + [math]::Round($proc.TotalProcessorTime.TotalSeconds, 1) + ' responding=' + $proc.Responding + ' handles=' + $proc.HandleCount + ' private_mb=' + [int]($proc.PrivateMemorySize64 / 1MB)),
+            '--- windows'
+        )
+        $lines += @([HubExitProbe]::List([uint32]$ProcessId))
+        $lines += '--- threads (state/wait reason: count)'
+        $lines += @($proc.Threads | Group-Object { "$($_.ThreadState)/$(if ($_.ThreadState -eq 'Wait') { $_.WaitReason } else { '-' })" } | ForEach-Object { "$($_.Name): $($_.Count)" })
+        $lines += '--- busiest threads (id, cpu_ms, state)'
+        $lines += @($proc.Threads | Sort-Object { $_.TotalProcessorTime } -Descending | Select-Object -First 8 | ForEach-Object { "$($_.Id) $([int]$_.TotalProcessorTime.TotalMilliseconds) $($_.ThreadState)" })
+        $lines += '--- child processes'
+        $lines += @(Get-CimInstance Win32_Process -Filter "ParentProcessId=$ProcessId" | ForEach-Object { "$($_.ProcessId) $($_.Name)" })
+        Set-Content -LiteralPath $file -Value $lines -Encoding UTF8
+        Write-Host ('exit capture written: ' + $file)
+    } catch { Write-Host ('exit capture failed: ' + $_.Exception.Message) }
 }
 function Confirm-TargetStopped([bool]$MayClose) {
     foreach ($process in @(Get-TargetProcesses)) {
@@ -49,25 +129,31 @@ function Confirm-TargetStopped([bool]$MayClose) {
         if ($fresh.StartTime.ToUniversalTime().Ticks -ne $started -or -not [string]::Equals([IO.Path]::GetFullPath($fresh.Path), $target, [StringComparison]::OrdinalIgnoreCase)) {
             throw 'running process identity changed'
         }
-        if (-not $fresh.CloseMainWindow()) { throw 'installed executable refused normal exit' }
+        if (-not (Request-HubClose $fresh)) { throw 'installed executable refused normal exit' }
         Write-Host ('waiting for Hub Desktop to exit normally (up to ' + ($ExitTimeoutSeconds) + 's; it saves the browser session first)')
         $polls = [Math]::Max(1, [int]($ExitTimeoutSeconds * 4))
         for ($attempt = 0; $attempt -lt $polls; $attempt++) {
             $fresh = Get-Process -Id $processId -ErrorAction SilentlyContinue
             if (-not $fresh) { break }
+            # A process that is shutting down can already have lost its path; it is leaving, so stop waiting.
+            # Clear $fresh so the check after the loop does not read a leaving process as a timeout (12/07).
+            if ($fresh.HasExited -or -not $fresh.Path) { $fresh = $null; break }
             if ($fresh.StartTime.ToUniversalTime().Ticks -ne $started -or -not [string]::Equals([IO.Path]::GetFullPath($fresh.Path), $target, [StringComparison]::OrdinalIgnoreCase)) {
                 throw 'running process identity changed'
             }
             # Normal exit again every 5s: a request lost while the app was busy or
             # a failed session save is retried by the app (second request exits).
+            if ($attempt -eq 60 -or $attempt -eq 180) { Save-ExitCapture $processId ([int]($attempt / 4)) }
             if ($attempt -gt 0 -and $attempt % 20 -eq 0) {
                 Write-Host ('still waiting for exit (' + [int]($attempt / 4) + 's); repeating the normal exit request')
-                [void]$fresh.CloseMainWindow()
+                [void](Request-HubClose $fresh)
             }
             Start-Sleep -Milliseconds 250
         }
         if ($fresh) { throw 'normal exit timed out; executable unchanged' }
     }
+    # A leaving process can still be listed for a few seconds after it lost its path (12/07).
+    for ($attempt = 0; $attempt -lt 60 -and @(Get-TargetProcesses).Count; $attempt++) { Start-Sleep -Milliseconds 250 }
     if (@(Get-TargetProcesses).Count) { throw 'installed executable started again; executable unchanged' }
 }
 function Copy-InstallExclusive([string]$From, [string]$To) {
@@ -139,6 +225,16 @@ function Set-StartMenuShortcut([string]$LinkPath, [string]$ExePath, [string]$Wor
     } finally { [void][Runtime.InteropServices.Marshal]::ReleaseComObject($shell) }
     Set-ShortcutAppId $LinkPath $AppId
 }
+# The toast click launches hub-desktop://toast/<kind>; the second process hands it to the running Hub.
+function Set-ToastProtocol([string]$ClassesRoot, [string]$ExePath) {
+    $base = $ClassesRoot.TrimEnd('\') + '\hub-desktop'
+    [void](New-Item -Path $base -Force)
+    Set-ItemProperty -Path $base -Name '(default)' -Value 'URL:Hub Desktop' -Type String
+    Set-ItemProperty -Path $base -Name 'URL Protocol' -Value '' -Type String
+    $command = $base + '\shell\open\command'
+    [void](New-Item -Path $command -Force)
+    Set-ItemProperty -Path $command -Name '(default)' -Value ('"' + $ExePath + '" "%1"') -Type String
+}
 function Set-UninstallEntry([string]$Key, [hashtable]$Values) {
     [void](New-Item -Path $Key -Force)
     foreach ($name in $Values.Keys) {
@@ -161,7 +257,9 @@ if (-not $SkipBuild) {
     Push-Location (Join-Path $root 'src-tauri')
     try {
         [Environment]::SetEnvironmentVariable('CARGO_INCREMENTAL', '0', 'Process')
-        cargo build --release
+        # DEX (RealDEX swap and bridge) is development-only (2026-12-12): this local install, and only this, builds it in.
+        # Public releases (.github/workflows/hub-desktop-build.yml) build without it and run scripts/release-gate-dex.mjs.
+        cargo build --release --features dex
         if ($LASTEXITCODE -ne 0) { throw 'cargo build --release failed' }
     } finally {
         [Environment]::SetEnvironmentVariable('CARGO_INCREMENTAL', $incrementalBefore, 'Process')
@@ -222,6 +320,7 @@ Copy-Item -LiteralPath $uninstallSource -Destination $uninstallTarget -Force
 $shortcutPath = Join-Path $StartMenuDirectory 'Hub.lnk'
 if (-not (Test-Path -LiteralPath $StartMenuDirectory -PathType Container)) { [void][IO.Directory]::CreateDirectory($StartMenuDirectory) }
 Set-StartMenuShortcut $shortcutPath $target $installDir ([string]$app.identifier)
+Set-ToastProtocol $ClassesRegistryRoot $target
 $uninstallKey = $UninstallRegistryRoot.TrimEnd('\') + '\' + [string]$app.identifier
 $uninstallCommand = 'powershell.exe -NoProfile -ExecutionPolicy Bypass -File "' + $uninstallTarget + '"'
 Set-UninstallEntry $uninstallKey ([ordered]@{

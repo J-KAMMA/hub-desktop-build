@@ -101,7 +101,7 @@ test('profiles, conversation and catalog destinations use only existing local de
   assert.deepEqual(notificationTarget(item('profile', 'absent'), profiles), { kind: 'view', view: 'community' });
   assert.deepEqual(notificationTarget(item('profile', 'viewer'), new Map([['viewer', { handle: '..' }]])), { kind: 'view', view: 'community' });
   assert.deepEqual(hubPathTarget('/messages?conversation=c1'), { kind: 'conversation', id: 'c1' });
-  assert.deepEqual(hubPathTarget('/v2/messages?channel=email'), { kind: 'view', view: 'mail' });
+  assert.equal(hubPathTarget('/v2/messages?channel=email'), null, 'mail is retired');
   assert.equal(hubPathTarget('/vault?content=v1'), null);
   assert.equal(hubPathTarget('/messages?conversation=c1&channel=email'), null);
   for (const [path, name] of [['/articles/a1', 'article'], ['/books/b1', 'book'], ['/hubpedia/h1', 'hubpedia_article'], ['/market/m1', 'listing'], ['/videos/v1', 'video']]) assert.equal(hubPathTarget(path).name, name);

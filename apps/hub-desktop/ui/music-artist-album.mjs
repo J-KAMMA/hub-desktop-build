@@ -2,6 +2,7 @@
 // 表紙、題、アーティスト、曲数、全曲再生、曲の一覧。Hub 公開曲はここからアプリ内で再生する。
 // 購入・決済の操作は置かない。データはデスクトップが既に読める音楽の目録（music_tracks / hub_resource music）から組む。
 import { createArtwork, youtubeSource } from './music-youtube.mjs';
+import { radioButton } from './music-radio.mjs';
 import { filterWorks } from './yt-unplayable.mjs';
 import { musicMenuButton } from './music-track-menu.mjs';
 
@@ -129,10 +130,13 @@ export function renderMusicCollection({ document, host, kind, name, artist = '',
     playAll.disabled = !first;
     playAll.onclick = () => {
       if (!live() || !first) return;
-      if (first.hub) actions.playTracks?.(hubRows.map((row) => row.track), first.track);
+      if (actions.playList) actions.playList(rows.map((row) => row.work), first.work);
+      else if (first.hub) actions.playTracks?.(hubRows.map((row) => row.track), first.track);
       else actions.playWork?.(first.work);
     };
     bar.append(playAll);
+    // ラジオ（2026-11-29）：この歌手から似た曲を続けて流す。
+    if (kind === 'artist' && typeof actions.startRadio === 'function') bar.append(radioButton(document, { className: 'head-action mc-radio', ariaLabel: `${name}のラジオを始める`, onClick: () => { if (live()) actions.startRadio({ kind: 'artist', name }); } }));
     const note = el(document, 'span', 'mw-play-note');
     if (hubRows.length && rows.length > hubRows.length) note.textContent = `Hub公開曲 ${hubRows.length}曲を順に再生します。`;
     else if (!hubRows.length && first) note.textContent = '外部の曲は作品の詳細で再生します。';
@@ -155,7 +159,8 @@ export function renderMusicCollection({ document, host, kind, name, artist = '',
       title.setAttribute('aria-label', `${row.work.title}を再生`);
       title.onclick = () => {
         if (!live()) return;
-        if (row.hub) actions.playTracks?.(hubRows.map((entry) => entry.track), row.track);
+        if (actions.playList) actions.playList(rows.map((entry) => entry.work), row.work);
+        else if (row.hub) actions.playTracks?.(hubRows.map((entry) => entry.track), row.track);
         else actions.playWork?.(row.work);
       };
       const sub = el(document, 'span', 'mc-sub');

@@ -300,19 +300,20 @@ export function railNowPlaying(document, { track, paused, controls }) {
   return card;
 }
 
-// メール：受信箱の1通ごとに送り主・件名・時刻。未読（受信で未開封）は点。本文は右で読む／中央のメールで開く。
-export function railMailRows(document, data, { relTime, onOpen }) {
-  const items = (Array.isArray(data?.messages) ? data.messages : []).filter((item) => item?.id).slice(0, 30);
-  if (!items.length) return [railState(document, "empty", { title: "メールはありません" })];
-  return items.map((item) => {
-    const inbound = item.direction === "inbound";
-    const who = inbound ? item.sender : `宛先: ${item.recipient}`;
-    const row = railRow(document, {
-      title: who || "（差出人なし）", text: item.subject || "（件名なし）", at: item.createdAt, relTime,
-      unread: inbound && !item.readAt, avatar: railAvatar(document, { icon: "message" }),
-      onOpen() { onOpen(item, this); },
+// DM：端末どうしの会話。1行ごとに相手の名前・最後の文・時刻。リクエストは先頭に並べて印を付ける。
+export function railDmRows(document, list, { relTime, onOpen }) {
+  const rows = (Array.isArray(list) ? list : []).filter((row) => row?.peerKey && row.state !== "blocked").slice(0, 30);
+  if (!rows.length) return [railState(document, "empty", { title: "会話はまだありません" })];
+  const ordered = [...rows.filter((row) => row.state === "request"), ...rows.filter((row) => row.state !== "request")];
+  return ordered.map((row) => {
+    const name = row.displayName || row.handle || "（名無し）";
+    const item = railRow(document, {
+      title: name, text: row.lastText || "", at: row.lastAt, relTime, count: row.unread || 0,
+      avatar: railAvatar(document, { name }),
+      onOpen() { onOpen(row, this); },
     });
-    row.setAttribute("aria-expanded", "false");
-    return row;
+    if (row.state === "request") item.dataset.request = "";
+    item.setAttribute("aria-expanded", "false");
+    return item;
   });
 }

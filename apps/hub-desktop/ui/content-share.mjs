@@ -92,7 +92,7 @@ export function createContentShare({ document, host, textarea, getContext, isCur
 }
 
 export function attachContentShare({ document, host, kind, id, title, isCurrent, onShare }) {
-  const href = `/v2/${kind === 'article' ? 'articles' : 'videos'}/${id}`;
+  const href = `/${kind === 'article' ? 'articles' : 'videos'}/${id}`;
   if (!['article', 'video'].includes(kind) || !publicReference(href)) return null;
   const element = document.createElement('button'); element.type = 'button'; element.className = 'head-action'; element.textContent = '投稿で紹介';
   let disposed = false, busy = false;

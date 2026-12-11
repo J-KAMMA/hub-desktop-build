@@ -110,7 +110,46 @@ export function createLocalTranslator({invoke, getLocale, getHubBase, isSharingE
       await wait(1000);
     }
   }
-  return {translate, cancel, download, waitDownloaded, modelInfo: (id) => modelInfoOf(id), cached: (item) => memory.get(key(item, getLocale())) ?? null, size: () => memory.size};
+  return {translate, cancel, download, waitDownloaded, needs: (text) => needsTranslation(text, getLocale()), modelInfo: (id) => modelInfoOf(id), cached: (item) => memory.get(key(item, getLocale())) ?? null, size: () => memory.size};
+}
+
+/**
+ * いま訳せる手段があるか。端末のモデル（実行ファイルがあり、内容を確認済みで、入っている）か、自前の GGUF か、API の接続。
+ * 無いのに翻訳ボタンを並べると、押しても「モデルが入っていません」としか返せない（2026-11-12 所有者「翻訳できないならボタンでなくてよくね」）。
+ */
+export function translateAvailable(status) {
+  if (!status || typeof status !== 'object') return false;
+  if (status.api?.connectionId) return true;
+  if (status.runtimeFound !== true) return false;
+  if (status.localGguf?.present === true) return true;
+  const accepted = new Set((Array.isArray(status.families) ? status.families : []).filter((f) => f?.licenceAccepted === true).map((f) => f.family));
+  return (Array.isArray(status.models) ? status.models : []).some((m) => m?.installed === true && accepted.has(m.family));
+}
+/**
+ * 訳せるかどうかを <html data-translate="ready|off"> に出す。ボタンの出し入れは CSS（local-translate.css）。
+ * 設定の「端末内翻訳」は変更のたびに描き直すので、それを見て確かめ直す。分からない間は出さない。
+ */
+export function watchTranslateAvailability({doc = document, invoke, settingsRoot = null, Observer = globalThis.MutationObserver}) {
+  let turn = 0, timer = null;
+  const refresh = async () => {
+    const mine = ++turn;
+    let ready = false;
+    try { ready = translateAvailable(await invoke('local_translate_status', {})); } catch { ready = false; }
+    if (mine === turn) doc.documentElement.dataset.translate = ready ? 'ready' : 'off';
+    return ready;
+  };
+  let observer = null;
+  if (settingsRoot && typeof Observer === 'function') {
+    observer = new Observer(() => { clearTimeout(timer); timer = setTimeout(() => { void refresh(); }, 400); });
+    observer.observe(settingsRoot, {childList: true});
+  }
+  const ready = refresh();
+  return {refresh, ready, stop() { observer?.disconnect(); clearTimeout(timer); }};
+}
+/** 表示言語が日本語のとき、かなを含む本文はもう日本語なので訳す必要が無い。分からないときは「要る」に倒す。 */
+export function needsTranslation(text, locale) {
+  if (typeof text !== 'string' || !text.trim()) return false;
+  return !(String(locale).toLowerCase().startsWith('ja') && /[\u3040-\u30ff]/.test(text));
 }
 
 const ICON = '<svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true" focusable="false"><path d="M4 5h9M8.5 3v2M6 5c.6 3 2.6 5.4 5.2 6.6M12 5c-.7 3.2-3.2 6-7 7.4M13 20l4-9 4 9M14.4 17h5.2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
@@ -134,6 +173,8 @@ export function attachTranslateAction({doc = document, host, body, item, transla
   label.className = 'local-translate-label';
   label.hidden = true;
   host.append(button, status, label);
+  // もう表示言語で書かれている本文には出さない（押しても「訳す必要がありません」としか返せない）。
+  if (typeof translator.needs === 'function') { try { if (!translator.needs(getText())) button.hidden = true; } catch { /* 出したまま */ } }
   let original = null, busy = false, offer = null;
   async function offerDownload(modelId) {
     const info = await translator.modelInfo(modelId).catch(() => null);

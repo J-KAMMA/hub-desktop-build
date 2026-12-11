@@ -1,0 +1,216 @@
+/*
+ * Scrolling video comments (danmaku) and the bar under the player, Hub Desktop. Tokens only (tokens.css).
+ * Same layer rules as the Web copy, apps/hub/app/hub-danmaku.css; keep the two in step.
+ */
+
+.yt-dock-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+  contain: layout paint;
+}
+
+.yt-dock.is-mini .yt-dock-overlay {
+  display: none;
+}
+
+.vh-stage:has(> .vd-host) {
+  position: relative;
+}
+
+.vd-host {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  overflow: hidden;
+  pointer-events: none;
+  contain: layout paint;
+}
+
+.danmaku-layer {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+.danmaku-layer[hidden] {
+  display: none;
+}
+
+.danmaku-item,
+.danmaku-row {
+  margin: 0;
+  color: var(--danmaku-text);
+  font-size: calc(var(--type-title3) * 1.2);
+  font-weight: 700;
+  line-height: 28px;
+  white-space: nowrap;
+  text-shadow:
+    0 0 3px var(--danmaku-outline),
+    1px 1px 0 var(--danmaku-outline),
+    -1px -1px 0 var(--danmaku-outline),
+    1px -1px 0 var(--danmaku-outline),
+    -1px 1px 0 var(--danmaku-outline);
+}
+
+.danmaku-item {
+  position: absolute;
+  top: 0;
+  left: 0;
+  list-style: none;
+  will-change: transform;
+}
+
+.danmaku-item.is-mine,
+.danmaku-row.is-mine {
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  outline: 1px solid var(--danmaku-own-ring);
+  outline-offset: -1px;
+}
+
+/* Reduced motion: nothing moves; the latest few lines sit in a short list above the player's controls. */
+.danmaku-list {
+  display: none;
+  position: absolute;
+  right: 12px;
+  bottom: 48px;
+  left: 12px;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.danmaku-layer.is-list .danmaku-item {
+  display: none;
+}
+
+.danmaku-layer.is-list .danmaku-list {
+  display: flex;
+}
+
+.danmaku-row {
+  overflow: hidden;
+  max-width: 100%;
+  text-overflow: ellipsis;
+}
+
+/* The viewer's own new comment: one static line near the top, shown for a few seconds. Never scrolls, never joins the replay. */
+.danmaku-toast {
+  position: absolute;
+  top: 8px;
+  left: 12px;
+  max-width: calc(100% - 24px);
+  overflow: hidden;
+  margin: 0;
+  color: var(--danmaku-text);
+  font-size: calc(var(--type-title3) * 1.2);
+  font-weight: 700;
+  line-height: 28px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  text-shadow:
+    0 0 3px var(--danmaku-outline),
+    1px 1px 0 var(--danmaku-outline),
+    -1px -1px 0 var(--danmaku-outline),
+    1px -1px 0 var(--danmaku-outline),
+    -1px 1px 0 var(--danmaku-outline);
+}
+
+.danmaku-toast.is-mine {
+  padding: 0 6px;
+  border-radius: var(--radius-xs);
+  outline: 1px solid var(--danmaku-own-ring);
+  outline-offset: -1px;
+}
+
+/* Under the player: show/hide toggle and the line to write at the current time. */
+.vd-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+  margin: var(--space-2) 0 0;
+  min-width: 0;
+}
+
+.vd-form {
+  display: flex;
+  flex: 1;
+  gap: var(--space-2);
+  min-width: 0;
+  margin: 0;
+}
+
+.vd-toggle,
+.vd-send {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.vd-toggle[aria-pressed="true"] {
+  background: var(--selected);
+}
+
+.vd-send {
+  background: var(--selected);
+}
+
+.vd-send:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.vd-toggle svg,
+.vd-send svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.vd-input {
+  flex: 1;
+  min-width: 0;
+  height: 36px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  color: var(--text);
+  font: inherit;
+}
+
+.vd-input:focus {
+  border-color: var(--focus-ring);
+  outline: none;
+}
+
+.vd-input:disabled {
+  color: var(--muted);
+}
+
+.vd-note {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--danger-text);
+  font-size: var(--type-caption);
+}

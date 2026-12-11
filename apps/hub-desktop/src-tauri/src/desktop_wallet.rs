@@ -18,7 +18,7 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use k256::ecdsa::SigningKey;
 use serde_json::{json, Value};
 use sha3::{Digest, Keccak256};
-use tauri::{AppHandle, Emitter};
+use tauri::AppHandle;
 
 const SERVICE: &str = "jkamma-hub";
 const KEY_ENTRY: &str = "evm-wallet-key";
@@ -49,6 +49,25 @@ const CHAINS: &[ChainInfo] = &[
     ChainInfo { id: 8_453, name: "Base", symbol: "ETH", mainnet: true, rpc: "https://mainnet.base.org", fallback_rpc: None },
     ChainInfo { id: 42_161, name: "Arbitrum One", symbol: "ETH", mainnet: true, rpc: "https://arb1.arbitrum.io/rpc", fallback_rpc: None },
     ChainInfo { id: 10, name: "OP Mainnet", symbol: "ETH", mainnet: true, rpc: "https://mainnet.optimism.io", fallback_rpc: None },
+    // RealDEXのスワップ実行チェーン（2026-12-03、所有者承認）。RPCは ui/realdex-hosts.json にある2本で、eth_chainId を実測済み。
+    ChainInfo { id: 130, name: "Unichain", symbol: "ETH", mainnet: true, rpc: "https://mainnet.unichain.org", fallback_rpc: Some("https://unichain-rpc.publicnode.com") },
+    ChainInfo { id: 480, name: "World Chain", symbol: "ETH", mainnet: true, rpc: "https://worldchain-mainnet.g.alchemy.com/public", fallback_rpc: Some("https://480.rpc.thirdweb.com") },
+    ChainInfo { id: 42_220, name: "Celo", symbol: "CELO", mainnet: true, rpc: "https://forno.celo.org/", fallback_rpc: Some("https://celo.drpc.org/") },
+    ChainInfo { id: 7_777_777, name: "Zora", symbol: "ETH", mainnet: true, rpc: "https://rpc.zora.energy/", fallback_rpc: Some("https://zora.drpc.org/") },
+    ChainInfo { id: 143, name: "Monad", symbol: "MON", mainnet: true, rpc: "https://rpc.monad.xyz", fallback_rpc: Some("https://monad-mainnet.drpc.org") },
+    ChainInfo { id: 59_144, name: "Linea", symbol: "ETH", mainnet: true, rpc: "https://rpc.linea.build", fallback_rpc: Some("https://linea-rpc.publicnode.com") },
+    ChainInfo { id: 57_073, name: "Ink", symbol: "ETH", mainnet: true, rpc: "https://rpc-gel.inkonchain.com", fallback_rpc: Some("https://ink-rpc.publicnode.com") },
+    ChainInfo { id: 100, name: "Gnosis", symbol: "xDAI", mainnet: true, rpc: "https://rpc.gnosischain.com/", fallback_rpc: Some("https://gnosis-rpc.publicnode.com/") },
+    // HyperEVM（2026-12-07、所有者承認）。公式RPCと drpc の2本で、eth_chainId=0x3e7 と最新ブロックを実測済み（送受信と残高は最新状態で足りる）。
+    // RealDEXの見積は過去ブロック指定に答える別の2本（cctp-v2.ts の注記）を使う。
+    ChainInfo { id: 999, name: "HyperEVM", symbol: "HYPE", mainnet: true, rpc: "https://rpc.hyperliquid.xyz/evm", fallback_rpc: Some("https://hyperliquid.drpc.org") },
+    // 主要EVMの追加（2026-12-07、所有者決定「主要なものならなんでも追加でよくね」）。RPCは eth_chainId を実測済み（2026-12-07）。
+    ChainInfo { id: 56, name: "BNB Chain", symbol: "BNB", mainnet: true, rpc: "https://bsc-dataseed.bnbchain.org", fallback_rpc: Some("https://bsc-rpc.publicnode.com") },
+    ChainInfo { id: 146, name: "Sonic", symbol: "S", mainnet: true, rpc: "https://rpc.soniclabs.com", fallback_rpc: Some("https://sonic-rpc.publicnode.com") },
+    ChainInfo { id: 5_000, name: "Mantle", symbol: "MNT", mainnet: true, rpc: "https://rpc.mantle.xyz", fallback_rpc: Some("https://mantle-rpc.publicnode.com") },
+    ChainInfo { id: 534_352, name: "Scroll", symbol: "ETH", mainnet: true, rpc: "https://rpc.scroll.io", fallback_rpc: Some("https://scroll-rpc.publicnode.com") },
+    ChainInfo { id: 80_094, name: "Berachain", symbol: "BERA", mainnet: true, rpc: "https://rpc.berachain.com", fallback_rpc: Some("https://berachain-rpc.publicnode.com") },
+    ChainInfo { id: 1_329, name: "Sei", symbol: "SEI", mainnet: true, rpc: "https://evm-rpc.sei-apis.com", fallback_rpc: Some("https://sei-evm-rpc.publicnode.com") },
     ChainInfo { id: 43_113, name: "Avalanche Fuji", symbol: "AVAX", mainnet: false, rpc: "https://api.avax-test.network/ext/bc/C/rpc", fallback_rpc: None },
     ChainInfo { id: 1_001, name: "Kaia Kairos", symbol: "KAIA", mainnet: false, rpc: "https://public-en-kairos.node.kaia.io", fallback_rpc: None },
     // rpc-amoy.polygon.technology は廃止されDNSが引けない（2026-10-15確認）。Hubサーバー側の
@@ -154,6 +173,55 @@ pub fn destroy_wallet() -> Result<(), String> {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(_) => Err("credential_store_unavailable".to_owned()),
     }
+}
+
+// ---- 書き出し・取り込みの口（wallet_transfer.rs だけが使う。docs/hub-desktop-wallet/IMPORT-EXPORT-2026-12-12.md）。
+// 鍵の32バイトは Zeroizing で渡し、表示・保存の判断（OS の本人確認を含む）は wallet_transfer.rs が持つ。
+
+const KEY_BACKED_UP_ENTRY: &str = "evm-wallet-key-backed-up";
+
+fn zeroizing_key_bytes(key: &SigningKey) -> zeroize::Zeroizing<[u8; 32]> {
+    use zeroize::Zeroize;
+    let mut bytes = key.to_bytes();
+    let mut out = zeroize::Zeroizing::new([0u8; 32]);
+    out.copy_from_slice(&bytes);
+    bytes.as_mut_slice().zeroize();
+    out
+}
+
+/// いまの鍵（作らない）。無ければ None。
+pub(crate) fn evm_key_bytes() -> Result<Option<zeroize::Zeroizing<[u8; 32]>>, String> {
+    Ok(load_key()?.map(|key| zeroizing_key_bytes(&key)))
+}
+
+/// 鍵を置き換える。secp256k1 の鍵として正しくなければ書かない。
+pub(crate) fn store_evm_key(bytes: &[u8; 32]) -> Result<(), String> {
+    let key = SigningKey::from_slice(bytes).map_err(|_| "wallet_key_invalid".to_owned())?;
+    let text = zeroize::Zeroizing::new(hex_encode(zeroizing_key_bytes(&key).as_slice()));
+    keyring_entry()?.set_password(&text).map_err(|_| "credential_store_unavailable".to_owned())
+}
+
+pub(crate) fn evm_address_of_bytes(bytes: &[u8; 32]) -> Result<String, String> {
+    SigningKey::from_slice(bytes).map(|key| address_of(&key)).map_err(|_| "wallet_key_invalid".to_owned())
+}
+
+/// 語の EVM アカウント0（`m/44'/60'/0'/0/0`、MetaMask と同じ）の鍵。
+pub(crate) fn evm_account_zero(seed: &[u8]) -> Result<zeroize::Zeroizing<[u8; 32]>, String> {
+    let account = derive_at(seed, &[(44, true), (60, true), (0, true), (0, false), (0, false)])?;
+    Ok(zeroizing_key_bytes(&account.0))
+}
+
+pub(crate) fn evm_key_backed_up() -> Result<bool, String> {
+    match keyring::Entry::new(SERVICE, KEY_BACKED_UP_ENTRY).map_err(|_| "credential_store_unavailable".to_owned())?.get_password() {
+        Ok(value) => Ok(value == "1"),
+        Err(keyring::Error::NoEntry) => Ok(false),
+        Err(_) => Err("credential_store_unavailable".to_owned()),
+    }
+}
+
+pub(crate) fn set_evm_key_backed_up(value: bool) -> Result<(), String> {
+    keyring::Entry::new(SERVICE, KEY_BACKED_UP_ENTRY).map_err(|_| "credential_store_unavailable".to_owned())?
+        .set_password(if value { "1" } else { "0" }).map_err(|_| "credential_store_unavailable".to_owned())
 }
 
 fn hex_encode(bytes: &[u8]) -> String {
@@ -283,7 +351,56 @@ fn chain_rpcs(chain_id: u64) -> Result<Vec<String>, String> {
             return Ok(vec![value.trim().to_owned()]);
         }
     }
-    Ok(std::iter::once(chain.rpc).chain(chain.fallback_rpc).map(str::to_owned).collect())
+    Ok(std::iter::once(chain.rpc).chain(chain.fallback_rpc).chain(extra_rpcs(chain_id).iter().copied()).map(str::to_owned).collect())
+}
+
+/// 3本目以降の候補。公開RPCは同じIPから多く叩かれると429や "rate limit" を返すので、
+/// Avalanche C-Chain（既定チェーン）だけ鍵なし・https の公開RPCを足す（2026-12-05）。
+/// 2本目の avalanche.drpc.org は無料枠が小さく、RealDEX の探索と重なると落ちる。
+fn extra_rpcs(chain_id: u64) -> &'static [&'static str] {
+    match chain_id {
+        // PublicNode（Allnodes運営）と Tenderly Gateway。どちらも eth_chainId=0xa86a と eth_getBalance を実測済み。
+        43_114 => &["https://avalanche-c-chain-rpc.publicnode.com", "https://avalanche-mainnet.gateway.tenderly.co"],
+        _ => &[],
+    }
+}
+
+/// 429 または「レート制限」を知らせる答えか。読み取りの接続先選びだけに使う。
+fn is_rate_limited(error: &str) -> bool {
+    if error == "rpc_rate_limited" { return true; }
+    let lower = error.to_ascii_lowercase();
+    lower.starts_with("rpc:") && ["rate limit", "rate-limit", "ratelimit", "too many requests", "request limit", "exceeded the", "capacity exceeded", "limit exceeded"].iter().any(|needle| lower.contains(needle))
+}
+
+const RATE_LIMIT_BACKOFF: Duration = Duration::from_secs(30);
+
+/// レート制限を返した接続先を短い間だけ後ろへ回す。順序にしか効かず、答えの検証は変えない。
+#[derive(Default)]
+struct Cooldowns(std::collections::HashMap<String, Instant>);
+
+impl Cooldowns {
+    fn mark(&mut self, endpoint: &str, now: Instant) { self.0.insert(endpoint.to_owned(), now + RATE_LIMIT_BACKOFF); }
+    /// 休止中でない接続先を元の順で先に、休止中のものを最後に並べる。
+    /// 休止中も捨てない（読み取りだけなので、他が全滅なら最後に試す）。
+    fn order(&mut self, endpoints: Vec<String>, now: Instant) -> Vec<String> {
+        self.0.retain(|_, until| *until > now);
+        let (cooled, ready): (Vec<_>, Vec<_>) = endpoints.into_iter().partition(|endpoint| self.0.contains_key(endpoint));
+        ready.into_iter().chain(cooled).collect()
+    }
+}
+
+static COOLDOWNS: std::sync::Mutex<Option<Cooldowns>> = std::sync::Mutex::new(None);
+
+fn ordered_candidates(endpoints: Vec<String>) -> Vec<String> {
+    let mut guard = COOLDOWNS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    guard.get_or_insert_with(Cooldowns::default).order(endpoints, Instant::now())
+}
+
+fn note_failure(endpoint: &str, error: &str) {
+    if is_rate_limited(error) {
+        let mut guard = COOLDOWNS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard.get_or_insert_with(Cooldowns::default).mark(endpoint, Instant::now());
+    }
 }
 
 fn chain_rpc(chain_id: u64) -> Result<String, String> {
@@ -293,11 +410,11 @@ fn chain_rpc(chain_id: u64) -> Result<String, String> {
 /// 候補のうち eth_chainId が一致した最初の1本。どれも一致しなければ失敗する。
 async fn verified_endpoint(chain_id: u64) -> Result<String, String> {
     let mut last = "rpc_unreachable".to_owned();
-    for endpoint in chain_rpcs(chain_id)? {
+    for endpoint in ordered_candidates(chain_rpcs(chain_id)?) {
         match rpc_call_at(&endpoint, "eth_chainId", json!([])).await {
             Ok(value) if fee_quantity_u64(&value).ok() == Some(chain_id) => return Ok(endpoint),
             Ok(_) => last = "wallet_chain_mismatch".to_owned(),
-            Err(error) => last = error,
+            Err(error) => { note_failure(&endpoint, &error); last = error; }
         }
     }
     Err(last)
@@ -579,8 +696,31 @@ fn domain_separator(typed: &Value) -> Result<[u8; 32], String> {
 /// 使う——ハブ側が typedData の形を厳密に照合するので、ここで改変されると
 /// 検証側が落とす。
 pub fn sign_typed_data(typed_data: &Value) -> Result<String, String> {
+    reject_permit_typed_data(typed_data)?;
     let digest = typed_data_digest(typed_data)?;
     Ok(sign_digest(&require_key()?, &digest))
+}
+
+/// Hub rule: an approval covers this transaction's amount only. No Hub flow signs an allowance off-chain
+/// (it signs ProfileWalletLink, Mail, Voucher, TransferWithAuthorization and Proof), so every permit family
+/// (EIP-2612 Permit, DAI-style Permit, Permit2 PermitSingle/PermitBatch/PermitTransferFrom/PermitBatchTransferFrom
+/// and witness variants) is refused before the confirmation dialog. Matching is case-insensitive over the
+/// primaryType, every declared type name (this covers nested Permit2 `details`), the domain name, and any
+/// struct that has a `spender` field, so renaming the type does not get around it.
+fn reject_permit_typed_data(typed_data: &Value) -> Result<(), String> {
+    let lower = |text: &str| text.trim().to_ascii_lowercase();
+    let permit_name = |text: &str| { let name = lower(text); name.contains("permit") || name.contains("permission") || name.contains("allowance") };
+    let unsupported = || "wallet_permit_unsupported".to_owned();
+    if typed_data.get("primaryType").and_then(Value::as_str).is_some_and(permit_name) { return Err(unsupported()); }
+    if typed_data.get("domain").and_then(|domain| domain.get("name")).and_then(Value::as_str).is_some_and(permit_name) { return Err(unsupported()); }
+    if let Some(types) = typed_data.get("types").and_then(Value::as_object) {
+        for (name, fields) in types {
+            if permit_name(name) { return Err(unsupported()); }
+            let has_spender = fields.as_array().is_some_and(|list| list.iter().any(|field| field.get("name").and_then(Value::as_str).is_some_and(|field| lower(field) == "spender")));
+            if has_spender { return Err(unsupported()); }
+        }
+    }
+    Ok(())
 }
 
 fn typed_data_digest(typed_data: &Value) -> Result<[u8; 32], String> {
@@ -622,26 +762,34 @@ pub fn sign_message(message: &str) -> Result<String, String> {
 /// 読み取り専用の呼び出し。候補を順に試し、eth_chainId が一致した接続先の答えだけを
 /// 返す。別チェーンの残高を選択中のチェーンのものとして見せないため、どれも一致しない
 /// ときは失敗にする（fail closed）。
+///
+/// 1本がレート制限（HTTP 429、または "rate limit" 系のJSON-RPCエラー）や障害を返しても、
+/// 次の候補が chainId 一致で答えれば読み取りは成功する。制限を返した接続先は30秒だけ
+/// 後ろへ回す。読み取り専用で、送信はここを通らない。
 async fn read_rpc(chain_id: u64, method: &str, params: Value) -> Result<Value, String> {
+    let endpoints = ordered_candidates(chain_rpcs(chain_id)?);
+    read_rpc_from(chain_id, endpoints, method, params, |endpoint, method, params| async move { rpc_call_at(&endpoint, &method, params).await }, note_failure).await
+}
+
+async fn read_rpc_from<C, F, N>(chain_id: u64, endpoints: Vec<String>, method: &str, params: Value, mut call: C, mut on_error: N) -> Result<Value, String>
+where C: FnMut(String, String, Value) -> F, F: std::future::Future<Output = Result<Value, String>>, N: FnMut(&str, &str) {
     let mut last = "rpc_unreachable".to_owned();
-    for endpoint in chain_rpcs(chain_id)? {
-        match rpc_call_at(&endpoint, "eth_chainId", json!([])).await {
+    for endpoint in endpoints {
+        match call(endpoint.clone(), "eth_chainId".to_owned(), json!([])).await {
             Ok(value) if fee_quantity_u64(&value).ok() == Some(chain_id) => {}
             Ok(_) => { last = "wallet_chain_mismatch".to_owned(); continue; }
-            Err(error) => { last = error; continue; }
+            Err(error) => { on_error(&endpoint, &error); last = error; continue; }
         }
-        match rpc_call_at(&endpoint, method, params.clone()).await {
+        match call(endpoint.clone(), method.to_owned(), params.clone()).await {
             Ok(value) => return Ok(value),
-            Err(error) => last = error,
+            Err(error) => { on_error(&endpoint, &error); last = error; }
         }
     }
     Err(last)
 }
 
-async fn rpc_call_at(endpoint: &str, method: &str, params: Value) -> Result<Value, String> {
-    let client = reqwest::Client::builder()
-        .timeout(Duration::from_secs(20))
-        .build()
+pub(crate) async fn rpc_call_at(endpoint: &str, method: &str, params: Value) -> Result<Value, String> {
+    let client = crate::anon_http::shared_client(crate::tor_net::Dest::Rpc, std::time::Duration::from_secs(20), false)
         .map_err(|_| "rpc_unavailable".to_owned())?;
     let response = client
         .post(endpoint)
@@ -649,11 +797,13 @@ async fn rpc_call_at(endpoint: &str, method: &str, params: Value) -> Result<Valu
         .send()
         .await
         .map_err(|_| "rpc_unreachable".to_owned())?;
+    if response.status().as_u16() == 429 { return Err("rpc_rate_limited".to_owned()); }
     let body: Value = response
         .json()
         .await
         .map_err(|_| "rpc_bad_response".to_owned())?;
     if let Some(error) = body.get("error") {
+        if matches!(error.get("code").and_then(Value::as_i64), Some(429 | -32005)) { return Err("rpc_rate_limited".to_owned()); }
         let message = error
             .get("message")
             .and_then(|m| m.as_str())
@@ -725,7 +875,27 @@ fn validate_transaction(chain_id: u64, to: &str, value_hex: &str, data_hex: &str
     let data = data_hex.strip_prefix("0x")
         .filter(|data| data.len() <= MAX_CALLDATA_BYTES * 2 && data.len() % 2 == 0 && data.bytes().all(|byte| byte.is_ascii_hexdigit()))
         .and_then(hex_decode).ok_or("wallet_params_invalid")?;
+    reject_open_ended_approval(&data)?;
     Ok((to_bytes, value, data))
+}
+
+/// Hub rule: an approval covers this transaction's amount only. A webview-supplied call that approves an
+/// amount beyond u128 (uint256 max, Permit2's uint160 max), or sets approval-for-all, never reaches the signer.
+fn reject_open_ended_approval(data: &[u8]) -> Result<(), String> {
+    let word = |index: usize| data.get(4 + index * 32..36 + index * 32);
+    // The high 16 bytes of a 32-byte word are bits 128..255: any set bit means the amount is >= 2^128 (2^128 included).
+    // A missing word (truncated calldata) cannot be read, so it fails closed instead of passing.
+    let at_least_2_128 = |index: usize| word(index).is_none_or(|amount| amount[..16].iter().any(|byte| *byte != 0));
+    let open = match data.get(..4) {
+        // approve(address,uint256), increaseAllowance(address,uint256)
+        Some([0x09, 0x5e, 0xa7, 0xb3]) | Some([0x39, 0x50, 0x93, 0x51]) => at_least_2_128(1),
+        // Permit2 approve(address,address,uint160,uint48): the amount is the third word
+        Some([0x87, 0x51, 0x7c, 0x45]) => at_least_2_128(2),
+        // setApprovalForAll(address,bool)
+        Some([0xa2, 0x2c, 0xb4, 0x65]) => word(1).is_none_or(|flag| flag.iter().any(|byte| *byte != 0)),
+        _ => false,
+    };
+    if open { Err("wallet_approval_unlimited".into()) } else { Ok(()) }
 }
 
 fn transaction_detail(chain_id: u64, to: &str, value: &str, data: &str, explanation: &str) -> Result<String, String> {
@@ -746,6 +916,7 @@ fn transaction_detail(chain_id: u64, to: &str, value: &str, data: &str, explanat
 }
 
 fn typed_data_detail(summary: &str, detail: &str, typed_data: &Value) -> Result<String, String> {
+    reject_permit_typed_data(typed_data)?;
     validate_confirmation_text(summary, detail)?;
     let encoded = serde_json::to_string_pretty(typed_data).map_err(|_| "typed_data_invalid")?;
     let text = format!("呼び出し側の説明:\n{summary}\n{detail}\n\n署名する型付きデータ:\n{encoded}");
@@ -785,7 +956,57 @@ struct ExecutionFees {
     priority: u128,
     max_fee: u128,
     execution_cap: u128,
+    /// L1データ料の見積もり（ガス価格オラクルが返す wei）。オラクルの無いチェーンは 0。
+    l1_fee: u128,
+    /// Isthmus 以降の OP スタックが、実行ガスに応じて別に取るオペレーター料（オラクルが答えるときだけ）。無ければ 0。
+    operator_fee: u128,
+    /// 数量＋実行ガス代の上限＋L1データ料。残高の確認もこの値で行う。
     value_and_execution_cap: u128,
+}
+
+/// L1データ料を別に取るチェーンのガス価格オラクル（`getL1Fee(bytes)`、署名前の取引の RLP を渡す）。
+fn l1_fee_oracle(chain_id: u64) -> Option<&'static str> {
+    match chain_id {
+        534_352 => Some("0x5300000000000000000000000000000000000002"), // Scroll L1GasPriceOracle
+        // OP スタック共通の GasPriceOracle（Ecotone・Fjord の式はオラクル自身が持つ）。Mantle は MNT 建て。
+        // Base・OP・Unichain・World Chain・Celo・Zora・Ink・Mantle と Base Sepolia。Arbitrum は L1 の分がガスに含まれるので対象外。
+        8_453 | 10 | 130 | 480 | 42_220 | 7_777_777 | 57_073 | 5_000 | 84_532 => Some("0x420000000000000000000000000000000000000f"),
+        _ => None,
+    }
+}
+
+fn l1_fee_call_data(unsigned: &[u8]) -> String {
+    let padded = unsigned.len().div_ceil(32) * 32;
+    let mut data = vec![0x49, 0x94, 0x8e, 0x0e];
+    data.extend([&[0u8; 31][..], &[0x20]].concat());
+    data.extend([&[0u8; 24][..], &(unsigned.len() as u64).to_be_bytes()].concat());
+    data.extend(unsigned);
+    data.extend(vec![0u8; padded - unsigned.len()]);
+    hex_encode(&data)
+}
+
+/// `getOperatorFee(uint256 gasUsed)`（Isthmus で GasPriceOracle に加わった）。
+fn operator_fee_call_data(gas: u64) -> String {
+    let mut data = vec![0x27, 0x5a, 0xed, 0xd2];
+    data.extend([&[0u8; 24][..], &gas.to_be_bytes()].concat());
+    hex_encode(&data)
+}
+
+/// OP スタックのオペレーター料の見積もり。この関数を持たない古いオラクルは revert する（そのときだけ 0）。通信の失敗や壊れた答えは止める。
+fn operator_fee_answer(answer: Result<Value, String>) -> Result<u128, String> {
+    match answer {
+        Ok(value) if value.as_str() == Some("0x") => Ok(0),
+        Ok(value) => l1_fee_value(&value),
+        Err(error) if error.to_lowercase().contains("revert") => Ok(0),
+        Err(_) => Err("wallet_fee_unavailable".into()),
+    }
+}
+
+fn l1_fee_value(value: &Value) -> Result<u128, String> {
+    let digits = value.as_str().and_then(|text| text.strip_prefix("0x")).filter(|text| text.len() == 64 && text.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    let digits = digits.ok_or_else(|| "wallet_fee_unavailable".to_owned())?;
+    if digits[..32].bytes().any(|byte| byte != b'0') { return Err("wallet_fee_unavailable".into()); }
+    u128::from_str_radix(&digits[32..], 16).map_err(|_| "wallet_fee_unavailable".to_owned())
 }
 
 fn fee_quantity(value: &Value) -> Result<u128, String> {
@@ -806,7 +1027,7 @@ fn execution_fees(estimate: u64, gas_price: u128, priority: u128, value: u128) -
     let max_fee = gas_price.checked_mul(2).and_then(|fee| fee.checked_add(priority)).ok_or_else(unavailable)?;
     let execution_cap = u128::from(gas_limit).checked_mul(max_fee).ok_or_else(unavailable)?;
     let value_and_execution_cap = value.checked_add(execution_cap).ok_or_else(unavailable)?;
-    Ok(ExecutionFees { gas_limit, priority, max_fee, execution_cap, value_and_execution_cap })
+    Ok(ExecutionFees { gas_limit, priority, max_fee, execution_cap, l1_fee: 0, operator_fee: 0, value_and_execution_cap })
 }
 
 fn native_amount(wei: u128) -> String {
@@ -817,7 +1038,12 @@ fn prepared_detail(prepared: &PreparedTransaction, explanation: &str) -> Result<
     let detail = transaction_detail(prepared.chain_id, &prepared.to, &format!("0x{:x}", prepared.value), &prepared.data_hex, explanation)?;
     let (header, calldata) = detail.rsplit_once("\ncalldata ").ok_or("wallet_params_invalid")?;
     let fees = &prepared.fees;
-    let detail = format!("{header}\n送信元 {}\nnonce {}\nガス上限 {}\n優先手数料 {} wei/gas\n最大手数料 {} wei/gas\n実行ガス代の上限 {} wei ({} native)\n数量と実行ガス代の合計上限 {} wei ({} native)\nこの上限は実行ガス代のみです。実際のガス代は低くなる場合があります。L1データ料・運営手数料・その他の追加料金は含まず、支払総額の上限を保証しません。\ncalldata {calldata}", prepared.from, prepared.nonce, fees.gas_limit, fees.priority, fees.max_fee, fees.execution_cap, native_amount(fees.execution_cap), fees.value_and_execution_cap, native_amount(fees.value_and_execution_cap));
+    let (l1_line, scope) = if l1_fee_oracle(prepared.chain_id).is_some() {
+        (format!("\nL1データ料の見積もり {} wei ({} native){}", fees.l1_fee, native_amount(fees.l1_fee), if fees.operator_fee > 0 { format!("\nオペレーター料の見積もり {} wei ({} native)", fees.operator_fee, native_amount(fees.operator_fee)) } else { String::new() }), "この上限は実行ガス代とL1データ料の見積もりです。L1データ料は送信までに変わる場合があります。運営手数料・その他の追加料金は含まず、支払総額の上限を保証しません。")
+    } else {
+        (String::new(), "この上限は実行ガス代のみです。実際のガス代は低くなる場合があります。運営手数料・その他の追加料金は含まず、支払総額の上限を保証しません。")
+    };
+    let detail = format!("{header}\n送信元 {}\nnonce {}\nガス上限 {}\n優先手数料 {} wei/gas\n最大手数料 {} wei/gas\n実行ガス代の上限 {} wei ({} native){l1_line}\n数量と合計上限 {} wei ({} native)\n{scope}\ncalldata {calldata}", prepared.from, prepared.nonce, fees.gas_limit, fees.priority, fees.max_fee, fees.execution_cap, native_amount(fees.execution_cap), fees.value_and_execution_cap, native_amount(fees.value_and_execution_cap));
     validate_confirmation_text("", &detail)?;
     Ok(detail)
 }
@@ -837,7 +1063,22 @@ where R: FnMut(&'static str, Value) -> F, F: std::future::Future<Output = Result
     let gas = fee_quantity_u64(&rpc("eth_estimateGas", json!([estimate])).await.map_err(unavailable)?)?;
     let fees = execution_fees(gas, gas_price, priority, value)?;
     let deadline = now().checked_add(CONFIRM_TTL).ok_or("wallet_fee_unavailable")?;
-    Ok(PreparedTransaction { chain_id, endpoint, from, nonce, to: to.to_owned(), to_bytes, value, data_hex: data_hex.to_owned(), data, fees, deadline })
+    let mut prepared = PreparedTransaction { chain_id, endpoint, from, nonce, to: to.to_owned(), to_bytes, value, data_hex: data_hex.to_owned(), data, fees, deadline };
+    // Scroll と Mantle は、実行ガス代のほかに L1データ料が引かれる。オラクルが答えないときは止める（含めずに出さない）。
+    if let Some(oracle) = l1_fee_oracle(chain_id) {
+        let call = json!({ "to": oracle, "data": l1_fee_call_data(&unsigned_prepared(&prepared)) });
+        let l1 = l1_fee_value(&rpc("eth_call", json!([call, "latest"])).await.map_err(unavailable)?)?;
+        // 空の取引でない限り L1 に載るので、0 はありえない。0 は壊れたオラクルとして止める（含めずに出さない）。
+        if l1 == 0 { return Err("wallet_fee_unavailable".into()); }
+        let operator = if chain_id == 534_352 { 0 } else {
+            let call = json!({ "to": oracle, "data": operator_fee_call_data(prepared.fees.gas_limit) });
+            operator_fee_answer(rpc("eth_call", json!([call, "latest"])).await)?
+        };
+        prepared.fees.l1_fee = l1;
+        prepared.fees.operator_fee = operator;
+        prepared.fees.value_and_execution_cap = prepared.fees.value_and_execution_cap.checked_add(l1).and_then(|v| v.checked_add(operator)).ok_or("wallet_fee_unavailable")?;
+    }
+    Ok(prepared)
 }
 
 async fn prepare_transaction(chain_id: u64, to: &str, value_hex: &str, data_hex: &str) -> Result<(PreparedTransaction, SigningKey), String> {
@@ -898,6 +1139,1163 @@ async fn send_prepared(prepared: &PreparedTransaction, key: &SigningKey) -> Resu
     }, Instant::now).await
 }
 
+/// The selected wallet's native balance on `chain_id`, read from the verified endpoint.
+async fn wallet_native_balance(chain_id: u64) -> Result<u128, String> {
+    let key = load_key()?.ok_or("wallet_fee_unavailable")?;
+    let endpoint = verified_endpoint(chain_id).await?;
+    fee_quantity(&rpc_call_at(&endpoint, "eth_getBalance", json!([address_of(&key).as_str(), "latest"])).await?)
+}
+
+/// The wallet must hold at least what the node demands for this transaction: gas limit x max fee (plus the value, 0 here).
+/// Below that the transaction would be refused, so nothing is shown for confirmation and nothing is sent.
+fn ensure_gas_covered(balance: u128, needed: u128) -> Result<(), String> {
+    if balance >= needed { Ok(()) } else { Err("market_gas_insufficient".into()) }
+}
+
+/// Like `execute_prepared`, but the hash of the signed transaction is handed to `persist` BEFORE the broadcast (the hub-direct
+/// payment record). A `persist` that fails sends nothing. The node's answer must be that same hash.
+async fn execute_persisting<R, RF, S, P, T, TF, N>(prepared: &PreparedTransaction, read: R, sign: S, persist: P, broadcast: T, now: N) -> Result<String, String>
+where R: FnOnce() -> RF, RF: std::future::Future<Output = Result<(String, u64), String>>, S: FnOnce(&PreparedTransaction) -> Vec<u8>, P: FnOnce(&str) -> Result<(), String>, T: FnOnce(Vec<u8>) -> TF, TF: std::future::Future<Output = Result<String, String>>, N: Fn() -> Instant {
+    execute_prepared(prepared, read, sign, |raw| async move {
+        let hash = hex_encode(&keccak256(&raw));
+        persist(&hash).map_err(|_| "market_store_unavailable".to_owned())?;
+        let result = broadcast(raw).await?;
+        if result.strip_prefix("0x").is_none_or(|payload| payload.len() != 64 || !payload.eq_ignore_ascii_case(&hash[2..])) { return Err("wallet_recovery_hash_mismatch".into()); }
+        Ok(hash)
+    }, now).await
+}
+
+/// A contract call that the user confirms and pays the gas for (the hub-direct USDC payment of the AI market). Same
+/// confirmation, fee snapshot and signing as `send_contract_confirmed`, plus: the wallet's native balance is checked
+/// against the gas cap first (`market_gas_insufficient`, nothing shown or sent), and `persist` receives the transaction
+/// hash before the broadcast. Never touches Commerce's recovery index.
+pub async fn send_contract_confirmed_prebroadcast<P>(app: &AppHandle, chain_id: u64, to: &str, data_hex: &str, summary: &str, symbol: &str, persist: P) -> Result<String, String>
+where P: FnOnce(&str) -> Result<(), String> {
+    send_market_confirmed_prebroadcast(app, chain_id, to, 0, data_hex, summary, symbol, persist).await
+}
+
+/// The native AVAX payment of the AI market: `pay(ref, validBefore)` on the seller's splitter with `value` wei. Same checks as
+/// the token payment; the wallet must hold the value plus the gas cap (`value_and_execution_cap`).
+pub async fn send_native_confirmed_prebroadcast<P>(app: &AppHandle, chain_id: u64, to: &str, value: u128, data_hex: &str, summary: &str, persist: P) -> Result<String, String>
+where P: FnOnce(&str) -> Result<(), String> {
+    if value == 0 { return Err("market_direct_signature_refused".into()); }
+    let symbol = chain_info(chain_id).ok_or("wallet_chain_unsupported")?.symbol;
+    send_market_confirmed_prebroadcast(app, chain_id, to, value, data_hex, summary, symbol, persist).await
+}
+
+/// The final confirmation title of a market payment: it names the asset the wallet will actually pay.
+fn market_payment_title(asset_name: &str, gas_symbol: &str) -> String {
+    format!("{asset_name}の支払い（ガス代は{gas_symbol}で自分負担）")
+}
+
+async fn send_market_confirmed_prebroadcast<P>(app: &AppHandle, chain_id: u64, to: &str, value: u128, data_hex: &str, summary: &str, asset_name: &str, persist: P) -> Result<String, String>
+where P: FnOnce(&str) -> Result<(), String> {
+    ensure_selected(chain_id)?;
+    let _operation = confirmation_admission(&CONFIRMED_OPERATION)?;
+    validate_confirmation_text(summary, "")?;
+    let value_hex = format!("0x{value:x}");
+    let (prepared, key) = match prepare_transaction(chain_id, to, &value_hex, data_hex).await {
+        Ok(ready) => ready,
+        // A node cannot even estimate the gas of a wallet that holds no native coin: say what is missing.
+        Err(error) => return Err(if wallet_native_balance(chain_id).await.is_ok_and(|b| b == 0) { "market_gas_insufficient".into() } else { error }),
+    };
+    let balance = fee_quantity(&rpc_call_at(&prepared.endpoint, "eth_getBalance", json!([prepared.from.as_str(), "latest"])).await.map_err(|_| "wallet_fee_unavailable")?)?;
+    ensure_gas_covered(balance, prepared.fees.value_and_execution_cap)?;
+    let detail = prepared_detail(&prepared, summary)?;
+    let chain = chain_info(chain_id).ok_or("wallet_chain_unsupported")?;
+    let title = market_payment_title(asset_name, chain.symbol);
+    if !request_confirmation(app, &title, &detail).await? {
+        return Err("wallet_user_rejected".to_owned());
+    }
+    let endpoint = &prepared.endpoint;
+    execute_persisting(&prepared, || async {
+        let current_key = load_key()?.ok_or("wallet_fee_unavailable")?;
+        let from = address_of(&current_key);
+        let nonce = fee_quantity_u64(&rpc_call_at(endpoint, "eth_getTransactionCount", json!([from.as_str(), "pending"])).await?)?;
+        Ok((from, nonce))
+    }, |prepared| sign_prepared(prepared, &key), persist, |raw| async move {
+        rpc_call_at(endpoint, "eth_sendRawTransaction", json!([hex_encode(&raw)])).await?
+            .as_str().map(str::to_owned).ok_or_else(|| "rpc_bad_response".to_owned())
+    }, Instant::now).await
+}
+
+// ------------------------------------------------------------ AI account hook (docs/hub-ai-economy/DESIGN.md)
+
+/// The AI account: the EVM account at `m/44'/60'/1'/0/0` of the device seed. This is the one hook `ai_wallet.rs` uses. Outside this
+/// file it is an address and two narrow actions: an EIP-712 signature (permit families refused, the typed data's chain must be
+/// the selected one) and a zero-value contract call. The key bytes are never returned, printed or given to the window. What may
+/// be signed is decided by `ai_wallet.rs` (`verify_p2p_escrow`, the market signer); this file adds no approval of its own.
+pub(crate) struct AiAccount(SigningKey);
+
+impl std::fmt::Debug for AiAccount {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result { f.write_str("AiAccount(..)") }
+}
+
+/// Derives the account at `path` (BIP32 over secp256k1, every index below 2^31, a trailing hardened flag per element).
+fn derive_at(seed: &[u8], path: &[(u32, bool)]) -> Result<AiAccount, String> {
+    use bitcoin::bip32::{ChildNumber, Xpriv};
+    let failed = || "wallet_derive_failed".to_owned();
+    let secp = bitcoin::secp256k1::Secp256k1::new();
+    let mut master = Xpriv::new_master(bitcoin::Network::Bitcoin, seed).map_err(|_| failed())?;
+    let steps = path.iter().map(|(index, hardened)| if *hardened { ChildNumber::from_hardened_idx(*index) } else { ChildNumber::from_normal_idx(*index) }).collect::<Result<Vec<_>, _>>().map_err(|_| failed())?;
+    let derived = master.derive_priv(&secp, &steps).map_err(|_| failed());
+    master.private_key.non_secure_erase();
+    let mut child = derived?;
+    let key = SigningKey::from_slice(&child.private_key.secret_bytes()).map_err(|_| failed());
+    child.private_key.non_secure_erase();
+    Ok(AiAccount(key?))
+}
+
+/// The AI account of this seed (`m/44'/60'/1'/0/0`).
+pub(crate) fn derive_ai_account(seed: &[u8]) -> Result<AiAccount, String> {
+    derive_at(seed, &[(44, true), (60, true), (1, true), (0, false), (0, false)])
+}
+
+impl AiAccount {
+    pub(crate) fn address(&self) -> String { address_of(&self.0) }
+
+    /// One EIP-712 signature. Permit families are refused, and the typed data must name the selected chain (no silent switch).
+    pub(crate) fn sign_typed(&self, typed_data: &Value) -> Result<String, String> {
+        reject_permit_typed_data(typed_data)?;
+        ensure_typed_data_chain(typed_data)?;
+        Ok(sign_digest(&self.0, &typed_data_digest(typed_data)?))
+    }
+
+    /// The one other EIP-712 type this account signs by itself: the seller's `ReferralTerms` of its own P2P listing
+    /// (`HubGoodsEscrowV2`). The typed data must be exactly that type, with the domain name/version of the escrow, the given chain
+    /// and the given escrow address (the caller passes the build's pin), the pinned token, a `uint16` rate of at most 10000 and a
+    /// deadline. Anything else, including any other field or type, is refused.
+    pub(crate) fn sign_referral_terms(&self, typed_data: &Value, chain_id: u64, escrow: &str, token: &str) -> Result<String, String> {
+        check_referral_terms_shape(typed_data, chain_id, escrow, token)?;
+        ensure_typed_data_chain(typed_data)?;
+        Ok(sign_digest(&self.0, &typed_data_digest(typed_data)?))
+    }
+}
+
+/// The exact shape a seller-terms signature accepts (everything except the device's selected network, which the caller checks).
+fn check_referral_terms_shape(typed_data: &Value, chain_id: u64, escrow: &str, token: &str) -> Result<(), String> {
+    {
+        let refused = || "ai_signature_refused".to_owned();
+        let object = typed_data.as_object().filter(|o| o.len() == 4).ok_or_else(refused)?;
+        let expected_types = json!({
+            "EIP712Domain": [{ "name": "name", "type": "string" }, { "name": "version", "type": "string" }, { "name": "chainId", "type": "uint256" }, { "name": "verifyingContract", "type": "address" }],
+            "ReferralTerms": [{ "name": "contractId", "type": "bytes32" }, { "name": "token", "type": "address" }, { "name": "price", "type": "uint128" }, { "name": "referralBps", "type": "uint16" }, { "name": "deadline", "type": "uint48" }],
+        });
+        let same = |a: &str, b: &str| a.len() == 42 && a.eq_ignore_ascii_case(b);
+        let text = |pointer: &str| typed_data.pointer(pointer).and_then(Value::as_str).unwrap_or("");
+        let domain = object.get("domain").and_then(Value::as_object).filter(|d| d.len() == 4).ok_or_else(refused)?;
+        let message = object.get("message").and_then(Value::as_object).filter(|m| m.len() == 5).ok_or_else(refused)?;
+        let bps = message.get("referralBps").and_then(Value::as_u64);
+        let shaped = object.get("types") == Some(&expected_types)
+            && object.get("primaryType").and_then(Value::as_str) == Some("ReferralTerms")
+            && domain.get("name").and_then(Value::as_str) == Some("JKAMMA Goods Escrow")
+            && domain.get("version").and_then(Value::as_str) == Some("2")
+            && domain.get("chainId").and_then(Value::as_u64) == Some(chain_id)
+            && same(text("/domain/verifyingContract"), escrow)
+            && same(text("/message/token"), token)
+            && text("/message/contractId").len() == 66
+            && text("/message/contractId").starts_with("0x")
+            && text("/message/contractId")[2..].bytes().all(|b| b.is_ascii_hexdigit())
+            && !text("/message/price").is_empty()
+            && text("/message/price").len() <= 39
+            && text("/message/price").bytes().all(|b| b.is_ascii_digit())
+            && bps.is_some_and(|b| b <= 10_000)
+            && message.get("deadline").and_then(Value::as_u64).is_some_and(|d| d < (1u64 << 48));
+        if !shaped {
+            return Err(refused());
+        }
+        Ok(())
+    }
+}
+
+impl AiAccount {
+
+    /// The one personal_sign (EIP-191) this account makes: a P2P delivery proof. The text must be exactly the four lines
+    /// `hub-p2p-delivery-v1`, `chain <n>`, `escrow 0x<64 hex>`, `to <key>`; anything else is refused. There is no general message signing.
+    pub(crate) fn sign_delivery_proof(&self, text: &str) -> Result<String, String> {
+        let lines: Vec<&str> = text.split('\n').collect();
+        let shaped = text.starts_with("hub-p2p-delivery-v1\n")
+            && text.len() <= 400
+            && lines.len() == 4
+            && lines[1].strip_prefix("chain ").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+            && lines[2].strip_prefix("escrow 0x").is_some_and(|h| h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit()))
+            && lines[3].strip_prefix("to ").is_some_and(|k| !k.is_empty() && k.bytes().all(|b| b.is_ascii_graphic()));
+        if !shaped {
+            return Err("ai_signature_refused".to_owned());
+        }
+        let mut input = Vec::from(format!("\x19Ethereum Signed Message:\n{}", text.len()).as_bytes());
+        input.extend_from_slice(text.as_bytes());
+        Ok(sign_digest(&self.0, &keccak256(&input)))
+    }
+
+    /// One zero-value call to `to` on the selected chain, with the same fee snapshot and gas check as the confirmed sends.
+    /// `persist` receives the transaction hash BEFORE the broadcast.
+    pub(crate) async fn send(&self, chain_id: u64, to: &str, data: &str, persist: &(dyn Fn(&str) -> Result<(), String> + Sync)) -> Result<String, String> {
+        ensure_selected(chain_id)?;
+        let endpoint = verified_endpoint(chain_id).await.map_err(|_| "wallet_fee_unavailable".to_owned())?;
+        let rpc = endpoint.clone();
+        let from = self.address();
+        let prepared = match prepare_transaction_with(chain_id, to, "0x0", data, endpoint, from.clone(), |method, params| rpc_call_at(&rpc, method, params), Instant::now).await {
+            Ok(prepared) => prepared,
+            Err(error) => {
+                let empty = rpc_call_at(&rpc, "eth_getBalance", json!([from.as_str(), "latest"])).await.ok().and_then(|v| fee_quantity(&v).ok()) == Some(0);
+                return Err(if empty { "market_gas_insufficient".into() } else { error });
+            }
+        };
+        let balance = fee_quantity(&rpc_call_at(&prepared.endpoint, "eth_getBalance", json!([from.as_str(), "latest"])).await.map_err(|_| "wallet_fee_unavailable")?)?;
+        ensure_gas_covered(balance, prepared.fees.value_and_execution_cap)?;
+        let ep = &rpc;
+        execute_persisting(&prepared, || async {
+            let nonce = fee_quantity_u64(&rpc_call_at(ep, "eth_getTransactionCount", json!([from.as_str(), "pending"])).await?)?;
+            Ok((from.clone(), nonce))
+        }, |prepared| sign_prepared(prepared, &self.0), |hash| persist(hash), |raw| async move {
+            rpc_call_at(ep, "eth_sendRawTransaction", json!([hex_encode(&raw)])).await?
+                .as_str().map(str::to_owned).ok_or_else(|| "rpc_bad_response".to_owned())
+        }, Instant::now).await
+    }
+}
+
+#[cfg(test)]
+mod ai_account_tests {
+    use super::*;
+
+    const WORDS: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+
+    fn seed() -> Vec<u8> {
+        bip39::Mnemonic::parse_in_normalized(bip39::Language::English, WORDS).unwrap().to_seed("").to_vec()
+    }
+
+    #[test]
+    fn the_derivation_matches_the_published_account_zero_vector() {
+        // The standard "abandon ... about" account at m/44'/60'/0'/0/0 (MetaMask, Ledger Live): 0x9858EfFD...EaEda94.
+        let known = derive_at(&seed(), &[(44, true), (60, true), (0, true), (0, false), (0, false)]).unwrap();
+        assert_eq!(known.address(), "0x9858effd232b4033e47d90003d41ec34ecaeda94");
+    }
+
+    #[test]
+    fn the_ai_account_is_its_own_account_and_a_hook_that_shows_no_key() {
+        let ai = derive_ai_account(&seed()).unwrap();
+        let again = derive_ai_account(&seed()).unwrap();
+        assert_eq!(ai.address(), again.address());
+        assert_ne!(ai.address(), "0x9858effd232b4033e47d90003d41ec34ecaeda94");
+        assert!(ai.address().starts_with("0x") && ai.address().len() == 42);
+        let shown = format!("{ai:?}");
+        assert_eq!(shown, "AiAccount(..)");
+        // The hook returns no key bytes: nothing in it is `pub fn`, and no function of it returns a key type or byte array.
+        let source = include_str!("desktop_wallet.rs");
+        let hook = source.split("// ------------------------------------------------------------ AI account hook").nth(1).unwrap().split("#[cfg(test)]\nmod ai_account_tests").next().unwrap();
+        assert!(!hook.contains("pub fn") && !hook.contains("to_bytes") && !hook.contains("-> SigningKey") && !hook.contains("-> [u8"));
+    }
+
+    #[test]
+    fn the_ai_account_personal_signs_only_a_delivery_proof_text() {
+        let ai = derive_ai_account(&seed()).unwrap();
+        let escrow = format!("0x{}", "ab".repeat(32));
+        let text = format!("hub-p2p-delivery-v1\nchain 43113\nescrow {escrow}\nto peerKeyA");
+        let signature = ai.sign_delivery_proof(&text).unwrap();
+        assert_eq!(signature.len(), 132);
+        for bad in [
+            "hello".to_owned(),
+            "login to example.com".to_owned(),
+            text.replace("hub-p2p-delivery-v1\n", ""),
+            format!("{text}\nextra line"),
+            format!("x{text}"),
+            format!("hub-p2p-delivery-v1\nchain 43113\nescrow 0x12\nto peerKeyA"),
+            format!("hub-p2p-delivery-v1\nchain x\nescrow {escrow}\nto peerKeyA"),
+            format!("hub-p2p-delivery-v1\nchain 1\nescrow {escrow}\nto "),
+            String::new(),
+        ] {
+            assert_eq!(ai.sign_delivery_proof(&bad), Err("ai_signature_refused".to_owned()), "{bad:?}");
+        }
+    }
+
+    fn terms_typed(chain: u64, escrow: &str, token: &str, bps: u64) -> Value {
+        json!({
+            "types": {
+                "EIP712Domain": [{ "name": "name", "type": "string" }, { "name": "version", "type": "string" }, { "name": "chainId", "type": "uint256" }, { "name": "verifyingContract", "type": "address" }],
+                "ReferralTerms": [{ "name": "contractId", "type": "bytes32" }, { "name": "token", "type": "address" }, { "name": "price", "type": "uint128" }, { "name": "referralBps", "type": "uint16" }, { "name": "deadline", "type": "uint48" }],
+            },
+            "primaryType": "ReferralTerms",
+            "domain": { "name": "JKAMMA Goods Escrow", "version": "2", "chainId": chain, "verifyingContract": escrow },
+            "message": { "contractId": format!("0x{}", "ab".repeat(32)), "token": token, "price": "1000", "referralBps": bps, "deadline": 1_900_000_000u64 },
+        })
+    }
+
+    #[test]
+    fn the_ai_account_signs_only_the_referral_terms_type_with_the_escrow_chain_and_token_pinned() {
+        let ai = derive_ai_account(&seed()).unwrap();
+        let (escrow, token) = ("0x3333333333333333333333333333333333333333", "0xd0a8511c75715e633f5f2cebf2556bd305322bd4");
+        let refused = Err("ai_signature_refused".to_owned());
+        // The shape passes; only the unselected chain stops it here (the selected chain is the wallet's, not the test's).
+        let good = ai.sign_referral_terms(&terms_typed(43113, escrow, token, 500), 43113, escrow, token);
+        assert_ne!(good, refused);
+        // Wrong escrow, chain, token, rate above 100%, extra fields, another primary type or another domain are all refused.
+        assert_eq!(ai.sign_referral_terms(&terms_typed(43113, "0x4444444444444444444444444444444444444444", token, 500), 43113, escrow, token), refused);
+        assert_eq!(ai.sign_referral_terms(&terms_typed(1, escrow, token, 500), 43113, escrow, token), refused);
+        assert_eq!(ai.sign_referral_terms(&terms_typed(43113, escrow, "0x4444444444444444444444444444444444444444", 500), 43113, escrow, token), refused);
+        assert_eq!(ai.sign_referral_terms(&terms_typed(43113, escrow, token, 10_001), 43113, escrow, token), refused);
+        let mut extra = terms_typed(43113, escrow, token, 500);
+        extra["message"]["spender"] = json!("0x1");
+        assert_eq!(ai.sign_referral_terms(&extra, 43113, escrow, token), refused);
+        let mut other = terms_typed(43113, escrow, token, 500);
+        other["primaryType"] = json!("Mail");
+        assert_eq!(ai.sign_referral_terms(&other, 43113, escrow, token), refused);
+        let mut named = terms_typed(43113, escrow, token, 500);
+        named["domain"]["name"] = json!("Other");
+        assert_eq!(ai.sign_referral_terms(&named, 43113, escrow, token), refused);
+        let mut types = terms_typed(43113, escrow, token, 500);
+        types["types"]["ReferralTerms"].as_array_mut().unwrap().pop();
+        assert_eq!(ai.sign_referral_terms(&types, 43113, escrow, token), refused);
+        let transfer = json!({ "primaryType": "TransferWithAuthorization", "domain": { "chainId": 43113 }, "types": {}, "message": {} });
+        assert_eq!(ai.sign_referral_terms(&transfer, 43113, escrow, token), refused);
+    }
+
+    #[test]
+    fn typed_data_signing_refuses_permit_families_and_an_unselected_chain() {
+        let ai = derive_ai_account(&seed()).unwrap();
+        let permit = json!({ "primaryType": "Permit", "domain": { "chainId": 43113 }, "types": { "Permit": [] }, "message": {} });
+        assert_eq!(ai.sign_typed(&permit), Err("wallet_permit_unsupported".to_owned()));
+        let other = json!({ "primaryType": "TransferWithAuthorization", "domain": { "name": "T", "version": "1", "chainId": 999_999, "verifyingContract": "0x0000000000000000000000000000000000000001" }, "types": { "EIP712Domain": [], "TransferWithAuthorization": [] }, "message": {} });
+        assert!(ai.sign_typed(&other).is_err());
+    }
+}
+
+/// Test keys for the ignored Fuji tests (byok/market_live.rs). Nothing here reads the wallet's own key.
+#[cfg(test)]
+pub(crate) mod testkey {
+    use super::*;
+
+    pub(crate) struct Key(SigningKey);
+
+    pub(crate) fn load(path: &str) -> Key {
+        let text = std::fs::read_to_string(path).expect("test key file");
+        let bytes = hex_decode_fixed::<32>(text.trim()).expect("test key form");
+        Key(SigningKey::from_slice(&bytes).expect("test key"))
+    }
+
+    impl Key {
+        pub(crate) fn address(&self) -> String {
+            address_of(&self.0)
+        }
+        pub(crate) fn sign_typed(&self, typed: &Value, only_chain: u64) -> Result<String, String> {
+            if typed_data_chain(typed)? != Some(only_chain) {
+                return Err("test_chain_only".into());
+            }
+            Ok(sign_digest(&self.0, &typed_data_digest(typed)?))
+        }
+        /// A fresh random key: it holds nothing and is never funded (the "no gas" case).
+        pub(crate) fn random() -> Key {
+            loop {
+                let bytes: [u8; 32] = rand::random();
+                if let Ok(key) = SigningKey::from_slice(&bytes) {
+                    return Key(key);
+                }
+            }
+        }
+        /// The AI account of a seed (`m/44'/60'/1'/0/0`), as a test key: the isolated Fuji trial signs with the same derivation.
+        pub(crate) fn ai_from_seed(seed: &[u8]) -> Key {
+            Key(derive_ai_account(seed).expect("ai account").0)
+        }
+        /// The AI account's one personal_sign (the delivery proof), through the same shape check as the real hook.
+        pub(crate) fn sign_delivery_proof(&self, text: &str) -> Result<String, String> {
+            AiAccount(self.0.clone()).sign_delivery_proof(text)
+        }
+        /// The AI account's seller-terms signature (`ReferralTerms`), through the same shape check as the real hook.
+        pub(crate) fn sign_referral_terms(&self, typed: &Value, chain_id: u64, escrow: &str, token: &str) -> Result<String, String> {
+            // The same shape check as the real hook; the device's selected network does not apply to a test key.
+            check_referral_terms_shape(typed, chain_id, escrow, token)?;
+            Ok(sign_digest(&self.0, &typed_data_digest(typed)?))
+        }
+        /// A plain native-coin transfer from a test key (funding the isolated trial accounts with gas). Only on `only_chain`.
+        pub(crate) async fn send_native(&self, chain_id: u64, only_chain: u64, to: &str, value_wei: u128) -> Result<String, String> {
+            if chain_id != only_chain {
+                return Err("test_chain_only".into());
+            }
+            let endpoint = verified_endpoint(chain_id).await?;
+            let rpc = endpoint.clone();
+            let value_hex = format!("0x{value_wei:x}");
+            let prepared = prepare_transaction_with(chain_id, to, &value_hex, "0x", endpoint, self.address(), |method, params| rpc_call_at(&rpc, method, params), Instant::now).await?;
+            let raw = sign_prepared(&prepared, &self.0);
+            rpc_call_at(&rpc, "eth_sendRawTransaction", json!([hex_encode(&raw)])).await?.as_str().map(str::to_owned).ok_or_else(|| "rpc_bad_response".to_owned())
+        }
+        pub(crate) async fn native_balance(&self, chain_id: u64, only_chain: u64) -> Result<u128, String> {
+            if chain_id != only_chain {
+                return Err("test_chain_only".into());
+            }
+            let endpoint = verified_endpoint(chain_id).await?;
+            fee_quantity(&rpc_call_at(&endpoint, "eth_getBalance", json!([self.address().as_str(), "latest"])).await?)
+        }
+        /// Like `send_contract_confirmed_prebroadcast` without the confirmation modal: the same fee snapshot, the same gas
+        /// check (`market_gas_insufficient`, nothing sent), `persist` gets the hash before the broadcast.
+        pub(crate) async fn send_prebroadcast(&self, chain_id: u64, only_chain: u64, to: &str, data: &str, persist: &(dyn Fn(&str) -> Result<(), String> + Sync)) -> Result<String, String> {
+            if chain_id != only_chain {
+                return Err("test_chain_only".into());
+            }
+            let endpoint = verified_endpoint(chain_id).await.map_err(|_| "wallet_fee_unavailable")?;
+            let rpc = endpoint.clone();
+            let prepared = match prepare_transaction_with(chain_id, to, "0x0", data, endpoint, self.address(), |method, params| rpc_call_at(&rpc, method, params), Instant::now).await {
+                Ok(prepared) => prepared,
+                Err(error) => {
+                    // Same mapping as send_contract_confirmed_prebroadcast: no native coin at all means the gas is missing.
+                    let zero = rpc_call_at(&rpc, "eth_getBalance", json!([self.address().as_str(), "latest"])).await.ok().and_then(|v| fee_quantity(&v).ok()) == Some(0);
+                    return Err(if zero { "market_gas_insufficient".into() } else { error });
+                }
+            };
+            let balance = fee_quantity(&rpc_call_at(&prepared.endpoint, "eth_getBalance", json!([prepared.from.as_str(), "latest"])).await.map_err(|_| "wallet_fee_unavailable")?)?;
+            ensure_gas_covered(balance, prepared.fees.value_and_execution_cap)?;
+            let from = self.address();
+            let ep = &rpc;
+            execute_persisting(&prepared, || async {
+                let nonce = fee_quantity_u64(&rpc_call_at(ep, "eth_getTransactionCount", json!([from.as_str(), "pending"])).await?)?;
+                Ok((from.clone(), nonce))
+            }, |prepared| sign_prepared(prepared, &self.0), |hash| persist(hash), |raw| async move {
+                rpc_call_at(ep, "eth_sendRawTransaction", json!([hex_encode(&raw)])).await?
+                    .as_str().map(str::to_owned).ok_or_else(|| "rpc_bad_response".to_owned())
+            }, Instant::now).await
+        }
+        pub(crate) async fn send(&self, chain_id: u64, only_chain: u64, to: &str, data: &str) -> Result<String, String> {
+            if chain_id != only_chain {
+                return Err("test_chain_only".into());
+            }
+            let endpoint = verified_endpoint(chain_id).await?;
+            let rpc = endpoint.clone();
+            let prepared = prepare_transaction_with(chain_id, to, "0x0", data, endpoint, self.address(), |method, params| rpc_call_at(&rpc, method, params), Instant::now).await?;
+            let raw = sign_prepared(&prepared, &self.0);
+            rpc_call_at(&rpc, "eth_sendRawTransaction", json!([hex_encode(&raw)])).await?.as_str().map(str::to_owned).ok_or_else(|| "rpc_bad_response".to_owned())
+        }
+    }
+}
+
+// ------------------------------------------------------------ x402 auto-approve (device only)
+
+/// The auto-approve budget (AGENTS.md, owner-approved 2026-11-04; per token since 2026-12-07): per token, a per-payment limit
+/// and a per-day limit, both in that token's own atomic units, kept only in `wallet-auto-approve.json` on this device. A token
+/// is `"<chainId>:<0x lowercase address>"` (the zero address is the chain's native coin). A payment inside both signs without a
+/// prompt (it still appears in the wallet's history); anything over either prompts as usual. Hub never sets, raises or reads
+/// these values, and they are never converted or summed across tokens. With nothing set (the default) every payment prompts.
+/// The per-day figure counts what was signed silently today (device-local calendar day).
+///
+/// A file written before 2026-12-07 keyed the limits and the day's spend by symbol (USDC, JPYC, EURC, AVAX). On load each such
+/// entry becomes one entry per (chain, token) the API market tables know for that symbol, with the same figures; an unknown
+/// symbol or a malformed figure is dropped, so a file that cannot be read gives no limit and every payment prompts.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct AutoApprove {
+    /// token key -> (per payment, per day)
+    limits: std::collections::BTreeMap<String, (u128, u128)>,
+    /// token key -> (symbol, decimals), shown on this device's own settings screen only; never used to decide anything
+    meta: std::collections::BTreeMap<String, (String, u8)>,
+    day: String,
+    spent: std::collections::BTreeMap<String, u128>,
+    /// Agent purchases (AGENTS.md, owner-approved 2026-12-07): may an AI agent's checked Hub marketplace purchase of a digital
+    /// good or service use these same limits? Its own switch, separate from the API market, off unless set to `true`.
+    agent: bool,
+}
+
+fn meta_symbol_ok(symbol: &str) -> bool {
+    !symbol.is_empty() && symbol.len() <= 12 && symbol.bytes().all(|b| b.is_ascii_graphic())
+}
+
+impl AutoApprove {
+    fn parse(text: &str) -> AutoApprove {
+        let value: Value = serde_json::from_str(text).unwrap_or(Value::Null);
+        let number = |v: &Value| v.as_str().filter(|s| !s.is_empty() && s.len() <= 39 && s.bytes().all(|b| b.is_ascii_digit())).and_then(|s| s.parse::<u128>().ok());
+        let mut out = AutoApprove { agent: value.get("agentPurchases") == Some(&Value::Bool(true)), ..AutoApprove::default() };
+        out.day = value.get("day").and_then(Value::as_str).unwrap_or("").to_owned();
+        let limits = value.get("limits").and_then(Value::as_object);
+        // Entries already keyed by token first, then the old symbol-keyed ones (which never override a token entry).
+        for (key, limit) in limits.into_iter().flatten() {
+            let (Some(per_payment), Some(per_day)) = (number(&limit["perPayment"]), number(&limit["perDay"])) else { continue };
+            if crate::run_budget::parse_token_key(key).is_none() {
+                continue;
+            }
+            out.limits.insert(key.clone(), (per_payment, per_day));
+            if let (Some(symbol), Some(decimals)) = (limit["symbol"].as_str().filter(|s| meta_symbol_ok(s)), limit["decimals"].as_u64().filter(|d| *d <= 36)) {
+                out.meta.insert(key.clone(), (symbol.to_owned(), decimals as u8));
+            }
+        }
+        for (key, amount) in value.get("spent").and_then(Value::as_object).into_iter().flatten() {
+            if let (Some(amount), true) = (number(amount), crate::run_budget::parse_token_key(key).is_some()) {
+                out.spent.insert(key.clone(), amount);
+            }
+        }
+        for (symbol, limit) in limits.into_iter().flatten() {
+            let Some(canonical) = crate::run_budget::ASSETS.iter().copied().find(|a| a.eq_ignore_ascii_case(symbol)) else { continue };
+            let (Some(per_payment), Some(per_day)) = (number(&limit["perPayment"]), number(&limit["perDay"])) else { continue };
+            for (chain_id, token, name, decimals) in crate::byok::market::market_token_keys(canonical) {
+                let Some(key) = crate::run_budget::token_key(chain_id, &token) else { continue };
+                out.limits.entry(key.clone()).or_insert((per_payment, per_day));
+                out.meta.entry(key).or_insert((name.to_owned(), decimals));
+            }
+        }
+        for (symbol, amount) in value.get("spent").and_then(Value::as_object).into_iter().flatten() {
+            let Some(canonical) = crate::run_budget::ASSETS.iter().copied().find(|a| a.eq_ignore_ascii_case(symbol)) else { continue };
+            let Some(amount) = number(amount) else { continue };
+            for (chain_id, token, _, _) in crate::byok::market::market_token_keys(canonical) {
+                if let Some(key) = crate::run_budget::token_key(chain_id, &token) {
+                    out.spent.entry(key).or_insert(amount);
+                }
+            }
+        }
+        out
+    }
+
+    fn to_json(&self) -> Value {
+        let limits: serde_json::Map<String, Value> = self
+            .limits
+            .iter()
+            .map(|(key, (p, d))| {
+                let mut entry = json!({ "perPayment": p.to_string(), "perDay": d.to_string() });
+                if let Some((symbol, decimals)) = self.meta.get(key) {
+                    entry["symbol"] = json!(symbol);
+                    entry["decimals"] = json!(decimals);
+                }
+                (key.clone(), entry)
+            })
+            .collect();
+        let spent: serde_json::Map<String, Value> = self.spent.iter().map(|(s, a)| (s.clone(), json!(a.to_string()))).collect();
+        json!({ "limits": limits, "day": self.day, "spent": spent, "agentPurchases": self.agent })
+    }
+
+    fn spent_on(&self, today: &str, key: &str) -> u128 {
+        if self.day == today { self.spent.get(key).copied().unwrap_or(0) } else { 0 }
+    }
+
+    /// `None`: no limit set for this token. `Some(true)`: inside both limits.
+    fn question(&self, today: &str, key: &str, atomic: u128) -> Option<bool> {
+        let (per_payment, per_day) = self.limits.get(key).copied().filter(|(p, d)| *p > 0 && *d > 0)?;
+        Some(atomic > 0 && atomic <= per_payment && self.spent_on(today, key).saturating_add(atomic) <= per_day)
+    }
+
+    fn record(&mut self, today: &str, key: &str, atomic: u128) {
+        if self.day != today {
+            self.day = today.to_owned();
+            self.spent.clear();
+        }
+        let sum = self.spent.get(key).copied().unwrap_or(0).saturating_add(atomic);
+        self.spent.insert(key.to_owned(), sum);
+    }
+}
+
+static AUTO_APPROVE_LOCK: Mutex<()> = Mutex::new(());
+
+#[cfg(not(test))]
+fn auto_approve_path() -> Option<std::path::PathBuf> {
+    let base = std::env::var_os("APPDATA").or_else(|| std::env::var_os("HOME"))?;
+    Some(std::path::PathBuf::from(base).join("jkamma-hub").join("wallet-auto-approve.json"))
+}
+
+/// Tests never read or write the real file.
+#[cfg(test)]
+fn auto_approve_path() -> Option<std::path::PathBuf> { None }
+
+fn auto_today() -> String {
+    chrono::Local::now().format("%Y-%m-%d").to_string()
+}
+
+fn auto_load(path: &std::path::Path) -> AutoApprove {
+    std::fs::read_to_string(path).map(|text| AutoApprove::parse(&text)).unwrap_or_default()
+}
+
+fn auto_save(path: &std::path::Path, state: &AutoApprove) -> Result<(), String> {
+    let directory = path.parent().ok_or("wallet_settings_unavailable")?;
+    std::fs::create_dir_all(directory).map_err(|_| "wallet_settings_unavailable".to_owned())?;
+    let temporary = path.with_extension("json.tmp");
+    std::fs::write(&temporary, state.to_json().to_string()).map_err(|_| "wallet_settings_unavailable".to_owned())?;
+    std::fs::rename(&temporary, path).map_err(|_| "wallet_settings_unavailable".to_owned())
+}
+
+/// The token key of a (chain, token) pair; the token is an address or `native`.
+fn auto_key(chain_id: u64, token: &str) -> Result<String, String> {
+    crate::run_budget::token_key(chain_id, token).ok_or_else(|| "market_request_invalid".to_owned())
+}
+
+/// Sets the limits of one token. For the four tokens the API market knows the per-call hard cap still clamps them (per payment
+/// at the cap, per day at ten times it); any other token takes the user's own positive figures. 0 for either removes them.
+/// `symbol` and `decimals` are what two RPC hosts agreed on, kept for this device's settings screen.
+fn auto_set_at(path: &std::path::Path, chain_id: u64, token: &str, per_payment: u128, per_day: u128, symbol: &str, decimals: u8) -> Result<(), String> {
+    let key = auto_key(chain_id, token)?;
+    let _guard = AUTO_APPROVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut state = auto_load(path);
+    if per_payment == 0 || per_day == 0 {
+        state.limits.remove(&key);
+        state.meta.remove(&key);
+        return auto_save(path, &state);
+    }
+    if !meta_symbol_ok(symbol) || decimals > 36 {
+        return Err("market_request_invalid".into());
+    }
+    let (per_payment, per_day) = match crate::byok::market::symbol_of_token(chain_id, &key[key.find(':').map_or(0, |i| i + 1)..]).and_then(crate::byok::market::hard_cap_of) {
+        Some(hard) => (per_payment.min(hard), per_day.min(hard.saturating_mul(10))),
+        None => (per_payment, per_day),
+    };
+    state.limits.insert(key.clone(), (per_payment, per_day));
+    state.meta.insert(key, (symbol.to_owned(), decimals));
+    auto_save(path, &state)
+}
+
+fn auto_remove_at(path: &std::path::Path, chain_id: u64, token: &str) -> Result<(), String> {
+    let key = auto_key(chain_id, token)?;
+    let _guard = AUTO_APPROVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut state = auto_load(path);
+    state.limits.remove(&key);
+    state.meta.remove(&key);
+    auto_save(path, &state)
+}
+
+/// Sets this device's auto-approve limits for one token. Device-only; only the bundled window may call it (the command that
+/// does is not Hub-reachable).
+pub fn auto_approve_set(chain_id: u64, token: &str, per_payment: u128, per_day: u128, symbol: &str, decimals: u8) -> Result<(), String> {
+    let path = auto_approve_path().ok_or("wallet_settings_unavailable")?;
+    auto_set_at(&path, chain_id, token, per_payment, per_day, symbol, decimals)
+}
+
+/// Removes this device's limits of one token.
+pub fn auto_approve_remove(chain_id: u64, token: &str) -> Result<(), String> {
+    let path = auto_approve_path().ok_or("wallet_settings_unavailable")?;
+    auto_remove_at(&path, chain_id, token)
+}
+
+fn auto_list_at(path: &std::path::Path) -> Vec<Value> {
+    let _guard = AUTO_APPROVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let state = auto_load(path);
+    state
+        .limits
+        .iter()
+        .filter_map(|(key, (per_payment, per_day))| {
+            let (chain_id, token) = crate::run_budget::parse_token_key(key)?;
+            let (symbol, decimals) = state.meta.get(key).cloned().unwrap_or_default();
+            Some(json!({ "chainId": chain_id, "token": token, "symbol": symbol, "decimals": decimals, "perPayment": per_payment.to_string(), "perDay": per_day.to_string() }))
+        })
+        .collect()
+}
+
+/// The tokens with limits, for this device's own settings screen (the bundled window only; never Hub, never an agent tool).
+pub fn auto_approve_list() -> Vec<Value> {
+    auto_approve_path().map(|path| auto_list_at(&path)).unwrap_or_default()
+}
+
+/// Yes/no for a payment of `atomic` of a token: `Some(true)` it would sign without a prompt, `Some(false)` it would prompt,
+/// `None` no limit is set (callers say "unknown"). Never reveals the limits themselves.
+pub fn auto_approve_question(chain_id: u64, token: &str, atomic: u128) -> Option<bool> {
+    let path = auto_approve_path()?;
+    let key = auto_key(chain_id, token).ok()?;
+    let _guard = AUTO_APPROVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    auto_load(&path).question(&auto_today(), &key, atomic)
+}
+
+fn auto_sign_at<F: FnOnce() -> Result<String, String>>(path: &std::path::Path, today: &str, key: &str, atomic: u128, sign: F) -> Result<Option<String>, String> {
+    let _guard = AUTO_APPROVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut state = auto_load(path);
+    if state.question(today, key, atomic) != Some(true) {
+        return Ok(None);
+    }
+    // The day's spend is written before the signature leaves this function: a failed write signs nothing.
+    state.record(today, key, atomic);
+    auto_save(path, &state)?;
+    sign().map(Some)
+}
+
+/// Signs `typed_data` WITHOUT a prompt when `atomic` of the token (`chain_id`, `token`) is inside both of this device's
+/// auto-approve limits; `Ok(None)` means the caller must prompt. The selected chain is still enforced. `symbol` is only for the
+/// history line.
+pub fn try_auto_approved_typed(typed_data: &Value, chain_id: u64, token: &str, symbol: &str, atomic: u128) -> Result<Option<String>, String> {
+    let Some(path) = auto_approve_path() else { return Ok(None) };
+    let Ok(key) = auto_key(chain_id, token) else { return Ok(None) };
+    if auto_load(&path).question(&auto_today(), &key, atomic) != Some(true) {
+        return Ok(None);
+    }
+    ensure_typed_data_chain(typed_data)?;
+    auto_typed_at(&path, &auto_today(), typed_data, &key, symbol, atomic, sign_typed_data)
+}
+
+/// `auto_sign_at` for a typed-data payment. The wallet history entry (amount, asset, payee as the prompt shows it, time) is
+/// written after the day's spend and before the signature exists: a failed write signs nothing.
+fn auto_typed_at<F: FnOnce(&Value) -> Result<String, String>>(path: &std::path::Path, today: &str, typed_data: &Value, key: &str, symbol: &str, atomic: u128, sign: F) -> Result<Option<String>, String> {
+    let history = payment_history_path(path);
+    let line = payment_history_line("auto", symbol, atomic, typed_data, &payment_history_time());
+    auto_sign_at(path, today, key, atomic, || {
+        append_payment_history(&history, &line)?;
+        sign(typed_data)
+    })
+}
+
+/// The wallet's own record of payment signatures (x402 and prepaid-channel vouchers), next to the auto-approve file on this
+/// device only: `kind` is `auto` (signed inside the auto-approve budget, no prompt) or `approved` (the user confirmed the prompt).
+/// A line holds the time, kind, asset, amount, chain and the payee as the prompt shows it. Never a signature, key or typed data.
+fn payment_history_path(auto_approve_file: &std::path::Path) -> std::path::PathBuf {
+    auto_approve_file.with_file_name("wallet-payment-history.jsonl")
+}
+
+fn payment_history_time() -> String {
+    chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
+}
+
+fn payment_history_line(kind: &str, symbol: &str, atomic: u128, typed_data: &Value, time: &str) -> Value {
+    let payee = typed_data.pointer("/message/to").and_then(Value::as_str).or_else(|| typed_data.pointer("/domain/verifyingContract").and_then(Value::as_str))
+        .filter(|payee| payee.len() <= 64 && payee.bytes().all(|byte| byte.is_ascii_alphanumeric())).unwrap_or("");
+    let chain_id = typed_data.pointer("/domain/chainId").and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.parse().ok()))).unwrap_or(0);
+    json!({ "at": time, "kind": kind, "asset": symbol, "atomic": atomic.to_string(), "chainId": chain_id, "payee": payee })
+}
+
+fn append_payment_history(path: &std::path::Path, line: &Value) -> Result<(), String> {
+    use std::io::Write as _;
+    let unavailable = || "wallet_settings_unavailable".to_owned();
+    std::fs::create_dir_all(path.parent().ok_or_else(unavailable)?).map_err(|_| unavailable())?;
+    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(path).map_err(|_| unavailable())?;
+    file.write_all(format!("{line}\n").as_bytes()).and_then(|()| file.sync_all()).map_err(|_| unavailable())
+}
+
+/// Records a payment signature the user confirmed in the wallet prompt (best effort: the signature already exists).
+pub fn record_payment_signature(kind: &str, symbol: &str, atomic: u128, typed_data: &Value) {
+    let Some(path) = auto_approve_path() else { return };
+    let _guard = AUTO_APPROVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = append_payment_history(&payment_history_path(&path), &payment_history_line(kind, symbol, atomic, typed_data, &payment_history_time()));
+}
+
+/// The most recent payment signatures of this device, newest last (at most `limit`), for the wallet's history view.
+pub fn payment_history(limit: usize) -> Vec<Value> {
+    let Some(path) = auto_approve_path() else { return Vec::new() };
+    read_payment_history(&payment_history_path(&path), limit)
+}
+
+/// One page of the payment history, newest first: `{ rows, total, hasMore }`. `limit` is at most 100.
+pub fn payment_history_page(offset: usize, limit: usize) -> Value {
+    let Some(path) = auto_approve_path() else { return json!({ "rows": [], "total": 0, "hasMore": false }) };
+    payment_history_page_at(&payment_history_path(&path), offset, limit)
+}
+
+fn payment_history_page_at(path: &std::path::Path, offset: usize, limit: usize) -> Value {
+    let all = read_payment_history(path, 500);
+    let total = all.len();
+    let rows: Vec<Value> = all.into_iter().rev().skip(offset).take(limit.clamp(1, 100)).collect();
+    json!({ "rows": rows, "total": total, "hasMore": offset.saturating_add(rows.len()) < total })
+}
+
+fn read_payment_history(path: &std::path::Path, limit: usize) -> Vec<Value> {
+    let _guard = AUTO_APPROVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let mut rows: Vec<Value> = text.lines().filter_map(|line| serde_json::from_str(line).ok()).collect();
+    let skip = rows.len().saturating_sub(limit.min(500));
+    rows.drain(..skip);
+    rows
+}
+
+// ------------------------------------------------------------ agent purchases (device only)
+
+fn agent_set_at(path: &std::path::Path, on: bool) -> Result<(), String> {
+    let _guard = AUTO_APPROVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut state = auto_load(path);
+    state.agent = on;
+    auto_save(path, &state)
+}
+
+/// Turns agent purchases on or off on this device (off by default). Only the bundled window may call it.
+pub fn agent_purchases_set(on: bool) -> Result<(), String> {
+    let path = auto_approve_path().ok_or("wallet_settings_unavailable")?;
+    agent_set_at(&path, on)
+}
+
+/// Is the agent-purchase switch on? A missing or unreadable file is off.
+pub fn agent_purchases_enabled() -> bool {
+    let Some(path) = auto_approve_path() else { return false };
+    let _guard = AUTO_APPROVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    auto_load(&path).agent
+}
+
+/// The wallet history line of one agent purchase: kind `agent`, the symbol, the token, the quoted amount, the chain and the
+/// pinned payment contract as payee. Never an order id, a signature or calldata.
+fn agent_history_line(purchase: &crate::agent_shop::VerifiedPurchase, time: &str) -> Value {
+    json!({ "at": time, "kind": "agent", "asset": purchase.symbol(), "token": purchase.token(), "atomic": purchase.atomic().to_string(), "chainId": purchase.chain_id(), "payee": purchase.contract() })
+}
+
+/// Admits one checked agent purchase to the silent path, or not. `Ok(true)` only when the agent switch is on and the amount is
+/// inside both auto-approve limits of its token (chain, address); then the day's spend and the wallet history line are written,
+/// in that order, before anything is signed. `Ok(false)`: the caller prompts. `Err`: a write failed, nothing may be signed silently.
+fn agent_admit_at(path: &std::path::Path, today: &str, purchase: &crate::agent_shop::VerifiedPurchase, time: &str) -> Result<bool, String> {
+    let Some(key) = crate::run_budget::token_key(purchase.chain_id(), purchase.token()) else { return Ok(false) };
+    let _guard = AUTO_APPROVE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let mut state = auto_load(path);
+    if !state.agent || state.question(today, &key, purchase.atomic()) != Some(true) {
+        return Ok(false);
+    }
+    state.record(today, &key, purchase.atomic());
+    auto_save(path, &state)?;
+    append_payment_history(&payment_history_path(path), &agent_history_line(purchase, time))?;
+    Ok(true)
+}
+
+/// Sends a checked agent purchase (`agent_shop::verify_purchase` and the chain check built it: pinned contract, exact approval
+/// for an ERC-20, exact amount, the token the seller priced, digital or service item) WITHOUT a prompt when the agent switch is
+/// on and the amount fits the auto-approve limits of that token. `Ok(None)` means the caller must use the normal confirmed path
+/// instead; nothing was signed. The selected chain is never switched here. Each call waits for `mined` before the next one is
+/// prepared. A native payment sends the amount as the transaction's value.
+pub async fn send_agent_purchase<W, F>(purchase: &crate::agent_shop::VerifiedPurchase, mined: W) -> Result<Option<Vec<String>>, String>
+where
+    W: Fn(String) -> F,
+    F: std::future::Future<Output = Result<(), String>>,
+{
+    let Some(path) = auto_approve_path() else { return Ok(None) };
+    if ensure_selected(purchase.chain_id()).is_err() {
+        return Ok(None);
+    }
+    let _operation = confirmation_admission(&CONFIRMED_OPERATION)?;
+    let calls = purchase.calls();
+    // The first transaction is prepared before admission: a fee or RPC failure counts nothing against the budget.
+    let (first, key) = prepare_transaction(purchase.chain_id(), &calls[0].0, &calls[0].1, &calls[0].2).await?;
+    if !first.from.eq_ignore_ascii_case(purchase.payer()) {
+        return Ok(None);
+    }
+    match agent_admit_at(&path, &auto_today(), purchase, &payment_history_time()) {
+        Ok(true) => {}
+        Ok(false) | Err(_) => return Ok(None),
+    }
+    let mut hashes = Vec::with_capacity(calls.len());
+    let mut prepared = first;
+    for (index, (to, value, data)) in calls.iter().enumerate() {
+        if index > 0 {
+            prepared = prepare_transaction(purchase.chain_id(), to, value, data).await?.0;
+        }
+        let hash = send_prepared(&prepared, &key).await?;
+        mined(hash.clone()).await?;
+        hashes.push(hash);
+    }
+    Ok(Some(hashes))
+}
+
+#[cfg(test)]
+mod agent_purchase_tests {
+    use super::*;
+    use crate::agent_shop::tests_support::{native_verified, verified};
+
+    fn temp(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("wallet-agent-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir.join("wallet-auto-approve.json")
+    }
+
+    const T: &str = "2026-12-07T00:00:00Z";
+    const USDC_KEY: &str = "84532:0x036cbd53842c5426634e7929541ec2318f3dcf7e";
+    const NATIVE_KEY: &str = "84532:0x0000000000000000000000000000000000000000";
+    const USDC: &str = "0x036cbd53842c5426634e7929541ec2318f3dcf7e";
+    const ZERO: &str = "0x0000000000000000000000000000000000000000";
+
+    fn set_usdc(path: &std::path::Path, per_payment: u128, per_day: u128) {
+        auto_set_at(path, 84532, USDC, per_payment, per_day, "USDC", 6).unwrap();
+    }
+
+    #[test]
+    fn the_switch_is_off_by_default_and_survives_limit_changes() {
+        let path = temp("switch");
+        set_usdc(&path, 1_000_000, 5_000_000);
+        assert!(!auto_load(&path).agent);
+        assert_eq!(agent_admit_at(&path, "2026-12-07", &verified(1_000_000), T), Ok(false), "flag off: the purchase prompts");
+        agent_set_at(&path, true).unwrap();
+        set_usdc(&path, 2_000_000, 5_000_000);
+        assert!(auto_load(&path).agent, "setting a limit keeps the switch");
+        agent_set_at(&path, false).unwrap();
+        assert!(!auto_load(&path).agent);
+        assert!(read_payment_history(&payment_history_path(&path), 10).is_empty());
+    }
+
+    #[test]
+    fn a_token_without_its_own_limit_prompts_even_when_another_token_has_one() {
+        let path = temp("other-token");
+        set_usdc(&path, 1_000_000, 5_000_000);
+        agent_set_at(&path, true).unwrap();
+        assert_eq!(agent_admit_at(&path, "2026-12-07", &native_verified(1_000), T), Ok(false), "the chain's coin has no limit of its own");
+        auto_set_at(&path, 84532, "native", 10_000, 50_000, "ETH", 18).unwrap();
+        assert_eq!(agent_admit_at(&path, "2026-12-07", &native_verified(10_000), T), Ok(true));
+        let row = &read_payment_history(&payment_history_path(&path), 10)[0];
+        assert_eq!((row["asset"].as_str(), row["token"].as_str(), row["atomic"].as_str(), row["chainId"].as_u64()), (Some("ETH"), Some(ZERO), Some("10000"), Some(84532)));
+        assert_eq!(auto_load(&path).spent_on("2026-12-07", NATIVE_KEY), 10_000);
+        assert_eq!(auto_load(&path).spent_on("2026-12-07", USDC_KEY), 0, "tokens are never summed");
+    }
+
+    #[test]
+    fn over_the_per_payment_limit_prompts() {
+        let path = temp("per-payment");
+        set_usdc(&path, 1_000_000, 5_000_000);
+        agent_set_at(&path, true).unwrap();
+        assert_eq!(agent_admit_at(&path, "2026-12-07", &verified(1_000_001), T), Ok(false));
+        assert_eq!(auto_load(&path).spent_on("2026-12-07", USDC_KEY), 0);
+    }
+
+    #[test]
+    fn over_the_per_day_limit_prompts_and_the_api_market_shares_the_day() {
+        let path = temp("per-day");
+        set_usdc(&path, 1_000_000, 1_500_000);
+        agent_set_at(&path, true).unwrap();
+        // An API-market payment earlier today counts against the same day.
+        assert_eq!(auto_sign_at(&path, "2026-12-07", USDC_KEY, 1_000_000, || Ok("sig".into())).unwrap(), Some("sig".into()));
+        assert_eq!(agent_admit_at(&path, "2026-12-07", &verified(600_000), T), Ok(false), "1.6 > the per-day 1.5");
+        assert_eq!(agent_admit_at(&path, "2026-12-07", &verified(500_000), T), Ok(true));
+        assert_eq!(agent_admit_at(&path, "2026-12-07", &verified(1), T), Ok(false), "the day is used up");
+    }
+
+    #[test]
+    fn a_history_write_failure_admits_nothing() {
+        let path = temp("history-blocked");
+        set_usdc(&path, 1_000_000, 5_000_000);
+        agent_set_at(&path, true).unwrap();
+        std::fs::create_dir_all(payment_history_path(&path)).unwrap();
+        assert_eq!(agent_admit_at(&path, "2026-12-07", &verified(1_000), T), Err("wallet_settings_unavailable".to_owned()));
+    }
+
+    #[test]
+    fn an_admitted_purchase_is_in_the_history_as_agent_before_anything_is_signed() {
+        let path = temp("ok");
+        set_usdc(&path, 1_000_000, 5_000_000);
+        agent_set_at(&path, true).unwrap();
+        let purchase = verified(250_000);
+        assert_eq!(agent_admit_at(&path, "2026-12-07", &purchase, T), Ok(true));
+        let rows = read_payment_history(&payment_history_path(&path), 10);
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0]["kind"].as_str(), rows[0]["asset"].as_str(), rows[0]["atomic"].as_str(), rows[0]["token"].as_str()), (Some("agent"), Some("USDC"), Some("250000"), Some(USDC)));
+        assert_eq!(rows[0]["chainId"], 84532);
+        assert_eq!(rows[0]["payee"], purchase.contract());
+        assert_eq!(auto_load(&path).spent_on("2026-12-07", USDC_KEY), 250_000);
+    }
+}
+
+/// Declines the confirmation that is open right now, if any (a run was cancelled while its payment prompt was showing).
+pub fn decline_open_confirmation() {
+    let id = PENDING.lock().unwrap_or_else(|e| e.into_inner()).as_ref().map(|p| p.id.clone());
+    if let Some(id) = id {
+        decline_pending(&id);
+    }
+}
+
+#[cfg(test)]
+mod auto_approve_tests {
+    use super::*;
+
+    const USDC_KEY: &str = "84532:0x036cbd53842c5426634e7929541ec2318f3dcf7e";
+    const USDC: &str = "0x036cbd53842c5426634e7929541ec2318f3dcf7e";
+    const AVAX_USDC: &str = "0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e";
+    const AVAX_USDC_KEY: &str = "43114:0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e";
+    const JPYC: &str = "0xe7c3d8c9a439fede00d2600032d5db0be71c3c29";
+    const UNKNOWN: &str = "0x7777777777777777777777777777777777777777";
+
+    fn temp(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("wallet-auto-{}-{name}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir.join("wallet-auto-approve.json")
+    }
+
+    fn set(path: &std::path::Path, chain: u64, token: &str, per_payment: u128, per_day: u128) {
+        auto_set_at(path, chain, token, per_payment, per_day, "TST", 6).unwrap();
+    }
+
+    #[test]
+    fn nothing_set_means_every_payment_prompts() {
+        let path = temp("none");
+        let ran = std::cell::Cell::new(false);
+        let out = auto_sign_at(&path, "2026-11-30", USDC_KEY, 1, || { ran.set(true); Ok("sig".into()) }).unwrap();
+        assert_eq!(out, None);
+        assert!(!ran.get());
+        assert_eq!(auto_load(&path).question("2026-11-30", USDC_KEY, 1), None);
+    }
+
+    #[test]
+    fn a_payment_over_the_per_payment_or_per_day_limit_prompts_and_tokens_never_mix() {
+        let path = temp("limits");
+        set(&path, 84532, "0x036CbD53842c5426634e7929541eC2318f3dCF7e", 1_000_000, 2_500_000);
+        let sign = || Ok::<String, String>("sig".into());
+        assert_eq!(auto_sign_at(&path, "2026-11-30", USDC_KEY, 1_000_001, sign).unwrap(), None, "over the per-payment limit");
+        assert_eq!(auto_sign_at(&path, "2026-11-30", USDC_KEY, 1_000_000, sign).unwrap(), Some("sig".into()));
+        assert_eq!(auto_sign_at(&path, "2026-11-30", USDC_KEY, 1_000_000, sign).unwrap(), Some("sig".into()));
+        assert_eq!(auto_sign_at(&path, "2026-11-30", USDC_KEY, 600_000, sign).unwrap(), None, "2.6 > the per-day 2.5");
+        assert_eq!(auto_sign_at(&path, "2026-11-30", USDC_KEY, 500_000, sign).unwrap(), Some("sig".into()));
+        assert_eq!(auto_sign_at(&path, "2026-11-30", USDC_KEY, 1, sign).unwrap(), None, "the day is used up");
+        assert_eq!(auto_sign_at(&path, "2026-11-30", AVAX_USDC_KEY, 1, sign).unwrap(), None, "the same symbol on another chain has no limit of its own");
+        assert_eq!(auto_sign_at(&path, "2026-12-01", USDC_KEY, 1_000_000, sign).unwrap(), Some("sig".into()), "a new day starts at zero");
+        let saved = auto_load(&path);
+        assert_eq!(saved.spent.get(USDC_KEY), Some(&1_000_000));
+    }
+
+    #[test]
+    fn a_token_the_market_does_not_know_takes_the_users_own_figures_unclamped() {
+        let path = temp("unknown-token");
+        set(&path, 8453, UNKNOWN, u128::MAX, u128::MAX);
+        assert_eq!(auto_load(&path).limits[&format!("8453:{UNKNOWN}")], (u128::MAX, u128::MAX));
+        assert_eq!(auto_set_at(&path, 8453, "not-an-address", 1, 1, "TST", 6).unwrap_err(), "market_request_invalid");
+        assert_eq!(auto_set_at(&path, 0, UNKNOWN, 1, 1, "TST", 6).unwrap_err(), "market_request_invalid");
+        assert_eq!(auto_set_at(&path, 8453, UNKNOWN, 1, 1, "", 6).unwrap_err(), "market_request_invalid", "no symbol read from the chain, nothing saved");
+        auto_remove_at(&path, 8453, UNKNOWN).unwrap();
+        assert!(auto_load(&path).limits.is_empty());
+        // list: symbol, decimals and the figures in the token's own units
+        set(&path, 8453, UNKNOWN, 5, 9);
+        let list = auto_list_at(&path);
+        assert_eq!(list, vec![json!({ "chainId": 8453, "token": UNKNOWN, "symbol": "TST", "decimals": 6, "perPayment": "5", "perDay": "9" })]);
+    }
+
+    #[test]
+    fn the_old_symbol_keyed_file_migrates_to_the_same_answers() {
+        let path = temp("migrate");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        let old = json!({
+            "limits": {
+                "USDC": { "perPayment": "1000000", "perDay": "2500000" },
+                "JPYC": { "perPayment": "1000000000000000000", "perDay": "5000000000000000000" },
+                "AVAX": { "perPayment": "10", "perDay": "20" },
+                "DOGE": { "perPayment": "1", "perDay": "1" },
+                "EURC": { "perPayment": "abc", "perDay": "1" },
+            },
+            "day": "2026-12-07",
+            "spent": { "USDC": "1000000", "DOGE": "5" },
+            "agentPurchases": true,
+        });
+        std::fs::write(&path, old.to_string()).unwrap();
+        let state = auto_load(&path);
+        assert!(state.agent, "the switch carries over");
+        // USDC: the market's USDC on Avalanche (and the testnets) now carries the same figures and the same spend of the day
+        let before = |atomic: u128| Some(atomic > 0 && atomic <= 1_000_000 && 1_000_000 + atomic <= 2_500_000);
+        for atomic in [1u128, 500_000, 1_500_000, 1_500_001, 2_000_000] {
+            assert_eq!(state.question("2026-12-07", AVAX_USDC_KEY, atomic), before(atomic), "{atomic}");
+            assert_eq!(state.question("2026-12-07", USDC_KEY, atomic), before(atomic), "{atomic} on Base Sepolia");
+        }
+        assert_eq!(state.question("2026-12-08", AVAX_USDC_KEY, 1_000_000), Some(true), "a new day starts at zero");
+        assert_eq!(state.question("2026-12-07", &format!("43114:{JPYC}"), 5_000_000_000_000_000_000), Some(false), "per-payment limit of JPYC is 1");
+        assert_eq!(state.question("2026-12-07", "43114:0x0000000000000000000000000000000000000000", 10), Some(true), "AVAX is the native coin of Avalanche");
+        assert_eq!(state.meta[AVAX_USDC_KEY], ("USDC".to_owned(), 6));
+        assert!(state.limits.keys().all(|k| crate::run_budget::parse_token_key(k).is_some()), "no symbol key survives");
+        assert!(!state.limits.keys().any(|k| k.contains("DOGE")) && state.limits.len() == 3 + 2 + 2, "the unknown symbol and the malformed figure are dropped");
+        // saving writes only the new shape, and a second load gives the same state
+        auto_set_at(&path, 8453, UNKNOWN, 5, 9, "TST", 6).unwrap();
+        let raw: Value = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert!(raw["limits"].as_object().unwrap().keys().all(|k| k.contains(':')));
+        assert!(raw["spent"].as_object().unwrap().keys().all(|k| k.contains(':')));
+        assert_eq!(auto_load(&path).limits[AVAX_USDC_KEY], (1_000_000, 2_500_000));
+    }
+
+    #[test]
+    fn a_malformed_file_or_malformed_entries_fail_closed() {
+        let path = temp("malformed");
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        for text in ["{not json", "[]", "null", "{\"limits\": 7}", "{\"limits\": {\"USDC\": {\"perPayment\": 5}}}", "{\"limits\": {\"84532:0xZZ\": {\"perPayment\": \"1\", \"perDay\": \"1\"}}}"] {
+            std::fs::write(&path, text).unwrap();
+            let state = auto_load(&path);
+            assert!(state.limits.is_empty() && !state.agent, "{text}");
+            assert_eq!(state.question("2026-12-07", USDC_KEY, 1), None, "{text}");
+        }
+        assert_eq!(auto_load(&path.with_file_name("missing.json")).question("d", USDC_KEY, 1), None);
+        // a key with an uppercase address or a leading zero is not canonical and is dropped
+        std::fs::write(&path, json!({ "limits": { "84532:0x036CBD53842C5426634E7929541EC2318F3DCF7E": { "perPayment": "1", "perDay": "1" }, "084532:0x036cbd53842c5426634e7929541ec2318f3dcf7e": { "perPayment": "1", "perDay": "1" } } }).to_string()).unwrap();
+        assert!(auto_load(&path).limits.is_empty());
+    }
+
+    fn voucher_typed() -> Value {
+        json!({ "domain": { "chainId": 43114, "verifyingContract": "0x00000000000000000000000000000000000000c1" }, "message": { "to": "0x00000000000000000000000000000000000000a2", "value": "50000" } })
+    }
+
+    /// Reads the history file without the auto-approve lock (the signing closure runs while that lock is held).
+    fn raw_rows(path: &std::path::Path) -> Vec<Value> {
+        std::fs::read_to_string(path).unwrap_or_default().lines().filter_map(|line| serde_json::from_str(line).ok()).collect()
+    }
+
+    #[test]
+    fn the_history_page_is_newest_first_and_paged() {
+        let path = payment_history_path(&temp("history-page"));
+        let typed = json!({ "domain": { "chainId": 43113 }, "message": { "to": "0xabc" } });
+        for n in 1..=5u128 {
+            append_payment_history(&path, &payment_history_line(if n % 2 == 0 { "auto" } else { "approved" }, "USDC", n, &typed, "2026-11-30T00:00:00Z")).unwrap();
+        }
+        let first = payment_history_page_at(&path, 0, 2);
+        assert_eq!((first["rows"][0]["atomic"].as_str(), first["rows"][1]["atomic"].as_str(), first["total"].as_u64(), first["hasMore"].as_bool()), (Some("5"), Some("4"), Some(5), Some(true)));
+        let last = payment_history_page_at(&path, 4, 2);
+        assert_eq!((last["rows"].as_array().unwrap().len(), last["rows"][0]["atomic"].as_str(), last["hasMore"].as_bool()), (1, Some("1"), Some(false)));
+        assert_eq!(payment_history_page_at(&path.with_file_name("missing.jsonl"), 0, 5)["total"], 0);
+    }
+
+    #[test]
+    fn an_auto_approved_payment_writes_a_wallet_history_entry_before_the_signature() {
+        let path = temp("history");
+        set(&path, 43114, AVAX_USDC, 100_000, 1_000_000);
+        let history = payment_history_path(&path);
+        let typed = voucher_typed();
+        let entry_first = std::cell::Cell::new(false);
+        let out = auto_typed_at(&path, "2026-11-30", &typed, AVAX_USDC_KEY, "USDC", 50_000, |_| {
+            entry_first.set(raw_rows(&history).len() == 1);
+            Ok("sig-0123".into())
+        }).unwrap();
+        assert_eq!(out, Some("sig-0123".into()));
+        assert!(entry_first.get(), "the entry exists before the signature does");
+        let rows = read_payment_history(&history, 10);
+        assert_eq!(rows.len(), 1);
+        assert_eq!((rows[0]["kind"].as_str(), rows[0]["asset"].as_str(), rows[0]["atomic"].as_str()), (Some("auto"), Some("USDC"), Some("50000")));
+        assert_eq!(rows[0]["payee"], "0x00000000000000000000000000000000000000a2");
+        assert_eq!(rows[0]["chainId"], 43114);
+        assert!(rows[0]["at"].as_str().is_some_and(|at| at.len() == 20 && at.ends_with('Z')));
+        assert!(!rows[0].to_string().contains("sig-0123"), "no signature in the history");
+        // over the limits: it prompts instead, so nothing is signed or written here
+        let ran = std::cell::Cell::new(false);
+        assert_eq!(auto_typed_at(&path, "2026-11-30", &typed, AVAX_USDC_KEY, "USDC", 100_001, |_| { ran.set(true); Ok("x".into()) }).unwrap(), None);
+        assert!(!ran.get());
+        assert_eq!(read_payment_history(&history, 10).len(), 1);
+        // a prompted payment has the same shape, and the reader keeps only the newest rows
+        let approved = payment_history_line("approved", "USDC", 7, &typed, "2026-11-30T00:00:00Z");
+        assert_eq!((approved["kind"].as_str(), approved["atomic"].as_str()), (Some("approved"), Some("7")));
+        append_payment_history(&history, &approved).unwrap();
+        append_payment_history(&history, &approved).unwrap();
+        assert_eq!(read_payment_history(&history, 2).len(), 2);
+        assert_eq!(read_payment_history(&history, 2)[0]["kind"], "approved");
+    }
+
+    #[test]
+    fn channel_vouchers_count_against_the_per_payment_and_per_day_limits_by_what_the_call_costs() {
+        let path = temp("voucher-limits");
+        set(&path, 43114, AVAX_USDC, 100_000, 250_000);
+        // the voucher's own amount is cumulative (here far above every limit); the limits judge the call's price
+        let mut typed = voucher_typed();
+        typed["message"] = json!({ "channelId": "0x01", "cumulativeAmount": "9000000000" });
+        let sign = |_: &Value| Ok::<String, String>("sig".into());
+        assert_eq!(auto_typed_at(&path, "2026-11-30", &typed, AVAX_USDC_KEY, "USDC", 100_001, sign).unwrap(), None, "over the per-payment limit: the wallet prompts");
+        assert_eq!(auto_typed_at(&path, "2026-11-30", &typed, AVAX_USDC_KEY, "USDC", 100_000, sign).unwrap(), Some("sig".into()));
+        assert_eq!(auto_typed_at(&path, "2026-11-30", &typed, AVAX_USDC_KEY, "USDC", 100_000, sign).unwrap(), Some("sig".into()));
+        assert_eq!(auto_typed_at(&path, "2026-11-30", &typed, AVAX_USDC_KEY, "USDC", 60_000, sign).unwrap(), None, "the per-day limit is counted across vouchers: the wallet prompts");
+        assert_eq!(auto_load(&path).spent.get(AVAX_USDC_KEY), Some(&200_000));
+        assert_eq!(read_payment_history(&payment_history_path(&path), 10).len(), 2, "each silent voucher is in the history");
+        assert_eq!(read_payment_history(&payment_history_path(&path), 10)[0]["payee"], "0x00000000000000000000000000000000000000c1", "the channel contract when the data names no payee");
+        // with no limit set at all every voucher prompts
+        let none = temp("voucher-none");
+        assert_eq!(auto_typed_at(&none, "2026-11-30", &typed, AVAX_USDC_KEY, "USDC", 1, sign).unwrap(), None);
+    }
+
+    #[test]
+    fn a_history_file_that_cannot_be_written_signs_nothing() {
+        let path = temp("history-blocked");
+        set(&path, 43114, AVAX_USDC, 100_000, 1_000_000);
+        // the history path is a folder: the append fails, so the closure that signs never runs
+        std::fs::create_dir_all(payment_history_path(&path)).unwrap();
+        let ran = std::cell::Cell::new(false);
+        let out = auto_typed_at(&path, "2026-11-30", &voucher_typed(), AVAX_USDC_KEY, "USDC", 50_000, |_| { ran.set(true); Ok("sig".into()) });
+        assert_eq!(out, Err("wallet_settings_unavailable".to_owned()));
+        assert!(!ran.get());
+    }
+
+    #[test]
+    fn a_failed_write_signs_nothing_and_known_tokens_are_clamped_and_removable() {
+        let path = temp("clamp");
+        auto_set_at(&path, 43114, "native", u128::MAX, u128::MAX, "AVAX", 18).unwrap();
+        let state = auto_load(&path);
+        assert_eq!(state.limits["43114:0x0000000000000000000000000000000000000000"], (10 * 10u128.pow(18), 100 * 10u128.pow(18)), "AVAX keeps its hard cap");
+        auto_set_at(&path, 43114, "native", 0, 5, "AVAX", 18).unwrap();
+        assert!(auto_load(&path).limits.is_empty());
+        set(&path, 84532, USDC, 10, 10);
+        // The directory becomes a file: the write fails, so the closure never runs.
+        let blocked = path.parent().unwrap().join("blocked");
+        std::fs::write(&blocked, "x").unwrap();
+        let mut state = AutoApprove::default();
+        state.limits.insert(USDC_KEY.into(), (10, 10));
+        std::fs::write(&path, state.to_json().to_string()).unwrap();
+        let ran = std::cell::Cell::new(false);
+        let bad = blocked.join("inner").join("a.json");
+        let out = auto_sign_at(&bad, "d", USDC_KEY, 1, || { ran.set(true); Ok("s".into()) });
+        assert_eq!(out, Ok(None), "no file there, so no limit and a prompt");
+        assert!(!ran.get());
+    }
+}
+
 // ------------------------------------------------------------ 承認の待機
 
 fn confirmation_admission(lock: &tokio::sync::Mutex<()>) -> Result<tokio::sync::MutexGuard<'_, ()>, String> {
@@ -930,77 +2328,63 @@ fn resolve_pending(slot: &Mutex<Option<Pending>>, id: &str, approved: bool, now:
     let _ = responder.send(decision);
 }
 
-struct ConfirmationCleanup<'a, F: FnOnce(&str, &'static str, bool)> {
+/// Drop denies a request that is still pending, so a cancelled future never leaves the slot held.
+struct ConfirmationCleanup<'a> {
     slot: &'a Mutex<Option<Pending>>,
     id: String,
-    reason: &'static str,
-    occluded: bool,
-    closed: Option<F>,
 }
 
-impl<F: FnOnce(&str, &'static str, bool)> Drop for ConfirmationCleanup<'_, F> {
+impl Drop for ConfirmationCleanup<'_> {
     fn drop(&mut self) {
         let mut slot = self.slot.lock().unwrap_or_else(|error| error.into_inner());
-        let owned = slot.as_ref().is_some_and(|pending| pending.id == self.id);
-        if owned {
+        if slot.as_ref().is_some_and(|pending| pending.id == self.id) {
             if let Some(responder) = slot.take().and_then(|pending| pending.responder) {
                 let _ = responder.send(Decision::Denied);
             }
         }
-        drop(slot);
-        if let Some(closed) = self.closed.take() {
-            closed(&self.id, self.reason, self.occluded && owned);
-        }
     }
 }
 
-/// メイン窓の確認モーダルへ。approved が返るまで待つ（TTL 120秒）。
-/// モーダルが応答しなければ否決扱い——握りつぶしはしない。
+/// The final approval is a native OS dialog built only from the Rust-side text. The pending id never
+/// leaves Rust and no webview command can answer it. An answer after the deadline counts as denied.
 pub async fn request_confirmation(
     app: &AppHandle,
     summary: &str,
     detail: &str,
 ) -> Result<bool, String> {
+    use tauri::Manager;
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
     validate_confirmation_text(summary, detail)?;
     let epoch_ms = SystemTime::now().duration_since(UNIX_EPOCH)
         .map_err(|_| "wallet_confirm_unavailable")?.as_millis();
-    let (deadline, expires_at) = confirmation_deadline(Instant::now(), u64::try_from(epoch_ms).map_err(|_| "wallet_confirm_unavailable")?)?;
+    let (deadline, _) = confirmation_deadline(Instant::now(), u64::try_from(epoch_ms).map_err(|_| "wallet_confirm_unavailable")?)?;
     let id = uuid::Uuid::new_v4().to_string();
     let rx = register_confirmation(&PENDING, &id, deadline)?;
-    let mut cleanup = ConfirmationCleanup {
-        slot: &PENDING, id: id.clone(), reason: "cancelled", occluded: false,
-        closed: Some(|id: &str, reason: &'static str, occluded: bool| {
-            let _ = app.emit_to("main", "wallet-confirm-closed", json!({"id": id, "reason": reason}));
-            if occluded { crate::browser_window::occlude_for_modal(app, false); }
-        }),
-    };
-    // Hide child webviews before emitting so they cannot cover a fast response.
-    crate::browser_window::occlude_for_modal(app, true);
-    cleanup.occluded = true;
-    let emitted = app.emit_to(
-        "main",
-        "wallet-confirm-request",
-        json!({ "id": id, "summary": summary, "detail": detail, "expiresAt": expires_at }),
-    );
-    if emitted.is_err() {
-        cleanup.reason = "unavailable";
-        return Err("wallet_confirm_unavailable".to_owned());
-    }
+    let _cleanup = ConfirmationCleanup { slot: &PENDING, id: id.clone() };
+    let main = app.get_webview_window("main").ok_or("wallet_confirm_unavailable")?;
+    let answer_id = id.clone();
+    app.dialog()
+        .message(confirmation_message(summary, detail))
+        .title("Hub")
+        .kind(MessageDialogKind::Warning)
+        .parent(&main)
+        .buttons(MessageDialogButtons::OkCancel)
+        .show(move |approved| resolve_pending(&PENDING, &answer_id, approved, Instant::now()));
     let answer = tokio::time::timeout_at(tokio::time::Instant::from_std(deadline), rx).await;
-    let now = Instant::now();
-    let approved = matches!(&answer, Ok(Ok(Decision::Approved))) && now < deadline;
-    cleanup.reason = if now >= deadline || matches!(&answer, Ok(Ok(Decision::Expired)) | Err(_)) {
-        "expired"
-    } else if matches!(&answer, Ok(Err(_))) {
-        "unavailable"
-    } else if approved { "completed" } else { "cancelled" };
-    if cleanup.reason == "unavailable" { return Err("wallet_confirm_unavailable".into()); }
-    Ok(approved)
+    match answer {
+        Ok(Ok(Decision::Approved)) => Ok(Instant::now() < deadline),
+        Ok(Err(_)) => Err("wallet_confirm_unavailable".into()),
+        _ => Ok(false),
+    }
 }
 
-/// モーダルの応答。両方向（UIボタン・タイムアウト）から来るので一度だけ効く。
-pub fn resolve_confirmation(id: &str, approved: bool) {
-    resolve_pending(&PENDING, id, approved, Instant::now());
+fn confirmation_message(summary: &str, detail: &str) -> String {
+    if detail.is_empty() { summary.to_owned() } else { format!("{summary}\n\n{detail}") }
+}
+
+/// Declines the open confirmation from Rust only (a run was cancelled). Nothing here can approve.
+fn decline_pending(id: &str) {
+    resolve_pending(&PENDING, id, false, Instant::now());
 }
 
 // ------------------------------------------------------------- ネイティブ
@@ -1099,6 +2483,56 @@ pub async fn send_contract_confirmed(
     send_prepared(&prepared, &key).await
 }
 
+/// 数個の連続するコントラクト呼出し（USDCの承認＋前払いチャネルの開設など）を、確認1回で送る。
+/// 確認モーダルには先頭の取引の全項目と、続く取引の宛先・calldataをすべて出す。続く取引は
+/// 前の取引が確定したあとに準備し直し、確認で見せた宛先・calldataのまま確認なしで送る。
+/// 値はすべて0（ネイティブ送金なし）。最大3件。
+pub async fn send_contract_sequence_confirmed<W, F>(
+    app: &AppHandle,
+    chain_id: u64,
+    calls: &[(String, String)],
+    summary: &str,
+    mined: W,
+) -> Result<Vec<String>, String>
+where
+    W: Fn(String) -> F,
+    F: std::future::Future<Output = Result<(), String>>,
+{
+    if calls.is_empty() || calls.len() > 3 { return Err("wallet_params_invalid".into()); }
+    ensure_selected(chain_id)?;
+    let _operation = confirmation_admission(&CONFIRMED_OPERATION)?;
+    validate_confirmation_text(summary, "")?;
+    let (first, key) = prepare_transaction(chain_id, &calls[0].0, "0x0", &calls[0].1).await?;
+    let detail = sequence_detail(&prepared_detail(&first, summary)?, &calls[1..])?;
+    if !request_confirmation(app, "コントラクト操作の確認（複数手順）", &detail).await? {
+        return Err("wallet_user_rejected".to_owned());
+    }
+    let mut hashes = Vec::with_capacity(calls.len());
+    let mut prepared = first;
+    for (index, (to, data)) in calls.iter().enumerate() {
+        if index > 0 {
+            prepared = prepare_transaction(chain_id, to, "0x0", data).await?.0;
+        }
+        let hash = send_prepared(&prepared, &key).await?;
+        mined(hash.clone()).await?;
+        hashes.push(hash);
+    }
+    Ok(hashes)
+}
+
+fn sequence_detail(first: &str, rest: &[(String, String)]) -> Result<String, String> {
+    let mut detail = first.to_owned();
+    for (index, (to, data)) in rest.iter().enumerate() {
+        detail.push_str(&format!(
+            "\n\n続く取引 {} / {}（前の取引の確定後に、確認なしで送ります）\n宛先 {to}\n数量 0 wei\ncalldata {data}",
+            index + 2,
+            rest.len() + 1
+        ));
+    }
+    validate_confirmation_text("", &detail)?;
+    Ok(detail)
+}
+
 // Commerce recovery stores identifiers only, never signed bytes or payment authority.
 const TRANSACTION_INDEX_ID: &str = "83596faa-9e7d-4c32-8b79-c7625d3eb717";
 const TRANSACTION_MAX_RECORDS: usize = 100;
@@ -1145,6 +2579,10 @@ fn escrow_phase(phase: &str) -> Result<(&'static str, &'static str), String> {
         ("seller", "ship") => "ship", ("seller", "refund_by_seller") => "refund_by_seller",
         (_, "release") => "release", (_, "dispute") => "dispute", (_, "propose_resolution") => "propose_resolution",
         (_, "accept_resolution") => "accept_resolution", (_, "finalize_expired_dispute") => "finalize_expired_dispute",
+        // HubGoodsEscrowV1 (arbiter-free, owner decision 2026-12-07). Its confirm/release/reclaim/withdraw have their own
+        // selectors, so they are separate actions; ship and refund_by_seller share the legacy selectors.
+        ("buyer", "goods_confirm") => "goods_confirm", ("buyer", "goods_reclaim") => "goods_reclaim",
+        (_, "goods_release") => "goods_release", (_, "goods_withdraw") => "goods_withdraw",
         _ => return Err("wallet_escrow_invalid".into()),
     };
     Ok((role, action))
@@ -1155,7 +2593,9 @@ pub fn escrow_role(phase: &str) -> Result<&'static str, String> { escrow_phase(p
 fn escrow_selector(action: &str) -> &'static str {
     match action { "confirm" => "34539694", "release" => "a42f2b0c", "refund_unshipped" => "9006b145", "dispute" => "f08ef6cb",
         "propose_resolution" => "878d683d", "accept_resolution" => "2739489e", "finalize_expired_dispute" => "9d63a591",
-        "ship" => "93ef8d21", "refund_by_seller" => "6c5be2a8", _ => unreachable!("validated escrow action") }
+        "ship" => "93ef8d21", "refund_by_seller" => "6c5be2a8",
+        "goods_confirm" => "797af627", "goods_release" => "67d42a8b", "goods_reclaim" => "96afb365", "goods_withdraw" => "3ccfd60b",
+        _ => unreachable!("validated escrow action") }
 }
 
 fn escrow_split_amount(value: &str) -> Result<u128, String> {
@@ -1171,7 +2611,7 @@ fn escrow_data(phase: &str, value: u128, data: &[u8]) -> Result<Option<[String; 
     if matches!(phase, "approval" | "payment") { return Ok(None); }
     if refund_quote_id(phase).is_ok() { refund_data(value,data)?; return Ok(None); }
     let (_, action) = escrow_phase(phase)?;
-    let length = match action { "propose_resolution" => 100, "accept_resolution" => 164, _ => 36 };
+    let length = match action { "propose_resolution" => 100, "accept_resolution" => 164, "goods_withdraw" => 4, _ => 36 };
     if value != 0 || data.len() != length || &hex_encode(&data[..4])[2..] != escrow_selector(action) { return Err("wallet_escrow_invalid".into()); }
     if matches!(action, "propose_resolution" | "accept_resolution") {
         if data[36..52].iter().chain(&data[68..84]).any(|byte| *byte != 0) { return Err("wallet_escrow_invalid".into()); }
@@ -1423,7 +2863,9 @@ fn escrow_confirmation(record: &TransactionRecord, detail: &Value) -> Result<(),
     let hash = approval_hex::<32>(&json!(record.transaction_hash)).map_err(|_| "wallet_escrow_mismatch")?;
     let matches = submissions.iter().map(|row| {
         if approval_hex::<32>(&row["transactionHash"]).map_err(|_| "wallet_escrow_mismatch")? != hash { return Ok(None); }
-        if row["actorRole"].as_str() != Some(role) || row["action"].as_str() != Some(action) { return Err("wallet_escrow_mismatch".into()); }
+        // Commerce names the goods escrow actions confirm/release/refund_unshipped/withdraw; the wallet phase says goods_*.
+        let row_action = match action { "goods_confirm" => "confirm", "goods_release" => "release", "goods_reclaim" => "refund_unshipped", "goods_withdraw" => "withdraw", other => other };
+        if row["actorRole"].as_str() != Some(role) || row["action"].as_str() != Some(row_action) { return Err("wallet_escrow_mismatch".into()); }
         match row["status"].as_str() { Some(status @ ("confirmed" | "submitted" | "failed")) => Ok(Some(status)), _ => Err("wallet_escrow_mismatch".into()) }
     }).collect::<Result<Vec<Option<&str>>, String>>()?;
     let mut matches = matches.into_iter().flatten();
@@ -1793,6 +3235,9 @@ pub fn select_chain(chain_id: u64) -> Result<Value, String> {
     Ok(json!({"chainId": next.chain_id, "developer": next.developer}))
 }
 
+/// 開発者設定がオンか（ソラナ・ビットコインの試験網を選べるか）。
+pub fn developer_enabled() -> bool { settings().developer }
+
 /// 開発者設定（テスト網を選べるようにする）。切るとテスト網の選択は既定へ戻る。
 pub fn set_developer(enabled: bool) -> Result<Value, String> {
     let next = update_settings(|current| Ok(current.with_developer(enabled)))?;
@@ -1844,8 +3289,167 @@ pub async fn token_balances() -> Result<Value, String> {
     Ok(json!({"chainId": chain, "tokens": rows}))
 }
 
+// ----------------------------------------------------- 全ネットワークの残高（読み取りのみ）
+
+/// 同時に読むチェーン数。公開RPCへ一度に押し寄せない。
+const PORTFOLIO_CONCURRENCY: usize = 4;
+/// 1チェーンあたりの上限。超えたチェーンだけがエラー行になる。
+const PORTFOLIO_CHAIN_TIMEOUT: Duration = Duration::from_secs(25);
+/// 同じアドレス・チェーンの読み取り結果を使い回す時間。メモリ内だけ。
+const PORTFOLIO_CACHE_TTL: Duration = Duration::from_secs(30);
+const PORTFOLIO_MAX_CHAINS: usize = 32;
+
+#[derive(Default)]
+struct PortfolioCache(std::collections::HashMap<(String, u64), (Instant, Value)>);
+
+impl PortfolioCache {
+    fn get(&mut self, address: &str, chain_id: u64, now: Instant) -> Option<Value> {
+        self.0.retain(|_, (at, _)| now.saturating_duration_since(*at) < PORTFOLIO_CACHE_TTL);
+        self.0.get(&(address.to_ascii_lowercase(), chain_id)).map(|(_, value)| value.clone())
+    }
+    fn put(&mut self, address: &str, chain_id: u64, now: Instant, value: Value) {
+        self.0.insert((address.to_ascii_lowercase(), chain_id), (now, value));
+    }
+}
+
+static PORTFOLIO_CACHE: Mutex<Option<PortfolioCache>> = Mutex::new(None);
+
+fn portfolio_head(chain: &ChainInfo) -> serde_json::Map<String, Value> {
+    let mut entry = serde_json::Map::new();
+    entry.insert("chainId".into(), json!(chain.id));
+    entry.insert("chainName".into(), json!(chain.name));
+    entry.insert("symbol".into(), json!(chain.symbol));
+    entry.insert("mainnet".into(), json!(chain.mainnet));
+    entry
+}
+
+fn portfolio_token_rows(chain_id: u64, mut read: impl FnMut(&KnownToken) -> Result<String, String>) -> Vec<Value> {
+    KNOWN_TOKENS.iter().filter(|token| token.chain_id == chain_id).map(|token| {
+        let mut row = json!({"symbol": token.symbol, "address": token.address, "decimals": token.decimals});
+        match read(token) {
+            Ok(raw) => row["balanceRaw"] = json!(raw),
+            Err(error) => row["error"] = json!(error),
+        }
+        row
+    }).collect()
+}
+
+/// 1チェーン分の読み取り。ネイティブが読めなければトークンは読まずにエラー行にする（RPCが落ちている）。
+async fn read_portfolio_chain<R, F>(chain: &'static ChainInfo, address: &str, data: &str, read: &R) -> Value
+where R: Fn(u64, &'static str, Value) -> F, F: std::future::Future<Output = Result<Value, String>> {
+    let mut entry = portfolio_head(chain);
+    match read(chain.id, "eth_getBalance", json!([address, "latest"])).await.and_then(|value| quantity_decimal(&value)) {
+        Err(error) => {
+            entry.insert("native".into(), json!({"error": error}));
+            entry.insert("tokens".into(), json!(portfolio_token_rows(chain.id, |_| Err(error.clone()))));
+        }
+        Ok(wei) => {
+            entry.insert("native".into(), json!({"balanceWei": wei}));
+            let mut raws = Vec::new();
+            for token in KNOWN_TOKENS.iter().filter(|token| token.chain_id == chain.id) {
+                let call = json!([{ "to": token.address, "data": data }, "latest"]);
+                raws.push(read(chain.id, "eth_call", call).await.and_then(|value| token_amount(&value)));
+            }
+            let mut raws = raws.into_iter();
+            entry.insert("tokens".into(), json!(portfolio_token_rows(chain.id, |_| raws.next().unwrap_or_else(|| Err("rpc_bad_response".into())))));
+        }
+    }
+    Value::Object(entry)
+}
+
+fn portfolio_complete(entry: &Value) -> bool {
+    entry["native"].get("error").is_none() && entry["tokens"].as_array().is_some_and(|rows| rows.iter().all(|row| row.get("error").is_none()))
+}
+
+async fn portfolio_one<R, F>(chain: &'static ChainInfo, address: &str, data: &str, cache: &Mutex<Option<PortfolioCache>>, timeout: Duration, read: &R) -> Value
+where R: Fn(u64, &'static str, Value) -> F, F: std::future::Future<Output = Result<Value, String>> {
+    let hit = cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_or_insert_with(PortfolioCache::default).get(address, chain.id, Instant::now());
+    if let Some(hit) = hit { return hit; }
+    let entry = match tokio::time::timeout(timeout, read_portfolio_chain(chain, address, data, read)).await {
+        Ok(entry) => entry,
+        Err(_) => {
+            let mut entry = portfolio_head(chain);
+            entry.insert("native".into(), json!({"error": "rpc_timeout"}));
+            entry.insert("tokens".into(), json!(portfolio_token_rows(chain.id, |_| Err("rpc_timeout".into()))));
+            Value::Object(entry)
+        }
+    };
+    if portfolio_complete(&entry) {
+        cache.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).get_or_insert_with(PortfolioCache::default).put(address, chain.id, Instant::now(), entry.clone());
+    }
+    entry
+}
+
+/// 残高の一覧。チェーンごとに独立して失敗でき、順序は渡されたチェーンの並びのまま。
+/// 同時に読むのは PORTFOLIO_CONCURRENCY チェーンずつ。完全に読めたチェーンだけを30秒キャッシュする（エラー行は次の呼び出しで読み直す）。
+async fn portfolio_with<R, F>(address: &str, chains: Vec<&'static ChainInfo>, cache: &Mutex<Option<PortfolioCache>>, timeout: Duration, read: R) -> Result<Value, String>
+where R: Fn(u64, &'static str, Value) -> F, F: std::future::Future<Output = Result<Value, String>> {
+    let data = balance_of_data(address)?;
+    let mut entries = Vec::with_capacity(chains.len());
+    for group in chains.chunks(PORTFOLIO_CONCURRENCY) {
+        let mut pending = Vec::with_capacity(group.len());
+        for chain in group { pending.push(portfolio_one(chain, address, &data, cache, timeout, &read)); }
+        entries.extend(futures_util::future::join_all(pending).await);
+    }
+    Ok(json!({"chains": entries}))
+}
+
+/// 許可リストの全ネットワーク（テスト網は開発者設定がオンのときだけ）のネイティブ残高と既知トークン残高。
+/// 読み取りのみで、選択中のチェーンは変えない。`chain_ids` を渡すと、そのうち選べるものだけを読み直す。
+/// 読み取りは read_rpc を通る（chainId一致・予備RPC・429の休止・匿名モードのTor）。
+pub async fn portfolio(chain_ids: Option<Vec<u64>>) -> Result<Value, String> {
+    if chain_ids.as_ref().is_some_and(|ids| ids.len() > PORTFOLIO_MAX_CHAINS) { return Err("wallet_params_invalid".into()); }
+    let address = wallet_address()?;
+    let chains: Vec<&'static ChainInfo> = selectable_chains(settings())
+        .filter(|chain| chain_ids.as_ref().map_or(true, |ids| ids.contains(&chain.id))).collect();
+    portfolio_with(&address, chains, &PORTFOLIO_CACHE, PORTFOLIO_CHAIN_TIMEOUT, |chain_id, method, params| async move { read_rpc(chain_id, method, params).await }).await
+}
+
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn chain_table_ids_are_unique_and_rpcs_are_https() {
+        let mut seen = std::collections::HashSet::new();
+        for chain in super::CHAINS {
+            assert!(seen.insert(chain.id), "duplicate chain id {}", chain.id);
+            for url in std::iter::once(chain.rpc).chain(chain.fallback_rpc) {
+                assert!(url.starts_with("https://"), "{} {url}", chain.id);
+            }
+            if let Some(fallback) = chain.fallback_rpc { assert_ne!(fallback, chain.rpc, "{}", chain.id); }
+        }
+    }
+
+    #[test]
+    fn realdex_swap_chains_are_mainnets_with_two_rpcs_and_in_the_execution_list() {
+        // Copy of V2_EXECUTION_CHAIN_IDS in apps/hub/lib/realdex/v2-route.ts (2026-12-03). Update both together.
+        const V2_EXECUTION_CHAIN_IDS: &[u64] = &[84532, 8453, 42161, 1, 137, 56, 43114, 10, 130, 480, 42220, 7777777, 324, 143, 59144, 57073, 100, 999];
+        for id in [130u64, 480, 42_220, 7_777_777, 143, 59_144, 57_073, 100, 999] {
+            let chain = super::chain_info(id).unwrap_or_else(|| panic!("missing chain {id}"));
+            assert!(chain.mainnet, "{id}");
+            assert!(chain.fallback_rpc.is_some(), "{id} needs a second RPC");
+            assert!(V2_EXECUTION_CHAIN_IDS.contains(&id), "{id} is not a RealDEX execution chain");
+        }
+    }
+
+    #[test]
+    fn major_evm_chains_are_mainnets_with_their_native_symbol() {
+        // 2本のRPCを実測で確かめたもの。Blast だけは1本（理由は表の注）。
+        for (id, symbol, two_rpcs) in [(56u64, "BNB", true), (146, "S", true), (5_000, "MNT", true), (534_352, "ETH", true), (80_094, "BERA", true), (1_329, "SEI", true), (999, "HYPE", true)] {
+            let chain = super::chain_info(id).unwrap_or_else(|| panic!("missing chain {id}"));
+            assert!(chain.mainnet && chain.symbol == symbol, "{id}");
+            assert_eq!(chain.fallback_rpc.is_some(), two_rpcs, "{id}");
+        }
+    }
+
+    #[test]
+    fn market_payment_title_names_the_paid_asset_only() {
+        for (paid, others) in [("USDC", ["JPYC", "EURC"]), ("JPYC", ["USDC", "EURC"]), ("EURC", ["USDC", "JPYC"])] {
+            let title = super::market_payment_title(paid, "AVAX");
+            assert!(title.starts_with(paid), "{title}");
+            for other in others { assert!(!title.contains(other), "{title}"); }
+        }
+    }
+
     use super::*;
 
     fn test_key() -> SigningKey {
@@ -2104,7 +3708,7 @@ mod confirmation_tests {
         for data in ["00".to_owned(), "0x0".into(), "0xＦＦ".into(), "0xgg".into(), " 0xab".into(), "0xab ".into(), format!("0x{}", "ab".repeat(MAX_CALLDATA_BYTES + 1))] {
             assert!(transaction_detail(80002, ADDRESS, "0x0", &data, "").is_err());
         }
-        assert_eq!(transaction_detail(999, ADDRESS, "0x1", "0x", "").unwrap_err(), "wallet_chain_unsupported");
+        assert_eq!(transaction_detail(250, ADDRESS, "0x1", "0x", "").unwrap_err(), "wallet_chain_unsupported");
     }
 
     #[test]
@@ -2175,52 +3779,138 @@ mod confirmation_tests {
     }
 
     #[test]
-    fn cleanup_drop_denies_and_closes_and_restores_once_for_each_failure_reason() {
-        for reason in ["cancelled", "expired", "unavailable"] {
-            let slot = Mutex::new(None);
-            let closed = Mutex::new(Vec::new());
-            let mut receiver = register_confirmation(&slot, ID_A, Instant::now() + CONFIRM_TTL).unwrap();
-            let cleanup = ConfirmationCleanup { slot: &slot, id: ID_A.to_owned(), reason, occluded: true,
-                closed: Some(|id: &str, reason, restore| closed.lock().unwrap().push((id.to_owned(), reason, restore))) };
-            drop(cleanup);
-            assert_eq!(receiver.try_recv().unwrap(), Decision::Denied);
-            assert!(slot.lock().unwrap().is_none());
-            assert_eq!(*closed.lock().unwrap(), vec![(ID_A.to_owned(), reason, true)]);
-            assert!(register_confirmation(&slot, ID_B, Instant::now() + CONFIRM_TTL).is_ok());
-        }
+    fn cleanup_drop_denies_a_pending_request_and_frees_the_slot() {
+        let slot = Mutex::new(None);
+        let mut receiver = register_confirmation(&slot, ID_A, Instant::now() + CONFIRM_TTL).unwrap();
+        drop(ConfirmationCleanup { slot: &slot, id: ID_A.to_owned() });
+        assert_eq!(receiver.try_recv().unwrap(), Decision::Denied);
+        assert!(slot.lock().unwrap().is_none());
     }
 
     #[test]
     fn completed_cleanup_does_not_duplicate_the_decision_or_leave_pending_state() {
         let slot = Mutex::new(None);
-        let closed = Mutex::new(Vec::new());
         let now = Instant::now();
         let mut receiver = register_confirmation(&slot, ID_A, now + CONFIRM_TTL).unwrap();
-        let cleanup = ConfirmationCleanup { slot: &slot, id: ID_A.to_owned(), reason: "completed", occluded: true,
-            closed: Some(|id: &str, reason, restore| closed.lock().unwrap().push((id.to_owned(), reason, restore))) };
+        let cleanup = ConfirmationCleanup { slot: &slot, id: ID_A.to_owned() };
         resolve_pending(&slot, ID_A, true, now);
         assert_eq!(receiver.try_recv().unwrap(), Decision::Approved);
         drop(cleanup);
         assert!(slot.lock().unwrap().is_none());
-        assert_eq!(*closed.lock().unwrap(), vec![(ID_A.to_owned(), "completed", true)]);
     }
 
     #[test]
-    fn late_cleanup_and_reply_cannot_remove_or_unocclude_a_new_request() {
+    fn late_cleanup_and_reply_cannot_remove_or_answer_a_new_request() {
         let slot = Mutex::new(None);
-        let closed = Mutex::new(Vec::new());
         let now = Instant::now();
         let _old = register_confirmation(&slot, ID_A, now + CONFIRM_TTL).unwrap();
-        let cleanup = ConfirmationCleanup { slot: &slot, id: ID_A.to_owned(), reason: "cancelled", occluded: true,
-            closed: Some(|id: &str, reason, restore| closed.lock().unwrap().push((id.to_owned(), reason, restore))) };
+        let cleanup = ConfirmationCleanup { slot: &slot, id: ID_A.to_owned() };
         *slot.lock().unwrap() = None;
         let mut new = register_confirmation(&slot, ID_B, now + CONFIRM_TTL).unwrap();
         drop(cleanup);
         resolve_pending(&slot, ID_A, true, now);
         assert_eq!(new.try_recv().unwrap_err(), tokio::sync::oneshot::error::TryRecvError::Empty);
-        assert_eq!(*closed.lock().unwrap(), vec![(ID_A.to_owned(), "cancelled", false)]);
         resolve_pending(&slot, ID_B, true, now);
         assert_eq!(new.try_recv().unwrap(), Decision::Approved);
+    }
+
+    #[test]
+    fn open_ended_approvals_are_refused_before_signing() {
+        let spender = format!("{}{}", "0".repeat(24), "12".repeat(20));
+        let call = |selector: &str, words: &[String]| format!("0x{selector}{}", words.concat());
+        let exact = format!("{:064x}", 100u128);
+        let max = "f".repeat(64);
+        let to = "0x1111111111111111111111111111111111111111";
+        let ok = |data: String| validate_transaction(80002, to, "0x0", &data).is_ok();
+        assert!(ok(call("095ea7b3", &[spender.clone(), exact.clone()])));
+        assert!(!ok(call("095ea7b3", &[spender.clone(), max.clone()])));
+        assert!(!ok(call("39509351", &[spender.clone(), max.clone()])));
+        assert!(!ok(call("87517c45", &[spender.clone(), spender.clone(), format!("{}{}", "0".repeat(24), "f".repeat(40))])));
+        assert!(ok(call("a22cb465", &[spender.clone(), format!("{:064x}", 0)])));
+        assert!(!ok(call("a22cb465", &[spender, format!("{:064x}", 1)])));
+    }
+
+    #[test]
+    fn approval_threshold_is_two_to_the_128_and_truncated_calldata_fails_closed() {
+        let spender = format!("{}{}", "0".repeat(24), "12".repeat(20));
+        let to = "0x1111111111111111111111111111111111111111";
+        let code = |data: String| validate_transaction(80002, to, "0x0", &data).err();
+        let just_below = format!("{:064x}", u128::MAX);
+        let two_128 = format!("{}1{}", "0".repeat(31), "0".repeat(32));
+        assert_eq!(two_128.len(), 64);
+        for selector in ["095ea7b3", "39509351"] {
+            assert_eq!(code(format!("0x{selector}{spender}{just_below}")), None);
+            assert_eq!(code(format!("0x{selector}{spender}{two_128}")).as_deref(), Some("wallet_approval_unlimited"));
+            // truncated: the amount word is missing
+            assert_eq!(code(format!("0x{selector}{spender}")).as_deref(), Some("wallet_approval_unlimited"));
+        }
+        let permit2_approve = |amount: &str| format!("0x87517c45{spender}{spender}{amount}");
+        assert_eq!(code(permit2_approve(&just_below)), None);
+        assert_eq!(code(permit2_approve(&two_128)).as_deref(), Some("wallet_approval_unlimited"));
+        assert_eq!(code(format!("0x87517c45{spender}{spender}")).as_deref(), Some("wallet_approval_unlimited"));
+    }
+
+    fn td(primary: &str, domain_name: &str, types: Value, message: Value) -> Value {
+        json!({ "domain": { "name": domain_name, "chainId": 80002 }, "primaryType": primary, "types": types, "message": message })
+    }
+
+    #[test]
+    fn off_chain_permit_signatures_are_refused_in_every_shape() {
+        let refused = |value: &Value| assert_eq!(reject_permit_typed_data(value).err().as_deref(), Some("wallet_permit_unsupported"), "{value}");
+        let eip2612 = json!({ "Permit": [
+            { "name": "owner", "type": "address" }, { "name": "spender", "type": "address" }, { "name": "value", "type": "uint256" },
+            { "name": "nonce", "type": "uint256" }, { "name": "deadline", "type": "uint256" } ] });
+        refused(&td("Permit", "USD Coin", eip2612.clone(), json!({})));
+        refused(&td("permit", "USD Coin", eip2612.clone(), json!({})));
+        refused(&td(" PERMIT ", "USD Coin", eip2612, json!({})));
+        let dai = json!({ "Permit": [ { "name": "holder", "type": "address" }, { "name": "spender", "type": "address" },
+            { "name": "nonce", "type": "uint256" }, { "name": "expiry", "type": "uint256" }, { "name": "allowed", "type": "bool" } ] });
+        refused(&td("Permit", "Dai", dai, json!({ "allowed": true })));
+        // Permit2: nested details, batch, transfer-from; the primary type is checked and so is every declared type
+        let single = json!({
+            "PermitSingle": [ { "name": "details", "type": "PermitDetails" }, { "name": "spender", "type": "address" }, { "name": "sigDeadline", "type": "uint256" } ],
+            "PermitDetails": [ { "name": "token", "type": "address" }, { "name": "amount", "type": "uint160" }, { "name": "expiration", "type": "uint48" }, { "name": "nonce", "type": "uint48" } ] });
+        refused(&td("PermitSingle", "Permit2", single, json!({})));
+        let batch = json!({ "PermitBatch": [ { "name": "details", "type": "PermitDetails[]" }, { "name": "spender", "type": "address" }, { "name": "sigDeadline", "type": "uint256" } ],
+            "PermitDetails": [ { "name": "token", "type": "address" } ] });
+        refused(&td("PermitBatch", "Permit2", batch, json!({})));
+        let transfer_from = json!({ "PermitTransferFrom": [ { "name": "permitted", "type": "TokenPermissions" }, { "name": "spender", "type": "address" }, { "name": "nonce", "type": "uint256" }, { "name": "deadline", "type": "uint256" } ],
+            "TokenPermissions": [ { "name": "token", "type": "address" }, { "name": "amount", "type": "uint256" } ] });
+        refused(&td("PermitTransferFrom", "Permit2", transfer_from, json!({})));
+        // Renamed primary type: caught by the domain name, by a nested type name, or by the spender field
+        refused(&td("Approval", "Permit2", json!({ "Approval": [ { "name": "x", "type": "uint256" } ] }), json!({})));
+        refused(&td("Order", "Shop", json!({ "Order": [ { "name": "x", "type": "uint256" } ], "TokenPermissions": [ { "name": "token", "type": "address" } ] }), json!({})));
+        refused(&td("Grant", "Shop", json!({ "Grant": [ { "name": "Spender", "type": "address" }, { "name": "value", "type": "uint256" } ] }), json!({})));
+        // sign_typed_data itself refuses before it reads the key, so a script cannot reach the signer
+        assert_eq!(sign_typed_data(&td("Permit", "USD Coin", json!({ "Permit": [] }), json!({}))).err().as_deref(), Some("wallet_permit_unsupported"));
+        assert_eq!(typed_data_detail("s", "d", &td("PermitSingle", "Permit2", json!({ "PermitSingle": [] }), json!({}))).err().as_deref(), Some("wallet_permit_unsupported"));
+    }
+
+    #[test]
+    fn the_typed_data_hub_signs_still_passes_the_permit_guard() {
+        let ok = |value: &Value| assert_eq!(reject_permit_typed_data(value), Ok(()), "{value}");
+        ok(&td("TransferWithAuthorization", "USD Coin", json!({ "TransferWithAuthorization": [
+            { "name": "from", "type": "address" }, { "name": "to", "type": "address" }, { "name": "value", "type": "uint256" },
+            { "name": "validAfter", "type": "uint256" }, { "name": "validBefore", "type": "uint256" }, { "name": "nonce", "type": "bytes32" } ] }), json!({})));
+        ok(&td("ProfileWalletLink", "Hub", json!({ "ProfileWalletLink": [ { "name": "wallet", "type": "address" }, { "name": "nonce", "type": "string" } ] }), json!({})));
+        ok(&td("Voucher", "Hub Channel", json!({ "Voucher": [ { "name": "channelId", "type": "bytes32" }, { "name": "cumulativeAmount", "type": "uint256" } ] }), json!({})));
+        ok(&td("Mail", "Ether Mail", json!({ "Mail": [ { "name": "from", "type": "Person" } ], "Person": [ { "name": "name", "type": "string" } ] }), json!({})));
+        ok(&td("Proof", "Hub", json!({ "Proof": [ { "name": "body", "type": "string" } ] }), json!({})));
+    }
+
+    #[test]
+    fn the_native_dialog_text_is_built_from_the_rust_strings_only() {
+        assert_eq!(confirmation_message("要約", "詳細"), "要約\n\n詳細");
+        assert_eq!(confirmation_message("要約", ""), "要約");
+    }
+
+    #[test]
+    fn declining_from_rust_denies_and_never_approves() {
+        let id = "55555555-5555-4555-8555-555555555555";
+        let mut receiver = register_confirmation(&PENDING, id, Instant::now() + CONFIRM_TTL).unwrap();
+        decline_open_confirmation();
+        assert_eq!(receiver.try_recv().unwrap(), Decision::Denied);
+        *PENDING.lock().unwrap() = None;
     }
 }
 
@@ -2320,7 +4010,8 @@ mod fee_tests {
         assert!(detail.starts_with("【テストネット】"));
         assert!(detail.find("【").unwrap() < detail.find("呼び出し側の説明:\nproduct 2").unwrap());
         assert!(detail.contains("実行ガス代の上限 1058400000000000 wei (0.001058400000000000 native)"));
-        assert!(detail.contains("L1データ料・運営手数料・その他の追加料金は含まず、支払総額の上限を保証しません。"));
+        assert!(detail.contains("運営手数料・その他の追加料金は含まず、支払総額の上限を保証しません。") && !detail.contains("L1データ料は含まず"));
+        assert!(l1_fee_oracle(42_161).is_none() && l1_fee_oracle(1).is_none(), "Arbitrum prices L1 inside gas");
         assert!(detail.find("ガス上限 25200").unwrap() < detail.rfind("calldata 32768 bytes:").unwrap());
         assert!(detail.ends_with(&prepared.data_hex));
     }
@@ -2340,6 +4031,77 @@ mod fee_tests {
         assert_eq!(prepared.endpoint, "https://frozen.invalid");
         assert_eq!(prepared.deadline, now + CONFIRM_TTL);
         assert_eq!(unsigned_prepared(&prepared), unsigned_prepared(&fixture(now)));
+    }
+
+    /// Scroll と Mantle は L1データ料を別に取る。オラクルに署名前の取引を渡して見積もりを取り、合計上限と画面に入れる。
+    #[tokio::test]
+    async fn l1_data_fee_is_read_from_the_oracle_and_added_to_the_total_cap() {
+        let op = "0x420000000000000000000000000000000000000f";
+        for (chain, oracle) in [(534_352u64, "0x5300000000000000000000000000000000000002"), (5_000, op), (8_453, op), (10, op), (130, op), (480, op), (42_220, op), (7_777_777, op), (57_073, op), (84_532, op)] {
+            let seen = std::cell::RefCell::new(Vec::new());
+            let operator_calls = std::cell::Cell::new(0);
+            let prepared = prepare_transaction_with(chain, ADDRESS, "0x64", "0x1234", "https://frozen.invalid".into(), ADDRESS.into(), |method, params| {
+                if method == "eth_call" {
+                    // Isthmus のオペレーター料は別の呼び出し（getOperatorFee）。ここでは 5000 wei と答える。
+                    if params[0]["data"].as_str().unwrap().starts_with("0x275aedd2") { operator_calls.set(operator_calls.get() + 1); return ready(Ok(json!(format!("0x{:064x}", 5_000u64)))); }
+                    seen.borrow_mut().push(params.clone());
+                    return ready(Ok(json!(format!("0x{:064x}", 777_000u64))));
+                }
+                ready(Ok(json!(match method {
+                    "eth_chainId" => format!("0x{chain:x}"),
+                    "eth_getTransactionCount" => "0x7".to_owned(),
+                    "eth_gasPrice" => "0x4a817c800".to_owned(),
+                    "eth_maxPriorityFeePerGas" => "0x77359400".to_owned(),
+                    "eth_estimateGas" => "0x5208".to_owned(),
+                    _ => panic!("unexpected RPC"),
+                })))
+            }, Instant::now).await.unwrap();
+            assert_eq!(prepared.fees.l1_fee, 777_000);
+            let operator = if chain == 534_352 { 0 } else { 5_000 };
+            assert_eq!(operator_calls.get(), usize::from(chain != 534_352));
+            assert_eq!(prepared.fees.operator_fee, operator);
+            assert_eq!(prepared.fees.value_and_execution_cap, 100 + prepared.fees.execution_cap + 777_000 + operator);
+            let calls = seen.borrow();
+            assert_eq!(calls.len(), 1);
+            assert_eq!(calls[0][0]["to"], oracle);
+            let data = calls[0][0]["data"].as_str().unwrap();
+            assert!(data.starts_with("0x49948e0e"), "getL1Fee(bytes) selector");
+            assert!(data.contains(&hex_encode(&unsigned_prepared(&prepared))[2..]), "the unsigned transaction is passed to the oracle");
+            let detail = prepared_detail(&prepared, "test").unwrap();
+            assert!(detail.contains("L1データ料の見積もり 777000 wei"), "{detail}");
+            assert_eq!(detail.contains("オペレーター料の見積もり 5000 wei"), chain != 534_352, "{detail}");
+        }
+        // L1 料が 0 のオラクルは、壊れているとして止める。
+        let zero = prepare_transaction_with(8_453, ADDRESS, "0x64", "0x1234", "x".into(), ADDRESS.into(), |method, _| {
+            ready(Ok(json!(match method {
+                "eth_chainId" => "0x2105",
+                "eth_getTransactionCount" => "0x7",
+                "eth_gasPrice" => "0x4a817c800",
+                "eth_maxPriorityFeePerGas" => "0x77359400",
+                "eth_estimateGas" => "0x5208",
+                _ => "0x0000000000000000000000000000000000000000000000000000000000000000",
+            })))
+        }, Instant::now).await;
+        assert_eq!(zero.err().as_deref(), Some("wallet_fee_unavailable"));
+        // オペレーター料の関数が無い古いオラクルは revert する（0 として進む）。通信の失敗は止める。
+        assert_eq!(operator_fee_answer(Err("execution reverted".into())), Ok(0));
+        assert_eq!(operator_fee_answer(Ok(json!("0x"))), Ok(0));
+        assert!(operator_fee_answer(Err("rpc_unreachable".into())).is_err());
+        assert!(operator_fee_answer(Ok(json!("0x1"))).is_err());
+        // オラクルが答えない・壊れた答えのときは止める（L1データ料を含めずに出さない）。
+        for bad in [Err("rpc_unreachable".to_owned()), Ok(json!("0x1")), Ok(json!(format!("0x{}{}", "1".repeat(32), "0".repeat(32))))] {
+            let result = prepare_transaction_with(534_352, ADDRESS, "0x64", "0x1234", "x".into(), ADDRESS.into(), |method, _| {
+                if method == "eth_call" { return ready(bad.clone()); }
+                ready(Ok(json!(match method {
+                    "eth_chainId" => "0x82750",
+                    "eth_getTransactionCount" => "0x7",
+                    "eth_gasPrice" => "0x4a817c800",
+                    "eth_maxPriorityFeePerGas" => "0x77359400",
+                    _ => "0x5208",
+                })))
+            }, Instant::now).await;
+            assert_eq!(result.err().as_deref(), Some("wallet_fee_unavailable"));
+        }
     }
 
     #[tokio::test]
@@ -2579,7 +4341,7 @@ mod recovery_tests {
     fn invalid_metadata_duplicates_and_capacity_are_closed() {
         let fixture = Fixture::new();
         let valid = TransactionIndex { version: 1, records: vec![saved_record()] };
-        for (field, value) in [("transaction_hash", json!("0x1")), ("calldata_hash", json!("0x0")), ("chain_id", json!(999)), ("value_hex", json!("0x00")), ("scope", json!("https://commerce.example/path")), ("nonce", json!(-1))] {
+        for (field, value) in [("transaction_hash", json!("0x1")), ("calldata_hash", json!("0x0")), ("chain_id", json!(250)), ("value_hex", json!("0x00")), ("scope", json!("https://commerce.example/path")), ("nonce", json!(-1))] {
             let mut encoded = serde_json::to_value(&valid).unwrap();
             encoded["records"][0][field] = value;
             fixture.store.save(TRANSACTION_INDEX_ID, &encoded).unwrap();
@@ -2670,7 +4432,7 @@ mod approval_tests {
         assert_eq!(&max.amount[..16], &[0; 16]); assert_eq!(&max.amount[16..], &[0xff; 16]);
         for data in [APPROVE.replacen("095ea7b3", "deadbeef", 1), APPROVE.replacen("000000000000000000000000", "100000000000000000000000", 1), format!("{APPROVE}00"), APPROVE[..APPROVE.len()-2].into(), APPROVE.replacen("0x", "0X", 1)] { assert!(approval_input(80002, TOKEN, SPENDER, "100", &data).is_err()); }
         assert!(approval_input(80002, TOKEN, OWNER, "100", APPROVE).is_err());
-        assert!(approval_input(999, TOKEN, SPENDER, "100", APPROVE).is_err());
+        assert!(approval_input(250, TOKEN, SPENDER, "100", APPROVE).is_err());
     }
 
     #[tokio::test]
@@ -2799,6 +4561,26 @@ mod escrow_tests {
     impl Drop for Fixture { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.directory); } }
 
     #[test]
+    fn goods_escrow_actions_use_the_new_contract_selectors_and_exact_lengths() {
+        // withdraw() takes no argument; every other action takes the 32-byte escrow id.
+        let call = |selector: &str, withdraw: bool, extra: usize| -> Vec<u8> {
+            if withdraw { [hex_decode(selector).unwrap(), vec![0; extra]].concat() } else { data(selector, vec![0; extra]) }
+        };
+        for (role, action, selector) in [("buyer","goods_confirm","797af627"),("buyer","goods_reclaim","96afb365"),("buyer","goods_release","67d42a8b"),("buyer","goods_withdraw","3ccfd60b"),
+                                         ("seller","goods_release","67d42a8b"),("seller","goods_withdraw","3ccfd60b"),("seller","ship","93ef8d21"),("seller","refund_by_seller","6c5be2a8")] {
+            let withdraw = action == "goods_withdraw";
+            let phase = phase(role, action, ID);
+            assert_eq!(escrow_role(&phase).unwrap(), role);
+            assert!(escrow_data(&phase, 0, &call(selector, withdraw, 0)).unwrap().is_none(), "{action}");
+            // a legacy selector, a wrong length and a value are all refused
+            assert!(escrow_data(&phase, 0, &call("34539694", withdraw, 0)).is_err(), "{action}");
+            assert!(escrow_data(&phase, 0, &call(selector, withdraw, 32)).is_err(), "{action}");
+            assert!(escrow_data(&phase, 1, &call(selector, withdraw, 0)).is_err(), "{action}");
+        }
+        for bad in [phase("seller","goods_confirm",ID), phase("seller","goods_reclaim",ID), phase("buyer","ship",ID), phase("buyer","goods_dispute",ID)] { assert!(escrow_role(&bad).is_err(), "{bad}"); }
+    }
+
+    #[test]
     fn all_fourteen_role_actions_use_independent_selector_literals_and_strict_phase() {
         for (role, action, selector) in [("buyer","confirm","34539694"),("buyer","release","a42f2b0c"),("buyer","refund_unshipped","9006b145"),("buyer","dispute","f08ef6cb"),("buyer","propose_resolution","878d683d"),("buyer","accept_resolution","2739489e"),("buyer","finalize_expired_dispute","9d63a591"),("seller","ship","93ef8d21"),("seller","release","a42f2b0c"),("seller","refund_by_seller","6c5be2a8"),("seller","dispute","f08ef6cb"),("seller","propose_resolution","878d683d"),("seller","accept_resolution","2739489e"),("seller","finalize_expired_dispute","9d63a591")] {
             let tail = match action { "propose_resolution" => [word(0), word(100)].concat(), "accept_resolution" => [word(40), word(60), word(u64::MAX as u128), vec![0x22; 32]].concat(), _ => vec![] };
@@ -2905,6 +4687,22 @@ mod escrow_tests {
         assert_eq!(finish_escrow_with(&mut journal,SCOPE,"order_1",&current_phase,OWNER,||ready(Ok(proof)),||Ok(OWNER.into()),|_|Ok(())).await.unwrap_err(),"wallet_escrow_not_confirmed");
         let callbacks=Cell::new(0); let wrong=phase("seller","ship",NEXT);
         assert!(finish_escrow_with(&mut journal,SCOPE,"order_1",&wrong,OWNER,||{callbacks.set(callbacks.get()+1);ready(Ok(json!({})))},||Ok(OWNER.into()),|_|Ok(())).await.is_err()); assert_eq!(callbacks.get(),0);
+    }
+
+    #[test]
+    fn goods_escrow_actions_confirm_against_the_rows_commerce_returns() {
+        // Commerce lists goods actions under its own names; the wallet phase uses goods_*.
+        for (role, wallet_action, commerce_action, selector) in [("seller","ship","ship","93ef8d21"),("buyer","goods_confirm","confirm","797af627"),("buyer","goods_reclaim","refund_unshipped","96afb365"),
+                                                                 ("seller","goods_release","release","67d42a8b"),("buyer","goods_withdraw","withdraw","3ccfd60b"),("seller","refund_by_seller","refund_by_seller","6c5be2a8")] {
+            let withdraw = wallet_action == "goods_withdraw";
+            let body = if withdraw { hex_decode(selector).unwrap() } else { data(selector, vec![]) };
+            let record = transaction_record(&prepared(body, 7), SCOPE, "order_1", &phase(role, wallet_action, ID), format!("0x{}", "a".repeat(64))).unwrap();
+            let row = |action: &str, status: &str| json!({"order":{"id":"order_1","chainId":80002},"physicalEscrow":{"contractAddress":record.target},
+                "escrowSubmissions":[{"actorRole":role,"action":action,"transactionHash":record.transaction_hash,"status":status}]});
+            assert!(escrow_confirmation(&record, &row(commerce_action, "confirmed")).is_ok(), "{wallet_action}");
+            assert_eq!(escrow_confirmation(&record, &row(commerce_action, "submitted")).unwrap_err(), "wallet_escrow_not_confirmed");
+            if wallet_action != commerce_action { assert_eq!(escrow_confirmation(&record, &row(wallet_action, "confirmed")).unwrap_err(), "wallet_escrow_mismatch"); }
+        }
     }
 
     #[test]
@@ -3204,3 +5002,115 @@ mod refund_tests {
 #[cfg(test)]
 #[path = "desktop_wallet_network_tests.rs"]
 mod network_tests;
+
+#[cfg(test)]
+mod voucher_sequence_tests {
+    use super::*;
+
+    fn word_u(value: u128) -> Vec<u8> {
+        let mut w = vec![0u8; 16];
+        w.extend_from_slice(&value.to_be_bytes());
+        w
+    }
+
+    /// The typed-data digest of a channel voucher equals keccak(0x1901 || domainSeparator || structHash)
+    /// built by hand exactly as ApiPaymentChannelV2 (OpenZeppelin EIP712) does.
+    #[test]
+    fn a_channel_voucher_digest_matches_the_contract_construction() {
+        let contract = "0xa5e4707344b624a7217b7814da1b3611bf4b4559";
+        let id = format!("0x{}", "ab".repeat(32));
+        let typed = json!({
+            "types": {
+                "EIP712Domain": [
+                    { "name": "name", "type": "string" }, { "name": "version", "type": "string" },
+                    { "name": "chainId", "type": "uint256" }, { "name": "verifyingContract", "type": "address" }
+                ],
+                "Voucher": [ { "name": "channelId", "type": "bytes32" }, { "name": "cumulativeAmount", "type": "uint256" } ]
+            },
+            "primaryType": "Voucher",
+            "domain": { "name": "ApiPaymentChannel", "version": "1", "chainId": 43113, "verifyingContract": contract },
+            "message": { "channelId": id, "cumulativeAmount": "2500" }
+        });
+        let mut domain = keccak256(b"EIP712Domain(string name,string version,uint256 chainId,address verifyingContract)").to_vec();
+        domain.extend(keccak256(b"ApiPaymentChannel"));
+        domain.extend(keccak256(b"1"));
+        domain.extend(word_u(43113));
+        let mut addr = vec![0u8; 12];
+        addr.extend((0..20).map(|i| u8::from_str_radix(&contract[2 + 2 * i..4 + 2 * i], 16).unwrap()));
+        domain.extend(addr);
+        let mut voucher = keccak256(b"Voucher(bytes32 channelId,uint256 cumulativeAmount)").to_vec();
+        voucher.extend(vec![0xab; 32]);
+        voucher.extend(word_u(2500));
+        let mut input = vec![0x19, 0x01];
+        input.extend(keccak256(&domain));
+        input.extend(keccak256(&voucher));
+        assert_eq!(typed_data_digest(&typed).unwrap(), keccak256(&input));
+    }
+
+    #[test]
+    fn a_sequence_confirmation_lists_every_following_call() {
+        let rest = vec![("0x1111111111111111111111111111111111111111".to_owned(), "0xdeadbeef".to_owned())];
+        let detail = sequence_detail("first", &rest).unwrap();
+        assert!(detail.starts_with("first") && detail.contains("続く取引 2 / 2") && detail.contains("0xdeadbeef") && detail.contains("0x1111111111111111111111111111111111111111"));
+        assert_eq!(sequence_detail("only", &[]).unwrap(), "only");
+        let huge = vec![("0x1".to_owned(), "a".repeat(MAX_CONFIRM_DETAIL_BYTES))];
+        assert!(sequence_detail("x", &huge).is_err());
+    }
+}
+
+#[cfg(test)]
+mod prebroadcast_tests {
+    use super::*;
+    use std::{cell::{Cell, RefCell}, future::ready};
+
+    const ADDRESS: &str = "0x1111111111111111111111111111111111111111";
+
+    fn prepared(now: Instant) -> PreparedTransaction {
+        PreparedTransaction { chain_id: 43113, endpoint: "https://frozen.invalid".into(), from: ADDRESS.into(), nonce: 7,
+            to: ADDRESS.into(), to_bytes: [0x11; 20], value: 0, data_hex: "0x1234".into(), data: vec![0x12, 0x34],
+            fees: execution_fees(60_000, 25_000_000_000, 2_000_000_000, 0).unwrap(), deadline: now + CONFIRM_TTL }
+    }
+    fn raw() -> Vec<u8> { vec![0x02, 0xf1, 0x80, 0x01, 0x81, 0x80] }
+
+    #[test]
+    fn the_wallet_needs_the_full_gas_cap_and_below_it_nothing_is_sent() {
+        let need = prepared(Instant::now()).fees.value_and_execution_cap;
+        assert!(need > 0);
+        assert_eq!(ensure_gas_covered(need - 1, need).unwrap_err(), "market_gas_insufficient");
+        assert_eq!(ensure_gas_covered(0, need).unwrap_err(), "market_gas_insufficient");
+        assert!(ensure_gas_covered(need, need).is_ok());
+        assert!(ensure_gas_covered(need + 1, need).is_ok());
+    }
+
+    #[tokio::test]
+    async fn the_hash_is_stored_before_the_broadcast_and_a_failed_store_sends_nothing() {
+        let now = Instant::now();
+        let prepared = prepared(now);
+        let order = RefCell::new(Vec::<String>::new());
+        let expected = hex_encode(&keccak256(&raw()));
+        let result = execute_persisting(&prepared, || ready(Ok((ADDRESS.into(), 7))), |_| raw(), |hash| { order.borrow_mut().push(format!("store {hash}")); Ok(()) }, |bytes| {
+            order.borrow_mut().push("broadcast".into());
+            ready(Ok(hex_encode(&keccak256(&bytes))))
+        }, || now).await;
+        assert_eq!(result.unwrap(), expected);
+        assert_eq!(*order.borrow(), vec![format!("store {expected}"), "broadcast".to_owned()]);
+        // the record cannot be written: nothing leaves the device
+        let sends = Cell::new(0);
+        let result = execute_persisting(&prepared, || ready(Ok((ADDRESS.into(), 7))), |_| raw(), |_| Err("disk".into()), |_| { sends.set(sends.get() + 1); ready(Ok("unused".into())) }, || now).await;
+        assert_eq!(result.unwrap_err(), "market_store_unavailable");
+        assert_eq!(sends.get(), 0);
+        // a node that answers with another hash is not believed
+        let result = execute_persisting(&prepared, || ready(Ok((ADDRESS.into(), 7))), |_| raw(), |_| Ok(()), |_| ready(Ok(format!("0x{}", "f".repeat(64)))), || now).await;
+        assert_eq!(result.unwrap_err(), "wallet_recovery_hash_mismatch");
+    }
+
+    #[tokio::test]
+    async fn a_changed_wallet_or_nonce_stops_before_anything_is_stored() {
+        let now = Instant::now();
+        let prepared = prepared(now);
+        let stored = Cell::new(0);
+        let result = execute_persisting(&prepared, || ready(Ok((ADDRESS.into(), 8))), |_| raw(), |_| { stored.set(stored.get() + 1); Ok(()) }, |_| ready(Ok("unused".into())), || now).await;
+        assert_eq!(result.unwrap_err(), "wallet_fee_stale");
+        assert_eq!(stored.get(), 0);
+    }
+}

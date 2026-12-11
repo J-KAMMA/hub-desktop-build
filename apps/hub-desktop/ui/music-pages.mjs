@@ -80,6 +80,7 @@ export function renderMusicPlaylist({ document, host, playlist, resolve, hubAsse
   }
   playAll.onclick = () => {
     const queue = hubWorks();
+    if (actions.playList) { const all = works.filter(work => !work.pending && !work.missing); if (all.length && live()) return actions.playList(all, all.find(work => HUB_TRACK.test(work.id) || youtubeSource(work)) ?? all[0]); }
     if (queue.length) return play(queue, queue[0]);
     const first = works.find(work => !work.pending && !work.missing && youtubeSource(work));
     if (first && live()) actions.playWork(first);
@@ -107,7 +108,7 @@ export function renderMusicPlaylist({ document, host, playlist, resolve, hubAsse
         name.type = 'button';
         const isHub = HUB_TRACK.test(work.id);
         name.setAttribute('aria-label', `${work.title}を再生`);
-        name.onclick = () => { if (!live()) return; if (isHub) play(hubWorks(), work); else actions.playWork(work); };
+        name.onclick = () => { if (!live()) return; if (actions.playList) actions.playList(works.filter(item => !item.pending && !item.missing), work); else if (isHub) play(hubWorks(), work); else actions.playWork(work); };
         const sub = el(document, 'span', 'mc-sub');
         if (work.artist) {
           const artist = el(document, 'button', 'mc-link', work.artist);

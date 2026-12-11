@@ -56,9 +56,6 @@ const beforeNavigation = `async function navigateFrom(item, history = {}) {
     } else if (view === "messages") {
       showView(view, title, history);
       await loadMessages();
-    } else if (view === "mail") {
-      showView(view, title, history);
-      await loadMail();
     } else if (view === "profile") {
       showView(view, title, history);
       await loadProfile();
@@ -111,7 +108,7 @@ async function fixture(t, navigationSource = navigation) {
     saveDetailTrail: noop, viewScroller: () => ({ scrollTop: 1 }), focusSearchInput: () => f.focus++,
     restoreVideoScene: () => f.restore?.promise ?? false, paintRestoredVideoScene: noop,
     showView: (view, title) => { context.currentView = view; f.shown.push(view); document.querySelector('#toolbar-current').textContent = title; document.querySelector('#research-screen').hidden = view !== 'research'; },
-    loadNotifications: async () => {}, loadMessages: async () => {}, loadMail: async () => {}, loadProfile: async () => {},
+    loadNotifications: async () => {}, loadMessages: async () => {}, loadProfile: async () => {},
     loadFeed: async () => {}, loadHomeSummary: async () => {}, loadAiStatus: async () => {}, loadNode: async () => {}, loadCompute: async () => {},
     loadShop: async () => {}, renderOrders: noop, loadMusicTracks: async () => {}, loadCatalog: view => { f.catalogReads.push(view); return f.catalog?.promise; },
     openDetail: async name => { await f.library?.promise; context.currentView = 'detail'; context.detailTrail = [{ name }]; },

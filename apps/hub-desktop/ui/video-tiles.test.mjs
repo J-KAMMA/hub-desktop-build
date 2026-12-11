@@ -44,15 +44,18 @@ test('skeletons have the final tile shape: 16:9 frame, 36px avatar circle and tw
   assert.match(css, /\.vh-skeleton-frame \{[^}]*aspect-ratio: 16 \/ 9/);
 });
 
-test('empty states are quiet: a title, a body, at most one button, no icon', () => {
+test('empty states are an icon and a short label: no explanatory copy, at most one button', () => {
   for (const [name, spec] of Object.entries(VIDEO_EMPTY)) {
     const box = createVideoEmpty(document, spec, { onAction: () => {} });
     assert.equal(box.querySelector('.vt-empty-title').textContent, spec.title, name);
-    assert.equal(box.querySelector('.vt-empty-body')?.textContent ?? box.title, spec.body, name);
+    assert.equal(box.querySelector('.vt-empty-body'), null, name);
+    assert.equal(box.title, '', name);
+    assert.equal(box.querySelector('p:not(.state-title)'), null, name);
     assert.ok(box.querySelectorAll('button').length <= 1, name);
-    assert.equal(box.querySelector('svg, img, .empty-icon, .state-icon'), null, name);
+    assert.ok(box.querySelector('.state-icon svg'), name);
+    assert.equal(spec.body, undefined, name);
     assert.equal(box.getAttribute('role'), 'status');
-    assert.ok(!/読み込んでいます|読み込み中/.test(spec.title + spec.body), 'loading is a skeleton, not text');
+    assert.ok(!/読み込んでいます|読み込み中/.test(spec.title), 'loading is a skeleton, not text');
   }
 });
 
@@ -80,7 +83,6 @@ test('the tile CSS pins the design numbers and uses no raw colours', () => {
   assert.match(css, /\.video-thumbnail \{ border-radius: var\(--ds-radius-tile-video\)/);
   assert.match(css, /\.vh-avatar \{[^}]*width: 36px; height: 36px/);
   assert.match(css, /-webkit-line-clamp: 2;[^}]*var\(--ds-weight-strong\)/);
-  assert.match(css, /vt-empty-title \{[^}]*var\(--ds-weight-heavy\)/);
   assert.match(css, /vt-empty-action \{ height: 36px/);
   assert.doesNotMatch(css, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(/);
 });

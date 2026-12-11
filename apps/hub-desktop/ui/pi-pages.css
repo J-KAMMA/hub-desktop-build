@@ -1,0 +1,24 @@
+/* AI の目標・アイデア・ライブラリの画面（pi-pages.mjs）。開いているあいだ、作業の画面は隠す。 */
+#hub-shell #view-ai #pi-work.is-paged > .piw-shell:not(#_):not(#_):not(#_) { display: none; }
+#hub-shell #view-ai #pi-work .piw-page:not(#_):not(#_):not(#_) { box-sizing: border-box; width: min(100%, 720px); height: 100%; margin: 0 auto; padding: var(--space-6) var(--space-4) var(--space-8); overflow-y: auto; }
+#hub-shell #view-ai #pi-work .piw-page[hidden]:not(#_):not(#_):not(#_) { display: none; }
+#pi-work .piw-page-title { margin: 0 0 var(--space-4); color: var(--text); font-size: var(--type-title2); font-weight: var(--weight-bold); line-height: var(--lh-title2); }
+#pi-work .piw-page-list, #pi-work .piw-page-sub, #pi-work .piw-page-steps { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+#pi-work .piw-page-row { display: flex; align-items: flex-start; gap: var(--space-2); }
+#pi-work .piw-page-row input { flex: none; margin: 14px 0 0 var(--space-2); }
+#pi-work .piw-page-main { display: grid; gap: 2px; flex: 1; width: 100%; min-width: 0; padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+#pi-work .piw-page-main:hover { background: var(--interactive); }
+#pi-work .piw-page-main strong { font-size: var(--type-subhead); font-weight: var(--weight-bold); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pi-work .piw-page-note { color: var(--muted); font-size: var(--type-caption); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pi-work .piw-page-goal.is-done .piw-page-main strong { color: var(--muted); text-decoration: line-through; }
+#pi-work .piw-page-body { display: grid; gap: var(--space-2); margin: 0 0 var(--space-3) var(--space-8); padding: var(--space-3); border-radius: var(--radius-md); background: var(--surface-sunken); font-size: var(--type-caption); }
+#pi-work .piw-page-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+#pi-work .piw-page-steps li.is-done { color: var(--muted); }
+#pi-work .piw-page-subtitle { margin: var(--space-2) 0 0; color: var(--muted); font-size: var(--type-caption); font-weight: var(--weight-bold); }
+#pi-work .piw-page-link, #pi-work .piw-page-remove { padding: 2px var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+#pi-work .piw-page-link:hover, #pi-work .piw-page-remove:hover { background: var(--interactive); }
+#pi-work .piw-page-remove { justify-self: start; color: var(--muted); }
+#pi-work .piw-page-tabs { display: flex; flex-wrap: wrap; gap: var(--space-1); margin: 0 0 var(--space-3); }
+#pi-work .piw-page-tab { min-height: 28px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--muted); font: inherit; font-size: var(--type-caption); cursor: pointer; }
+#pi-work .piw-page-tab[aria-selected="true"] { background: var(--interactive); color: var(--text); }
+#pi-work .piw-page-empty { display: grid; justify-items: center; gap: var(--space-2); padding: var(--space-8) 0; color: var(--muted); font-size: var(--type-subhead); }

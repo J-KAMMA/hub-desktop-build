@@ -10,9 +10,7 @@ use serde_json::{json, Value};
 const MAX_BYTES: usize = 2 * 1024 * 1024;
 
 fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .timeout(std::time::Duration::from_secs(15))
-        .build()
+    crate::anon_http::shared_client(crate::tor_net::Dest::Music, std::time::Duration::from_secs(15), false)
         .map_err(|_| "接続を組み立てられません".to_owned())
 }
 

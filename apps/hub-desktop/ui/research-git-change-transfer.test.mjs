@@ -44,7 +44,7 @@ test('export previews metadata literally; explicit confirmation prepares bounded
   const link = view.root.querySelector('a'); assert.equal(link.getAttribute('href'), 'blob:scoped-1'); assert.equal(link.download, 'research-git-change.json');
   assert.deepEqual(view.reads, []); assert.deepEqual(view.handoffs, []);
   await button(view.root, 'このファイルを端末間で渡す').onclick(); assert.equal(view.handoffs.length, 1);
-  const config = view.handoffs[0]; assert.equal(config.maxFileBytes, 8192); assert.equal(config.invitationUrl, `${origin}/v2/research/${projectId}`);
+  const config = view.handoffs[0]; assert.equal(config.maxFileBytes, 8192); assert.equal(config.invitationUrl, `${origin}/research/${projectId}`);
   assert.deepEqual(JSON.parse(await config.sendFile.text()), packet); assert.equal(config.sendFile.name, 'research-git-change.json');
   view.dispose(); assert.deepEqual(view.revoked, ['blob:scoped-1']); assert.equal(view.root.querySelector('a'), null);
   assert.equal(view.handoffs.at(-1), 'disposed');

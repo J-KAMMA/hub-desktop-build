@@ -17,7 +17,7 @@ test('形の合う下書きだけを通し、題が空なら仮の題にする',
 });
 
 test('エディタのパスは識別子を検査してから作る', () => {
-  assert.equal(draftEditorPath('abc-1_2'), '/v2/articles/new?draft=abc-1_2');
+  assert.equal(draftEditorPath('abc-1_2'), '/articles/new?draft=abc-1_2');
   for (const id of ['a/b', 'a?x', '', 5, 'a'.repeat(129)]) assert.throws(() => draftEditorPath(id));
 });
 

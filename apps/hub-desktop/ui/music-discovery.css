@@ -1,0 +1,24 @@
+/* 音楽を探す（入力候補つきの検索・札・棚・一覧）。色と寸法は tokens.css のトークンだけを使う。 */
+.md { display: grid; gap: var(--space-4); margin-top: var(--space-6); padding-top: var(--space-6); border-top: 1px solid var(--line); }
+.md-search { position: relative; max-width: 420px; }
+.md-search input[type="search"] { box-sizing: border-box; width: 100%; height: var(--control-h); padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-pill); background: var(--interactive); color: var(--text); font: inherit; font-size: var(--type-subhead); outline: 0; }
+.md-search input[type="search"]:focus { border-color: var(--line-strong); }
+.md-suggest { position: absolute; inset-inline: 0; top: calc(100% + var(--space-1)); z-index: 20; display: grid; margin: 0; padding: var(--space-1); list-style: none; max-height: 340px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); }
+.md-suggest[hidden] { display: none; }
+.md-suggest li { margin: 0; }
+.md-suggest-item { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 36px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.md-suggest-item:hover, .md-suggest li[aria-selected="true"] .md-suggest-item { background: var(--interactive-hover); }
+.md-suggest-icon { flex: none; color: var(--muted); }
+.md-suggest-label { flex: 0 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.md-suggest-sub { flex: 1 1 0; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; color: var(--muted); }
+.md-chips { display: flex; gap: var(--space-2); overflow-x: auto; padding-bottom: var(--space-1); scrollbar-width: none; }
+.md-chips::-webkit-scrollbar { display: none; }
+.md-chip { flex: none; height: var(--control-h); padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-pill); background: none; color: var(--text); font: inherit; font-size: var(--type-subhead); white-space: nowrap; cursor: pointer; }
+.md-chip:hover { background: var(--interactive-hover); }
+.md-list-head { display: flex; align-items: center; gap: var(--space-3); }
+.md-list-head .mh-shelf-title { flex: 1 1 auto; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.md-back, .md-radio, .md-more { flex: none; height: var(--control-h); padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-pill); background: none; color: var(--text); font: inherit; font-size: var(--type-subhead); cursor: pointer; }
+.md-back:hover, .md-radio:hover, .md-more:hover { background: var(--interactive-hover); }
+.md-more { justify-self: start; }
+.md-more:disabled { color: var(--muted); cursor: default; }
+.md-rows { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(340px, 100%), 1fr)); gap: 0 var(--space-5); }

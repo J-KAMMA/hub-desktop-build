@@ -1,0 +1,73 @@
+/* 端末どうしのグループ・チャンネル、端末の連携、ファイル、スタンプ、受信設定。色は意味のトークンだけ。向きは論理プロパティだけ（RTL）。 */
+#hub-shell .dm-groups-bar, #hub-shell .dm-link-actions, #hub-shell .dm-group-create, #hub-shell .dm-code-form, #hub-shell .dm-paste-form, #hub-shell .dm-group-compose { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); }
+#hub-shell .dm-groups-bar { justify-content: flex-end; border-block-end: var(--divider); }
+#hub-shell .dm-groups .ic, #hub-shell .dm-devices .ic, #hub-shell .dm-files .ic, #hub-shell .dm-stickers .ic, #hub-shell .dm-receipts .ic, #hub-shell .dm-relay .ic, #hub-shell .dm-file-card .ic, #hub-shell .dm-sticker-toggle .ic { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#hub-shell .dm-group-row { display: flex; align-items: center; gap: var(--space-2); }
+#hub-shell .dm-group-mark { display: inline-flex; color: var(--muted); }
+#hub-shell .dm-group-count { display: inline-flex; align-items: center; gap: 4px; margin-inline-start: auto; }
+#hub-shell .dm-group-row[data-leaving] { opacity: 0.5; }
+#hub-shell .dm-groups-thread { display: flex; flex-direction: column; min-block-size: 0; block-size: 100%; }
+#hub-shell .dm-groups-thread[hidden] { display: none; }
+#hub-shell .dm-groups-head { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); border-block-end: var(--divider); }
+#hub-shell .dm-groups-head strong { min-inline-size: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; text-wrap-mode: nowrap; }
+html[dir="rtl"] #hub-shell .dm-group-back .ic { transform: scaleX(-1); }
+#hub-shell .dm-groups-body { flex: 1 1 auto; min-block-size: 0; overflow: auto; }
+#hub-shell .dm-group-stream { display: flex; flex-direction: column; gap: var(--space-2); padding: var(--space-3); }
+#hub-shell .dm-group-msg { display: flex; flex-direction: column; gap: 2px; max-inline-size: 80%; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--interactive); color: var(--text); align-self: flex-start; overflow-wrap: anywhere; }
+#hub-shell .dm-group-msg.is-own { align-self: flex-end; background: var(--surface-sunken); }
+#hub-shell .dm-group-body { white-space: pre-wrap; }
+#hub-shell .dm-group-msg[data-failed] { outline: 1px solid var(--danger-text); }
+#hub-shell .dm-groups-foot { border-block-start: var(--divider); }
+#hub-shell .dm-group-input, #hub-shell .dm-paste-text, #hub-shell .dm-sticker-text, #hub-shell .dm-offer-text { flex: 1 1 auto; min-inline-size: 0; resize: none; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel); color: var(--text); padding: var(--space-2); font: inherit; }
+#hub-shell .dm-group-name, #hub-shell .dm-code-input { flex: 1 1 auto; min-inline-size: 0; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--panel); color: var(--text); padding: var(--space-2); font: inherit; }
+#hub-shell .dm-readonly { display: flex; justify-content: center; padding: var(--space-3); color: var(--muted); }
+#hub-shell .dm-members { display: grid; gap: 2px; padding: var(--space-2); }
+#hub-shell .dm-member, #hub-shell .dm-device-row, #hub-shell .dm-file-sending { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); border-radius: var(--radius-sm); }
+#hub-shell .dm-member-name, #hub-shell .dm-device-key { flex: 1 1 auto; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis; text-wrap-mode: nowrap; }
+#hub-shell .dm-device-key { font-family: var(--font-mono, monospace); direction: ltr; text-align: start; }
+#hub-shell .dm-member-mark { display: inline-flex; color: var(--muted); }
+#hub-shell .dm-invite { display: flex; flex-wrap: wrap; gap: var(--space-2); padding-block-start: var(--space-2); border-block-start: var(--divider); }
+#hub-shell .dm-invite-btn { inline-size: auto; padding-inline: var(--space-2); border-radius: var(--radius-sm); gap: 6px; }
+/* 端末の連携 */
+#hub-shell .dm-devices { display: grid; gap: var(--space-2); }
+#hub-shell .dm-link-flow { display: grid; gap: var(--space-2); }
+#hub-shell .dm-offer { display: grid; justify-items: center; gap: var(--space-2); }
+#hub-shell .dm-qr { color: var(--text); background: var(--panel); padding: var(--space-2); border-radius: var(--radius-sm); line-height: 0; max-inline-size: 100%; }
+#hub-shell .dm-qr svg { max-inline-size: 100%; block-size: auto; }
+#hub-shell .dm-qr-none { color: var(--muted); }
+#hub-shell .dm-qr-none .ic { width: 28px; height: 28px; }
+#hub-shell .dm-code-show { display: block; text-align: center; font-size: var(--ds-type-title-size, 24px); letter-spacing: 0.3em; font-variant-numeric: tabular-nums; font-family: var(--font-mono, monospace); color: var(--text); padding-block: var(--space-2); }
+#hub-shell .dm-code-input { text-align: center; letter-spacing: 0.3em; font-variant-numeric: tabular-nums; }
+#hub-shell .dm-link-done { display: inline-flex; color: var(--positive-text); }
+#hub-shell .dm-link-wait { display: inline-flex; justify-content: center; color: var(--muted); }
+#hub-shell .dm-history { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); color: var(--muted); }
+#hub-shell .dm-history-item { display: inline-flex; align-items: center; gap: 4px; }
+#hub-shell .dm-device-self { color: var(--text); background: var(--surface-sunken); }
+/* ファイル */
+#hub-shell .dm-files { display: grid; gap: var(--space-2); }
+#hub-shell .dm-file-card { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); }
+#hub-shell .dm-file-card.is-risky { border-color: var(--warning-line); background: var(--warning-bg); }
+#hub-shell .dm-file-card.is-armed { border-color: var(--danger-text); }
+#hub-shell .dm-file-mark { display: inline-flex; color: var(--muted); }
+#hub-shell .dm-file-card.is-risky .dm-file-mark { color: var(--warning-text); }
+#hub-shell .dm-file-text { display: grid; min-inline-size: 0; flex: 1 1 auto; }
+#hub-shell .dm-file-name { overflow: hidden; text-overflow: ellipsis; text-wrap-mode: nowrap; unicode-bidi: plaintext; }
+/* スタンプ */
+#hub-shell .dm-stickers { display: grid; gap: var(--space-2); padding: var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); }
+#hub-shell .dm-stickers[hidden] { display: none; }
+#hub-shell .dm-sticker-tabs { display: flex; align-items: center; gap: var(--space-2); overflow-x: auto; }
+#hub-shell .dm-sticker-tab { border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); padding: 2px var(--space-2); cursor: pointer; text-wrap-mode: nowrap; }
+#hub-shell .dm-sticker-tab.active { background: var(--interactive); color: var(--text); }
+#hub-shell .dm-sticker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(64px, 1fr)); gap: var(--space-2); max-block-size: 220px; overflow: auto; }
+#hub-shell .dm-sticker { border: 0; border-radius: var(--radius-sm); background: transparent; padding: 2px; cursor: pointer; aspect-ratio: 1; }
+#hub-shell .dm-sticker:hover { background: var(--interactive-hover); }
+#hub-shell .dm-sticker img { inline-size: 100%; block-size: 100%; object-fit: contain; }
+/* 受信設定 */
+#hub-shell .dm-receipts { display: grid; gap: var(--space-2); }
+#hub-shell .dm-receipts .dm-toggle-row, #hub-shell .dm-mailbox-toggle { justify-content: space-between; }
+/* メッセージ画面：グループを開いている間は 1:1 の欄を畳む */
+#hub-shell .messages-layout.dm-group-active #thread-state, #hub-shell .messages-layout.dm-group-active #thread-list, #hub-shell .messages-layout.dm-group-active #thread-form { display: none; }
+#hub-shell .messages-layout:not(.dm-group-active) .dm-groups-thread { display: none; }
+#hub-shell .dm-relay { display: grid; gap: var(--space-2); }
+#hub-shell .dm-relay-row { display: inline-flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); color: var(--muted); }
+#hub-shell .dm-relay-used { inline-size: 100%; block-size: 4px; }

@@ -10,17 +10,21 @@
      操作が出る（飾りの無い窓）ときだけ右端（絵ボタン3つ＋間2つ＋余白）を空ける。右列の頭・上の帯の中身はその左に収める。 */
   --window-strip-h: 0px;
   --window-controls-w: 0px;
+  --caption-btn-w: 46px;
   --toolbar-height: calc(var(--titlebar-h) + var(--window-strip-h));
 }
-#hub-shell:has(> .window-strip:not([hidden])) { --window-controls-w: calc(var(--icon-btn) * 3 + var(--icon-btn-gap) * 2 + var(--space-2)); }
+#hub-shell:has(> .window-strip:not([hidden])) { --window-controls-w: calc(var(--caption-btn-w) * 3); }
 #hub-shell.rail-expanded { --rail-w: 208px; }
+/* 上の帯の行は帯の高さで固定する。2行にまたがる右列が高いと自動の行が伸び、帯の下に隙間が出た。 */
+#hub-shell.app-shell { grid-template-rows: var(--toolbar-height) minmax(0, 1fr); }
 
 /* ===== 上の帯（高さ 44） ===== */
 #hub-shell .app-toolbar {
   gap: var(--space-1);
   height: var(--titlebar-h);
   margin-top: var(--window-strip-h);
-  padding: 0 var(--window-controls-w) 0 0;
+  padding: 0;
+  padding-inline-end: var(--window-controls-w);
   border-bottom: 0;
   background: var(--material-bar-solid);
 }
@@ -40,7 +44,8 @@ html[data-material="mica"] #hub-shell .app-toolbar { background: var(--material-
   flex: none;
   width: var(--rail-w);
   justify-content: flex-start;
-  padding: 0 0 0 18px;
+  padding: 0;
+  padding-inline-start: 18px;
   border-radius: 0;
   background: transparent;
   color: var(--muted);
@@ -57,7 +62,7 @@ html[data-material="mica"] #hub-shell .app-toolbar { background: var(--material-
   min-width: 0;
   max-width: max(0px, calc(50vw - var(--omni-w) / 2 - 168px));
   overflow: hidden;
-  margin-left: var(--space-2);
+  margin-inline-start: var(--space-2);
   color: var(--muted);
   font-size: var(--type-subhead);
   font-weight: var(--weight-regular);
@@ -71,7 +76,7 @@ html[data-material="mica"] #hub-shell .app-toolbar { background: var(--material-
   position: fixed;
   z-index: 60;
   top: 0;
-  right: 0;
+  inset-inline-end: 0;
   display: flex;
   align-items: stretch;
   justify-content: flex-end;
@@ -80,8 +85,25 @@ html[data-material="mica"] #hub-shell .app-toolbar { background: var(--material-
   background: transparent;
 }
 #hub-shell > .window-strip[hidden] { display: none; }
-#hub-shell .window-strip .window-controls { flex: none; height: 100%; margin: 0; align-items: center; gap: var(--icon-btn-gap); padding-right: var(--space-2); }
-#hub-shell .app-toolbar #toolbar-rail { margin-right: var(--space-1); }
+/* 右の列を開いている間、窓の操作は列の頭（と右端の印の列）の上に重なる。透かすと印の列の暗い面が×の裏に出るので、頭と同じ面で塗る。 */
+#hub-shell.rail-open > .window-strip:not(#_):not(#_):not(#_):not(#_):not(#_) { background: linear-gradient(var(--material-sidebar), var(--material-sidebar)), var(--bg); }
+/* Windows 11 の caption button：46 幅・帯の全高・隙間も余白も角丸も無し。字は Segoe Fluent Icons 10px。 */
+#hub-shell .window-strip .window-controls { display: flex; flex: none; height: 100%; margin: 0; padding: 0; gap: 0; align-items: stretch; }
+#hub-shell > .window-strip .window-controls > .window-control {
+  display: grid; place-items: center; box-sizing: border-box; flex: none;
+  width: var(--caption-btn-w); min-width: var(--caption-btn-w); height: 100%; min-height: 0; padding: 0; margin: 0;
+  border: 0; border-radius: 0; background: transparent; color: var(--text); line-height: 1;
+}
+#hub-shell > .window-strip .window-controls > .window-control .caption-glyph {
+  font: 10px/1 "Segoe Fluent Icons", "Segoe MDL2 Assets"; font-variant-ligatures: none; pointer-events: none;
+}
+#hub-shell > .window-strip .window-controls > .window-control:hover { background: var(--interactive); }
+#hub-shell > .window-strip .window-controls > .window-control:active { background: var(--interactive-hover); }
+#hub-shell > .window-strip .window-controls > .window-control.window-control-close:hover { background: var(--caption-close-bg); color: var(--caption-close-fg); }
+#hub-shell > .window-strip .window-controls > .window-control.window-control-close:active { background: color-mix(in srgb, var(--caption-close-bg) 90%, var(--caption-close-fg)); color: var(--caption-close-fg); }
+#hub-shell > .window-strip.window-inactive .window-controls > .window-control:not(:hover):not(:active) { color: var(--muted); }
+#hub-shell > .window-strip .window-controls > .window-control:focus-visible { outline: 2px solid var(--focus-ring, currentColor); outline-offset: -2px; }
+#hub-shell .app-toolbar #toolbar-rail { margin-inline-end: var(--space-1); }
 
 /* アドレスバー（Hub の検索とブラウザのアドレスを兼ねる）：窓の中央、高さ 32、角は pill。 */
 #hub-shell .app-toolbar #toolbar-search-form,
@@ -227,7 +249,7 @@ html[data-material="mica"] #hub-shell .icon-rail { background: var(--material-mi
 }
 
 /* 自分の顔（プロフィールの項目）。 */
-#hub-shell .icon-rail .rail-avatar { display: grid; flex: 0 0 24px; place-items: center; width: 24px; height: 24px; overflow: hidden; border-radius: 50%; background: var(--interactive); color: var(--text); font-size: var(--ds-type-meta-size); font-weight: var(--ds-weight-strong); line-height: 24px; }
+#hub-shell .icon-rail .rail-avatar { display: grid; text-align: center; flex: 0 0 24px; place-items: center; width: 24px; height: 24px; overflow: hidden; border-radius: 50%; background: var(--interactive); color: var(--text); font-size: var(--ds-type-meta-size); font-weight: var(--ds-weight-strong); line-height: 24px; }
 #hub-shell .icon-rail .rail-avatar.has-image { background: transparent; }
 #hub-shell .icon-rail .rail-avatar img { display: block; width: 24px; height: 24px; border-radius: 50%; object-fit: cover; }
 #hub-shell .icon-rail .icon-nav-item.on .rail-avatar { box-shadow: 0 0 0 2px var(--bg), 0 0 0 3px var(--emphasis); }
@@ -333,6 +355,13 @@ html[data-material="mica"] #hub-shell:not(.rail-open) .rail-marks { background: 
 #hub-shell .rail-wallet-account { flex: 0 1 auto; min-width: 0; padding: var(--space-1) var(--space-2); border-radius: var(--radius-pill); background: var(--surface-sunken); color: var(--muted); font-family: ui-monospace, monospace; font-size: var(--type-caption); white-space: nowrap; }
 #hub-shell .wallet-network-chooser { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); }
 #hub-shell .wallet-network-chooser[hidden] { display: none; }
+#hub-shell .wallet-network-chooser > [hidden] { display: none; }
+#hub-shell .wallet-network-options { display: grid; gap: 2px; }
+#hub-shell .wallet-network-option { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: var(--control-h); padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; font-size: var(--type-subhead); text-align: left; cursor: pointer; }
+#hub-shell .wallet-network-option:hover:not(:disabled) { background: var(--interactive-hover); }
+#hub-shell .wallet-network-option[aria-selected="true"] { background: var(--selected); font-weight: var(--weight-bold); }
+#hub-shell .wallet-network-option:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+#hub-shell .wallet-network-option-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #hub-shell .rail-wallet-body .wallet-network-select { width: 100%; min-width: 0; }
 #hub-shell .rail-wallet-body .wallet-balance.is-unavailable { font-size: var(--type-headline); }
 #hub-shell .rail-wallet-body .rail-wallet-open { align-self: center; }
@@ -413,7 +442,7 @@ html[data-material="mica"] #hub-shell:not(.rail-open) .rail-marks { background: 
 #hub-shell .icon-rail { border-right: var(--pane-hairline); }
 /* 見出しの下・節のあいだの飾りの線は引かない（余白が仕切る）。密な一覧の行の線は --line を薄めて残す（sidebar-context.css）。 */
 #hub-shell :is(.view-head, .rail-activity-head, .rail-pane > .rail-title, .sidebar > .brand) { border-bottom: 0; }
-@media (min-width: 721px) {
+@media (min-width: 720px) {
   #hub-shell .workspace-main {
     height: auto;
     min-height: 0;
@@ -546,21 +575,43 @@ html[data-material="mica"] #hub-shell:not(.rail-open) .rail-marks { background: 
 #hub-shell #rail-wallet .wallet-token-balance { font-weight: 400; color: var(--champagne); }
 #hub-shell #rail-wallet .rail-wallet-send-sheet { display: grid; gap: var(--space-3); margin-top: var(--space-6); padding-top: var(--space-4); border-top: 1px solid color-mix(in srgb, var(--champagne) 14%, transparent); }
 #hub-shell #rail-wallet .rail-wallet-label { font-size: var(--type-caption); font-weight: 400; letter-spacing: .14em; color: var(--champagne); }
-#hub-shell #rail-wallet .rail-wallet-field { display: grid; gap: var(--space-1); font-size: var(--type-caption); letter-spacing: .1em; color: color-mix(in srgb, var(--text) 50%, transparent); }
-#hub-shell #rail-wallet .rail-wallet-input { width: 100%; height: 36px; padding: 0 2px; border: 0; border-bottom: 1px solid var(--hair); border-radius: 0; background: transparent; color: var(--text); font-size: var(--type-body); outline: none; }
-#hub-shell #rail-wallet .rail-wallet-input:focus { border-bottom-color: var(--champagne); }
-#hub-shell #rail-wallet .rail-wallet-submit { height: 40px; margin-top: var(--space-2); border: 0; border-radius: var(--radius-pill); background: var(--ds-btn-primary-bg); color: var(--ds-btn-primary-fg); box-shadow: inset 0 0 0 1px var(--ds-btn-primary-line); font-weight: 700; letter-spacing: .08em; }
-#hub-shell #rail-wallet .rail-wallet-submit:disabled { opacity: .5; }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-wallet-field { display: grid; gap: var(--space-1); font-size: var(--type-caption); letter-spacing: .1em; color: color-mix(in srgb, var(--text) 50%, transparent); }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-wallet-input { width: 100%; height: 36px; padding: 0 2px; border: 0; border-bottom: 1px solid var(--hair); border-radius: 0; background: transparent; color: var(--text); font-size: var(--type-body); outline: none; }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-wallet-input:focus { border-bottom-color: var(--champagne); }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-wallet-submit { height: 40px; margin-top: var(--space-2); border: 0; border-radius: var(--radius-pill); background: var(--ds-btn-primary-bg); color: var(--ds-btn-primary-fg); box-shadow: inset 0 0 0 1px var(--ds-btn-primary-line); font-weight: 700; letter-spacing: .08em; }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-wallet-submit:disabled { opacity: .5; }
 #hub-shell #rail-wallet .rail-wallet-send-note:empty { display: none; }
 #hub-shell #rail-wallet .rail-wallet-send-sheet .wallet-mainnet-warning { margin: 0; font-size: var(--type-caption); line-height: 1.6; color: color-mix(in srgb, var(--text) 62%, transparent); }#hub-shell #rail-wallet .wallet-actions { flex-wrap: nowrap; justify-content: space-evenly; justify-self: stretch; width: auto; max-width: none; }
 #hub-shell #rail-wallet .rail-wallet-send-sheet { border-left: 0; border-right: 0; border-bottom: 0; border-radius: 0; background: none; padding-inline: 0; }
 #hub-shell #rail-wallet .rail-wallet-send-sheet .wallet-mainnet-warning { padding: 0; border: 0; background: none; }
+/* 交換（RealDEX）：送金欄と同じ線の欄。候補は名前・受取・時間の3列。 */
+#hub-shell #rail-wallet .rail-swap-sheet { border-left: 0; border-right: 0; border-bottom: 0; border-radius: 0; background: none; padding-inline: 0; }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-swap-select { appearance: auto; cursor: pointer; }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-swap-search, #hub-shell :is(#rail-wallet, #swap-view-root) .rail-swap-run { height: 40px; margin-top: var(--space-2); border-radius: var(--radius-pill); font-weight: 700; letter-spacing: .08em; }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-swap-run { border: 0; background: var(--ds-btn-primary-bg); color: var(--ds-btn-primary-fg); box-shadow: inset 0 0 0 1px var(--ds-btn-primary-line); }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-swap-search:disabled, #hub-shell :is(#rail-wallet, #swap-view-root) .rail-swap-run:disabled { opacity: .5; }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-swap-candidates { display: grid; gap: var(--space-1); margin: 0; padding: 0; list-style: none; }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-swap-candidate { display: grid; grid-template-columns: auto 1fr auto; grid-template-areas: "pick name time" "pick out out"; column-gap: var(--space-2); align-items: center; padding: var(--space-2) 0; border-bottom: 1px solid var(--hair); font-size: var(--type-caption); color: var(--text); cursor: pointer; }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-swap-candidate input { grid-area: pick; }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-swap-candidate-name { grid-area: name; }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-swap-candidate-time { grid-area: time; color: color-mix(in srgb, var(--text) 62%, transparent); }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-swap-candidate-out { grid-area: out; font-variant-numeric: tabular-nums; font-weight: 700; }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-swap-warning { margin: 0; padding: 0; border: 0; background: none; font-size: var(--type-caption); line-height: 1.6; color: color-mix(in srgb, var(--text) 62%, transparent); }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-swap-warning[hidden], #hub-shell :is(#rail-wallet, #swap-view-root) .rail-swap-run[hidden], #hub-shell :is(#rail-wallet, #swap-view-root) .rail-swap-resume[hidden] { display: none; }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-swap-progress:empty { display: none; }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-swap-paste { display: grid; gap: var(--space-2); font-size: var(--type-caption); color: color-mix(in srgb, var(--text) 62%, transparent); }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-swap-paste > summary { cursor: pointer; }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-swap-paste-buttons { display: flex; gap: var(--space-2); }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-swap-add { flex: 1 1 0; height: 32px; border-radius: var(--radius-pill); font-size: var(--type-caption); }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-swap-paste-note:empty { display: none; }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-swap-unverified { margin: 0; padding: 0; border: 0; background: none; font-size: var(--type-caption); line-height: 1.6; overflow-wrap: anywhere; }
+#hub-shell :is(#rail-wallet, #swap-view-root) .rail-swap-unverified[hidden] { display: none; }
 
 /* 右列の頭（戻る・進む・見出し・更新）を上の帯の高さまで上げる（2026-11-05 所有者）。窓の操作の帯（その上の 28）には掛からない（2026-11-06）。 */
 @media (min-width: 1041px) {
   #hub-shell.rail-open .rail { grid-row: 1 / span 2; z-index: 31; height: calc(100vh - var(--window-strip-h)); margin-top: var(--window-strip-h); }
   #hub-shell.rail-open .rail .rail-marks { margin-top: var(--titlebar-h); }
-  #hub-shell.rail-open .rail .rail-activity-head { min-height: var(--titlebar-h); padding-right: max(var(--space-4), calc(var(--window-controls-w) - 48px)); }
+  #hub-shell.rail-open .rail .rail-activity-head { min-height: var(--titlebar-h); padding-inline-end: max(var(--space-4), calc(var(--window-controls-w) - 48px)); }
   /* 検索欄・アドレスバーは右列を開いても窓の真ん中のまま、右列の頭に重ならない幅まで縮める（2026-11-05 所有者「ブラウザでも統一」）。
      ブラウザの右の群（保護・ダウンロード・AI・メニュー、幅 156）は右列のすぐ左へ寄せ、その分も避ける。 */
   #hub-shell.rail-open { --omni-w: max(120px, min(clamp(360px, 46vw, 680px), 100vw - 572px, 100vw - 2 * (var(--desktop-rail-width, 300px) + var(--space-3)))); }
@@ -596,19 +647,14 @@ html[data-material] #hub-shell.rail-open .rail .rail-activity-head:not(#_):not(#
 /* ブラウザの画面は自分では縦に流れない。スクロールバーのための左右の空き（10px ずつ）を取らず、バーとページを列の端まで広げる。 */
 #hub-shell.browser-active .workspace-main:not(#_) { scrollbar-gutter: auto; }
 @media (min-width: 861px) {
-  /* 細いタブの列をブックマークバーの段の下から始めるとき、列の高さはその分だけ縮める（縮めないと画面全体が下へはみ出し、左の列の「設定」が切れた）。 */
-  #hub-shell.browser-tabs-peek:not(.browser-tabs-overlay-unavailable):has(#browser-bookmark-bar:not([hidden])) .sidebar:not(#_) {
-    height: calc(100vh - var(--toolbar-height) - var(--tap-compact) - 5px);
-    align-self: start;
-  }
-  /* 閉じた細い列は、上の帯のすぐ下から始める（2026-11-11 所有者「ブックマークバーとタブの位置おかしくね」）。
-     細い列はバーの左に並ぶだけで重ならないので、バーの段ぶん下げる必要が無い。下げると左上に空の四角ができ、最初のタブが左のアイコンとずれた。
-     広げて重ねる列（peek-open）だけ、バーの段の下から始める。 */
-  #hub-shell.browser-tabs-peek:not(.browser-tabs-peek-open):not(.browser-tabs-overlay-unavailable):has(#browser-bookmark-bar:not([hidden])) .sidebar:not(#_):not(#_) {
+  /* タブの列は細いときも広げたときも、上の帯のすぐ下から下の端まで（2026-11-11「ブックマークバーとタブの位置おかしくね」、
+     2026-11-21「触ったときと細いときの位置がずれるのが嫌」）。広げた列はブックマークバーの上に重なる。 */
+  #hub-shell.browser-tabs-peek:not(.browser-tabs-overlay-unavailable) .sidebar:not(#_):not(#_) {
     margin-top: 0;
     height: calc(100vh - var(--toolbar-height));
-    box-shadow: none;
+    align-self: start;
   }
+  #hub-shell.browser-tabs-peek:not(.browser-tabs-peek-open):not(.browser-tabs-overlay-unavailable) .sidebar:not(#_):not(#_) { box-shadow: none; }
 }
 
 /* 右のアイコンの列は、左のアイコンの列と同じ間隔にする（2026-11-11 所有者「左列と右列の間隔揃えてほしい左に」）。
@@ -626,3 +672,56 @@ html[data-material] #hub-shell.rail-open .rail .rail-activity-head:not(#_):not(#
 #hub-shell #rail-wallet .wallet-actions:not(#_) { margin-top: var(--space-4); padding-top: var(--space-4); }
 /* 受取アドレスは4桁の組の途中で折り返さない（「1fb」「7」に割れていた）。組の切れ目でだけ折る。 */
 #hub-shell #rail-wallet .wallet-address:not(#_) { overflow-wrap: normal; word-break: keep-all; }
+#hub-shell .wallet-payment-row { display: flex; align-items: center; gap: var(--space-3); min-height: 56px; }
+#hub-shell .wallet-payment-badge { padding: 0 var(--space-2); border-radius: var(--radius-md); background: var(--selected); color: var(--text); font-size: var(--type-caption); font-weight: var(--weight-bold); }
+#hub-shell .wallet-payments, #hub-shell .wallet-payment-history { display: grid; gap: var(--space-3); }
+/* 狭い右列（2026-12-01 実画面）：残高は1行に収まる大きさまで縮め、3つのタブは折り返さない。 */
+#hub-shell #rail-wallet { container-type: inline-size; }
+#hub-shell #rail-wallet .wallet-balance:not(#_) { font-size: clamp(24px, 18cqi, 56px); white-space: nowrap; overflow-wrap: normal; }
+#hub-shell #rail-wallet .rail-wallet-tabs:not(#_) { gap: var(--space-3); justify-content: space-between; }
+#hub-shell #rail-wallet .rail-wallet-tab:not(#_) { white-space: nowrap; letter-spacing: .04em; }
+#hub-shell #rail-wallet .wallet-network-pill:not(#_) { max-width: 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#hub-shell #rail-wallet .rail-wallet-hero:not(#_) { grid-template-columns: minmax(0, 1fr); }
+#hub-shell #rail-wallet .piw-market-limit:not(#_) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+#hub-shell #rail-wallet .piw-market-limit > strong:not(#_) { grid-column: 1 / -1; }
+#hub-shell #rail-wallet .piw-market-limit > button:not(#_) { grid-column: 1 / -1; justify-self: end; }
+#hub-shell #rail-wallet .piw-market-limit > .meta:not(#_) { grid-column: 1 / -1; }
+#hub-shell #rail-wallet .piw-market-limit > .meta:empty:not(#_) { display: none; }
+#hub-shell #rail-wallet .card:not(#_) { min-width: 0; max-width: 100%; padding: var(--space-3); }
+#hub-shell #rail-wallet .piw-market-limit input:not(#_) { width: 100%; min-width: 0; }
+#hub-shell #rail-wallet .wallet-actions:not(#_) { flex-wrap: wrap; justify-content: center; gap: var(--space-2); }
+
+/* 自分の一覧（第2段、2026-12-05）：種類・状態の列と、記号・題名・状態・日付・編集の行。色は意味の変数、字の大きさは --type-*。 */
+#hub-shell #view-me .me-library:not(#_) { display: grid; gap: var(--space-3); max-width: 720px; margin-bottom: var(--space-4); }
+#hub-shell #view-me .me-kinds:not(#_), #hub-shell #view-me .me-states:not(#_) { display: flex; flex-wrap: wrap; gap: var(--space-1); }
+#hub-shell #view-me .me-chip:not(#_) { min-height: 36px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-md); background: transparent; color: var(--muted); font-size: var(--type-body); cursor: pointer; }
+#hub-shell #view-me .me-chip:not(#_):hover { background: var(--interactive); color: var(--text); }
+#hub-shell #view-me .me-chip.on:not(#_) { color: var(--text); font-weight: 700; box-shadow: inset 0 -2px 0 var(--emphasis); border-radius: 0; }
+#hub-shell #view-me .me-rows:not(#_) { margin: 0; padding: 0; list-style: none; }
+#hub-shell #view-me .me-row:not(#_) { display: grid; grid-template-columns: 24px minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); min-height: 52px; padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
+#hub-shell #view-me .me-row-icon:not(#_) { display: inline-flex; width: 20px; height: 20px; color: var(--muted); }
+#hub-shell #view-me .me-row-text:not(#_) { display: grid; gap: 2px; min-width: 0; }
+#hub-shell #view-me .me-row-title:not(#_) { overflow: hidden; padding: 0; border: 0; background: transparent; color: var(--text); font-size: var(--type-body); font-weight: 700; text-align: left; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+#hub-shell #view-me .me-row-title:not(#_):hover { text-decoration: underline; text-decoration-color: var(--emphasis); text-underline-offset: 3px; }
+#hub-shell #view-me .me-row-meta:not(#_) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0; color: var(--muted); font-size: var(--type-caption); }
+#hub-shell #view-me .me-mark-adult:not(#_) { padding: 0 4px; border: 1px solid var(--line-strong); border-radius: var(--radius-xs); font-weight: 700; }
+#hub-shell #view-me .me-row-edit:not(#_) { min-height: 36px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-md); background: transparent; color: var(--muted); cursor: pointer; }
+#hub-shell #view-me .me-row-edit:not(#_):hover { background: var(--interactive); color: var(--text); }
+/* 保存した検索（第3段）：端末の分を取り込むボタンと、行の外すボタン。記号と短い言葉だけ。 */
+#hub-shell #view-me .me-import:not(#_):not(#_) { display: flex; }
+#hub-shell #view-me .me-import:empty:not(#_):not(#_) { display: none; }
+#hub-shell #view-me .me-import-button:not(#_):not(#_) { display: inline-flex; align-items: center; gap: var(--space-2); }
+#hub-shell #view-me .me-import-button .me-row-icon:not(#_):not(#_) { width: 16px; height: 16px; }
+#hub-shell #view-me .me-row-remove:not(#_):not(#_) { display: inline-flex; align-items: center; justify-content: center; width: 36px; padding: 0; }
+#hub-shell #view-me .me-row-remove .ic:not(#_):not(#_) { width: 16px; height: 16px; }
+
+/* 自分（第1段の入口、2026-12-05）：記号と短い名前の行だけ。色は意味の変数、字の大きさは --type-*。 */
+#hub-shell #view-me .me-links:not(#_) { display: grid; gap: var(--space-4); max-width: 480px; }
+#hub-shell #view-me .me-links-group:not(#_) { display: grid; gap: var(--space-1); }
+#hub-shell #view-me .me-link:not(#_) { display: flex; align-items: center; gap: var(--space-3); width: 100%; min-height: 44px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-md); background: transparent; color: var(--text); font-size: var(--type-body); text-align: left; cursor: pointer; }
+#hub-shell #view-me .me-link:not(#_):hover { background: var(--interactive); }
+#hub-shell #view-me .me-link:not(#_):focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: calc(-1 * var(--focus-ring-width)); }
+#hub-shell #view-me .me-link .sidebar-icon:not(#_) { flex: none; width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; color: var(--muted); }
+/* 自分：題は左の記号の列と上の帯が示すので本文に出さない（12/05 題が種類の札に重なった）。列が開いている間は、本文の入口の一覧も列と重複するので隠す。 */
+#hub-shell #view-me:not(#_):not(#_):not(#_) > .view-head { display: none; }
+#hub-shell.app-shell:not(.sidebar-collapsed) #view-me:not(#_) > #me-links { display: none; }

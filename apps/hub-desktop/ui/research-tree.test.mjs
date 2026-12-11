@@ -16,21 +16,20 @@ function mount(t, list = projects, route = { page: 'projects' }) {
 }
 const labels = host => [...host.querySelectorAll('.sidebar-context-item')].map(node => node.textContent);
 
-test('the roots are プロジェクト (children: the projects) and 探す (no children)', t => {
+test('the only root is プロジェクト (children: the projects); the Hubpedia row is hidden (2026-12-03)', t => {
   const f = mount(t);
-  assert.deepEqual([...f.host.querySelectorAll('.sidebar-tree-root')].map(node => node.textContent), ['プロジェクト', '探す']);
-  assert.deepEqual(labels(f.host), ['プロジェクト', '海洋プラスチック', '音声検出モデル', 'プロジェクト', '探す']);
+  assert.deepEqual([...f.host.querySelectorAll('.sidebar-tree-root')].map(node => node.textContent), ['プロジェクト']);
+  assert.deepEqual(labels(f.host), ['プロジェクト', '海洋プラスチック', '音声検出モデル', 'プロジェクト']);
   const groups = [...f.host.querySelectorAll('.sidebar-tree')];
-  assert.equal(groups.length, 2);
+  assert.equal(groups.length, 1);
   assert.ok(groups[0].querySelector('.sidebar-tree-children'));
-  assert.equal(groups[1].querySelector('.sidebar-tree-children'), null, '探す has no branch');
 });
 
 test('model: items without a string id are dropped, an empty title falls back, and no projects means no branch', () => {
   const model = researchTreeModel({ projects: [{ id: 5, title: 'x' }, null, { title: 'no id' }, { id: 'rp_ok', title: '' }] });
   assert.deepEqual(model[0].children.map(item => item.label), ['プロジェクト']);
   assert.deepEqual(model[0].children[0].route, { page: 'project', id: 'rp_ok' });
-  assert.deepEqual(researchTreeModel().map(root => root.label), ['プロジェクト', '探す']);
+  assert.deepEqual(researchTreeModel().map(root => root.label), ['プロジェクト']);
   assert.deepEqual(researchTreeModel()[0].children, []);
 });
 
@@ -60,9 +59,8 @@ test('clicking a row only calls onGo: the column keeps its nodes and does not re
   const f = mount(t);
   const before = [...f.host.querySelectorAll('.sidebar-context-item')];
   f.host.querySelector('[data-route="project:rp_b"]').click();
-  f.host.querySelector('[data-route="discover"]').click();
   f.host.querySelector('[data-route="projects"]').click();
-  assert.deepEqual(f.gone, ['project:rp_b', 'discover', 'projects']);
+  assert.deepEqual(f.gone, ['project:rp_b', 'projects']);
   const after = [...f.host.querySelectorAll('.sidebar-context-item')];
   assert.equal(after.length, before.length);
   assert.ok(after.every((node, index) => node === before[index]), 'the same buttons, nothing rebuilt');
@@ -77,8 +75,7 @@ test('select marks exactly one row and moves it without rebuilding', t => {
   assert.equal(on().length, 1);
   assert.equal(on()[0].textContent, '音声検出モデル');
   assert.equal(on()[0].getAttribute('aria-current'), 'page');
-  f.tree.select({ page: 'discover' });
-  assert.equal(on()[0].textContent, '探す');
+  assert.equal(f.host.querySelector('[data-route="hubpedia"]'), null, 'Hubpedia has no row (hidden 2026-12-03)');
   assert.equal(f.host.querySelectorAll('[aria-current="page"]').length, 1);
   f.tree.select({ page: 'project', id: 'unknown' });
   assert.equal(on().length, 0);
@@ -89,7 +86,7 @@ test('sameRoute and routeKey compare the id as well', () => {
   assert.ok(!sameRoute({ page: 'project', id: 'a' }, { page: 'project', id: 'b' }));
   assert.ok(!sameRoute({ page: 'projects' }, { page: 'project', id: 'a' }));
   assert.ok(!sameRoute(null, { page: 'projects' }));
-  assert.equal(routeKey({ page: 'discover' }), 'discover');
+  assert.equal(routeKey({ page: 'hubpedia' }), 'hubpedia');
   assert.equal(routeKey({ page: 'project', id: 'x' }), 'project:x');
 });
 
@@ -100,5 +97,5 @@ test('every row is a labelled button with an ellipsis title and the root rows ca
     assert.equal(button.type, 'button');
     assert.ok(button.title.length > 0);
   }
-  assert.ok(f.host.querySelectorAll('.sidebar-tree-root > svg.sidebar-icon').length === 2);
+  assert.ok(f.host.querySelectorAll('.sidebar-tree-root > svg.sidebar-icon').length === 1);
 });

@@ -8,7 +8,7 @@ const update=(overrides={})=>({kind:'research',id:'doc',title:'<img>研究😀',
 test('feed updates prepend without replacing posts and clicks always use displayed version including normalized legacy links',t=>{
  const dom=new JSDOM('<main><article>EXISTING POST</article></main>');t.after(()=>dom.window.close());const target=dom.window.document.querySelector('main'),post=target.firstChild,opened=[];
  const root=appendResearchUpdates(target,[update(),update({projectId:'other',href:'/v2/research/other?document=doc',version:2}),update({kind:'article',id:'doc',href:'/v2/articles/doc'}),update({kind:'video',id:'doc',href:'/v2/videos/doc'}),update({kind:'music',id:'doc',href:`/v2/music?q=${encodeURIComponent('<img>研究😀')}`})],{openLink:(...args)=>opened.push(args)});
- assert.equal(target.firstChild,root);assert.equal(target.lastChild,post);assert.equal(root.querySelector('img,a'),null);assert.equal(root.querySelector('h3').textContent,'作品・研究の更新');const buttons=[...root.querySelectorAll('.feed-update-row')];assert.equal(buttons.length,5);assert.match(buttons[0].textContent,/v7 — 研究プロジェクト/);assert.match(buttons[1].textContent,/v2 — 研究プロジェクト/);buttons.forEach(button=>button.click());assert.deepEqual(opened.map(([href])=>href),['/v2/research/rp?document=doc&version=7','/v2/research/other?document=doc&version=2','/v2/articles/doc','/v2/videos/doc','/v2/music/works/doc']);
+ assert.equal(target.firstChild,root);assert.equal(target.lastChild,post);assert.equal(root.querySelector('img,a'),null);assert.equal(root.querySelector('h3').textContent,'作品・研究の更新');const buttons=[...root.querySelectorAll('.feed-update-row')];assert.equal(buttons.length,5);assert.match(buttons[0].textContent,/v7 — 研究プロジェクト/);assert.match(buttons[1].textContent,/v2 — 研究プロジェクト/);buttons.forEach(button=>button.click());assert.deepEqual(opened.map(([href])=>href),['/research/rp?document=doc&version=7','/research/other?document=doc&version=2','/articles/doc','/videos/doc','/music/works/doc']);
 });
 test('feed malformed shape, paths, versions, titles, dates, duplicates and array bounds render no actions',t=>{
  const dom=new JSDOM('<main></main>');t.after(()=>dom.window.close());const target=dom.window.document.querySelector('main');
@@ -59,7 +59,7 @@ test('same-title music updates and legacy responses open exact independent work 
  const items=ids.map((id,index)=>update({kind:'music',id,title:'Same title',href:index===1?'/v2/music?q=Same%20title':'/v2/music/works/'+encodeURIComponent(id)}));
  const root=appendResearchUpdates(target,items,{openLink:href=>opened.push(href)});
  assert.equal(root.querySelectorAll('.feed-update-row').length,3);root.querySelectorAll('.feed-update-row').forEach(button=>button.click());
- assert.deepEqual(opened,ids.map(id=>'/v2/music/works/'+encodeURIComponent(id)));assert.equal(new Set(opened).size,3);
+ assert.deepEqual(opened,ids.map(id=>'/music/works/'+encodeURIComponent(id)));assert.equal(new Set(opened).size,3);
 });
 test('music update links reject malformed identifiers and references to other works or origins',t=>{
  const dom=new JSDOM('<main></main>');t.after(()=>dom.window.close());const target=dom.window.document.querySelector('main');
@@ -88,7 +88,7 @@ test('delayed feed parent navigation retains fixed reference only while button, 
   assert.equal(typeof guard,'function');assert.equal(guard(),true);assert.equal(typeof guard(),'boolean');
   if(mode==='button')button.remove();else if(mode==='button-moved')target.append(button);else if(mode==='root')root.remove();else if(mode==='root-moved'){const other=dom.window.document.createElement('section');target.append(other);other.append(root);}else if(mode==='target')target.remove();else if(mode==='view')current=false;else if(mode==='actor')epoch={};else if(mode==='refresh'){target.replaceChildren();appendResearchUpdates(target,[update({version:8,href:'/v2/research/rp?document=doc&version=8'})]);}
   assert.equal(guard(),mode===null);pending.resolve();assert.equal(await work,mode===null);
-  assert.deepEqual(opened,mode===null?[{href:'/v2/research/rp?document=doc&version=7',title:'<img>研究😀'}]:[]);
+  assert.deepEqual(opened,mode===null?[{href:'/research/rp?document=doc&version=7',title:'<img>研究😀'}]:[]);
  }
 });
 
@@ -105,8 +105,16 @@ test('feed updates show five compact rows, expand, and remember collapse per dev
  assert.equal(visible().length,5);assert.equal(root.querySelector('.feed-update-kind').textContent,'動画');assert.equal(root.querySelector('.feed-update-row').getAttribute('aria-label'),'動画 · Title 0');
  const more=root.querySelector('.feed-updates-more'),fold=root.querySelector('.feed-updates-fold');assert.match(more.textContent,/すべて見る/);
  more.click();assert.equal(visible().length,12);assert.equal(more.textContent,'閉じる');more.click();assert.equal(visible().length,5);
- visible()[0].click();assert.deepEqual(opened,['/v2/videos/v0']);
+ visible()[0].click();assert.deepEqual(opened,['/videos/v0']);
  fold.click();assert.equal(root.querySelector('.feed-updates-list').hidden,true);assert.equal(fold.getAttribute('aria-expanded'),'false');assert.equal(dom.window.localStorage.getItem('hub.desktop.feedUpdatesCollapsed'),'1');
  const again=appendResearchUpdates(target,items);assert.equal(again.querySelector('.feed-updates-list').hidden,true);again.querySelector('.feed-updates-fold').click();assert.equal(dom.window.localStorage.getItem('hub.desktop.feedUpdatesCollapsed'),'0');
  const few=appendResearchUpdates(target,items.slice(0,3));assert.equal(few.querySelector('.feed-updates-more'),null);
+});
+
+test('feed updates accept hrefs with and without the legacy /v2 prefix and still reject another target',t=>{
+ const dom=new JSDOM('<main></main>');t.after(()=>dom.window.close());const target=dom.window.document.querySelector('main');
+ const rows=item=>{const root=appendResearchUpdates(target,[item],{openLink:()=>{}});const count=root.querySelectorAll('.feed-update-row').length;root.remove();return count;};
+ for(const href of ['/v2/research/rp?document=doc&version=7','/research/rp?document=doc&version=7','/research/rp?document=doc'])assert.equal(rows(update({href})),1,href);
+ for(const item of [update({kind:'article',id:'doc',href:'/articles/doc'}),update({kind:'video',id:'doc',href:'/videos/doc'}),update({kind:'music',id:'doc',href:'/music/works/doc'}),update({kind:'music',id:'doc',href:'/v2/music/works/doc'})])assert.equal(rows(item),1,item.href);
+ for(const item of [update({href:'/research/other?document=doc&version=7'}),update({kind:'article',id:'doc',href:'/videos/doc'}),update({kind:'music',id:'doc',href:'/music/works/other'}),update({kind:'video',id:'doc',href:'/v2beta/videos/doc'})])assert.equal(rows(item),0,item.href);
 });

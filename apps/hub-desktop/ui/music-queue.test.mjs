@@ -8,6 +8,15 @@ const id=n=>`00000000-0000-4000-8000-${String(n).padStart(12,'0')}`;
 const track=n=>({id:id(n),title:`Track ${n}`});
 const deferred=()=>{let resolve,reject;const promise=new Promise((a,b)=>{resolve=a;reject=b;});return {promise,resolve,reject};};
 const turn=()=>new Promise(resolve=>setImmediate(resolve));
+test('a catalog grid tap queues the visible list from the tapped index',()=>{
+  const list=[{id:'a'},{id:'b'},{id:'c'},{id:'d'}];
+  assert.deepEqual(musicQueue.catalogTapEntries(list,list[2]).map(entry=>entry.work.id),['c','d']);
+  assert.ok(musicQueue.catalogTapEntries(list,list[0]).every(entry=>entry.kind==='work'));
+  assert.deepEqual(musicQueue.catalogTapEntries(list,list[3]).map(entry=>entry.work.id),['d']);
+  const stray={id:'z'};
+  assert.deepEqual(musicQueue.catalogTapEntries(list,stray).map(entry=>entry.work.id),['z'],'a card outside the list plays alone');
+  assert.deepEqual(musicQueue.catalogTapEntries(null,stray).map(entry=>entry.work.id),['z']);
+});
 test('UUID aliases deduplicate in first order, snapshots detach, and source width is checked first',()=>{
   const first={...track(1),id:'abcdef00-0000-4000-8000-000000000001',title:'first'};
   const queue=musicQueue.normalizeMusicQueue([first,{...first,id:first.id.toUpperCase(),title:'second'},track(2)]);
@@ -35,7 +44,7 @@ function fixture(options={}){
   const node=selector=>{if(!nodes.has(selector))nodes.set(selector,{textContent:'',hidden:true,style:{},setAttribute(){},removeAttribute(){}});return nodes.get(selector);};
   const audio={src:'',paused:true,ended:false,currentTime:12,pauseCalls:0,loads:0,
     pause(){this.paused=true;this.pauseCalls++;},load(){this.loads++;},play(){this.paused=false;const gate=options.play?.(plays.length)??Promise.resolve();plays.push(gate);return gate;}};
-  const context={musicQueue,musicAudio:audio,musicPlayer:{tracks:[],queue:[],currentId:null,currentTrack:null,currentIndex:-1,artUrl:null,request:0,sourceRequest:0,directUrl:null},
+  const context={musicQueue,musicList:[],musicHasStep:delta=>Boolean(musicQueue.adjacentMusicQueueTrack(context.musicPlayer.queue,context.musicPlayer.currentId,delta)),musicAudio:audio,musicPlayer:{tracks:[],queue:[],currentId:null,currentTrack:null,currentIndex:-1,artUrl:null,request:0,sourceRequest:0,directUrl:null},
     hubTrackAudio:{resolve:async({directUrl})=>directUrl,release(){}},
     researchAccountGeneration:0,hubOrigin:options.origin===undefined?'https://hub.jkamma.com':options.origin,musicQueueView:null,
     document:{querySelector:node,addEventListener(){}},URL,Blob,syncMusicPlayerBounds(){},renderMusicTracks(){},renderRailNowPlaying(){},friendlyError:error=>error.message,

@@ -22,7 +22,7 @@ export function parseDrafts(value) {
 
 export function draftEditorPath(id) {
   if (typeof id !== 'string' || !DRAFT_ID.test(id)) throw new Error('draft_invalid');
-  return `/v2/articles/new?draft=${encodeURIComponent(id)}`;
+  return `/articles/new?draft=${encodeURIComponent(id)}`;
 }
 
 function el(doc, tag, className, text) {

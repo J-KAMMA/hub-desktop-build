@@ -1,0 +1,115 @@
+/* 右列のウォレット（2026-12-05 所有者「ウォレットをメタマスクくらいのクオリティにして」）。
+   並びは MetaMask の流れ：ネットワーク → アドレス → 大きな残高 → 丸いボタン1列 → 下線のタブ → 一覧。狐・名前・配色は借りない。
+   desktop-shell.css と desktop-calm.css に右列ウォレットの古い指定が何層も残っており、余白が重なって中身が列幅の半分（約150px）に
+   潰れ、丸いボタンが2段に割れていた。このファイルを最後に読み、:not(#_) を2つ付けてそれらより強くする。値は意味の名前だけを使う。 */
+
+#hub-shell .rail-view--wallet:not(#_):not(#_) { padding-inline: 0; }
+
+#hub-shell #rail-wallet:not(#_):not(#_) .rail-wallet-body { gap: var(--space-4); padding: var(--space-2) var(--space-2) var(--space-6); }
+#hub-shell #rail-wallet:not(#_):not(#_) .rail-wallet-hero { gap: var(--space-3); padding: 0 0 var(--space-4); border: 0; border-radius: 0; background: none; box-shadow: none; }
+#hub-shell #rail-wallet:not(#_):not(#_) .rail-wallet-hero::before { content: none; }
+
+/* 上段：ネットワークの札、その下にアドレス。どちらも中央。 */
+#hub-shell #rail-wallet:not(#_):not(#_) .rail-wallet-head { display: flex; flex-direction: column; flex-wrap: nowrap; align-items: center; gap: var(--space-2); }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-network-pill { height: 32px; max-width: 100%; padding: 0 var(--space-3) 0 var(--space-1); border: 0; border-radius: var(--radius-pill); background: var(--interactive); color: var(--text); font-size: var(--type-subhead); letter-spacing: 0; }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-network-pill:hover { background: var(--interactive-hover); }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-chain-mark { width: 24px; height: 24px; border-radius: 50%; background: var(--selected); color: var(--text); box-shadow: none; font-size: var(--type-caption); font-weight: var(--weight-bold); }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-network-pill-caret { opacity: 1; color: var(--muted); font-size: var(--type-caption); }
+#hub-shell #rail-wallet:not(#_):not(#_) .rail-wallet-account { padding: var(--space-1) var(--space-3); border: 0; border-radius: var(--radius-pill); background: none; color: var(--muted); font-size: var(--type-caption); letter-spacing: 0; }
+
+/* ネットワークの一覧：列の幅いっぱい、長いときは中で送る。名前は切らずに収める。 */
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-network-chooser { gap: 0; max-height: 360px; overflow-x: hidden; overflow-y: auto; padding: var(--space-1); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-network-option { width: 100%; min-width: 0; max-width: 100%; min-height: 36px; padding: 0 var(--space-2); overflow: hidden; letter-spacing: 0; }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-network-option-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-network-option .wallet-chain-mark { width: 22px; height: 22px; }
+
+/* 残高：数字と単位を1行に。列に収まる大きさ。 */
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-balance-row { flex-wrap: wrap; align-items: baseline; justify-content: center; gap: var(--space-2); margin-top: var(--space-2); }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-balance { font-size: var(--type-display); font-weight: var(--weight-bold); line-height: 1.1; letter-spacing: -0.01em; color: var(--text); }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-balance.is-unavailable { font-size: var(--type-headline); }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-unit { font-size: var(--type-body); font-weight: var(--weight-regular); letter-spacing: 0; color: var(--muted); opacity: 1; }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-balance-state { margin: 0; letter-spacing: 0; color: var(--muted); }
+
+/* 丸いボタン：受け取る・送る・コピーを必ず1列。塗りの丸に白抜きの記号。 */
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-actions { display: flex; flex-wrap: nowrap; justify-content: center; gap: var(--space-5); margin-top: var(--space-2); padding-top: 0; border-top: 0; }
+#hub-shell #rail-wallet:not(#_):not(#_) .rail-wallet-action { min-width: 52px; gap: var(--space-1); }
+#hub-shell #rail-wallet:not(#_):not(#_) .rail-wallet-action-icon { width: 44px; height: 44px; border: 0; background: var(--ds-btn-primary-bg); color: var(--ds-btn-primary-fg); box-shadow: inset 0 0 0 1px var(--ds-btn-primary-line); }
+#hub-shell #rail-wallet:not(#_):not(#_) .rail-wallet-action:hover:not(:disabled) .rail-wallet-action-icon { background: var(--ds-btn-primary-bg); filter: brightness(1.08); }
+#hub-shell #rail-wallet:not(#_):not(#_) .rail-wallet-action[aria-expanded="true"] .rail-wallet-action-icon { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--ds-btn-primary-line); }
+#hub-shell #rail-wallet:not(#_):not(#_) .rail-wallet-action.is-done .rail-wallet-action-icon { box-shadow: 0 0 0 2px var(--bg), 0 0 0 4px var(--emphasis); }
+#hub-shell #rail-wallet:not(#_):not(#_) .rail-wallet-action svg { width: 20px; height: 20px; stroke-width: 2; }
+#hub-shell #rail-wallet:not(#_):not(#_) .rail-wallet-action-label { font-size: var(--type-caption); letter-spacing: 0; color: var(--text); }
+#hub-shell #rail-wallet:not(#_):not(#_) .rail-wallet-action:disabled { opacity: .4; }
+
+/* 受け取る・送るの欄 */
+#hub-shell #rail-wallet:not(#_):not(#_) :is(.rail-wallet-sheet, .rail-wallet-send-sheet) { display: grid; gap: var(--space-3); margin-top: var(--space-1); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-sunken); }
+#hub-shell #rail-wallet:not(#_):not(#_) :is(.rail-wallet-sheet, .rail-wallet-send-sheet)[hidden] { display: none; }
+#hub-shell #rail-wallet:not(#_):not(#_) .rail-wallet-label { font-size: var(--type-subhead); font-weight: var(--weight-bold); letter-spacing: 0; color: var(--text); }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-address { font-size: var(--type-subhead); line-height: 1.7; letter-spacing: 0; word-spacing: 0; }
+#hub-shell #rail-wallet:not(#_):not(#_) :is(.rail-wallet-sheet, .rail-wallet-send-sheet) .wallet-note { margin: 0; font-size: var(--type-caption); line-height: 1.6; color: var(--muted); }
+#hub-shell #rail-wallet:not(#_):not(#_) .rail-wallet-field { gap: var(--space-1); font-size: var(--type-caption); letter-spacing: 0; color: var(--muted); }
+#hub-shell #rail-wallet:not(#_):not(#_) .rail-wallet-input { height: 40px; padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--bg); color: var(--text); font-size: var(--type-body); }
+#hub-shell #rail-wallet:not(#_):not(#_) .rail-wallet-input:focus { border-color: var(--focus-ring); }
+#hub-shell #rail-wallet:not(#_):not(#_) :is(.rail-wallet-submit, .rail-wallet-copy) { height: 40px; border-radius: var(--radius-pill); letter-spacing: 0; }
+#hub-shell #rail-wallet:not(#_):not(#_) .rail-wallet-send-sheet .wallet-mainnet-warning { margin: 0; padding: 0; border: 0; background: none; font-size: var(--type-caption); line-height: 1.6; color: var(--muted); }
+
+/* タブ：4つを等幅で、選んだものに下線。 */
+#hub-shell #rail-wallet:not(#_):not(#_) .rail-wallet-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0; padding: 0; border-radius: 0; background: none; border-bottom: 1px solid var(--line); }
+#hub-shell #rail-wallet:not(#_):not(#_) .rail-wallet-tab { position: relative; height: 40px; padding: 0; border: 0; border-radius: 0; background: none; box-shadow: none; font-size: var(--type-subhead); letter-spacing: 0; color: var(--muted); }
+#hub-shell #rail-wallet:not(#_):not(#_) .rail-wallet-tab:hover { color: var(--text); }
+#hub-shell #rail-wallet:not(#_):not(#_) .rail-wallet-tab.is-selected { color: var(--text); font-weight: var(--weight-bold); }
+#hub-shell #rail-wallet:not(#_):not(#_) .rail-wallet-tab.is-selected::after { content: ""; position: absolute; left: var(--space-2); right: var(--space-2); bottom: -1px; height: 0; border-top: 2px solid var(--emphasis); }
+
+/* 一覧の行：丸い記号・名前とネットワーク・右に数量。 */
+#hub-shell #rail-wallet:not(#_):not(#_) :is(.wallet-list-row, .wallet-token-row) { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: var(--space-3); min-height: 56px; margin-inline: 0; padding: var(--space-2); border: 0; border-radius: var(--radius-md); }
+#hub-shell #rail-wallet:not(#_):not(#_) :is(.wallet-list-row, .wallet-token-row):hover { background: var(--interactive); }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-token-avatar { width: 32px; height: 32px; border: 0; background: var(--selected); color: var(--text); font-size: var(--type-subhead); font-weight: var(--weight-bold); }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-token-name strong { font-size: var(--type-body); font-weight: var(--weight-bold); letter-spacing: 0; }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-token-name .wallet-note { color: var(--muted); }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-token-balance { font-size: var(--type-body); font-weight: var(--weight-regular); color: var(--text); }
+
+/* すべてのネットワーク：一覧の先頭の項目、全チェーンの保有の一覧（丸い記号に小さなネットワークの札）、エラー行、残高0の開閉。 */
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-chain-mark-all svg { width: 16px; height: 16px; }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-network-option-all { margin-bottom: var(--space-1); border-bottom: 1px solid var(--line); border-radius: var(--radius-sm) var(--radius-sm) 0 0; }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-portfolio { display: grid; gap: var(--space-1); }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-portfolio-row { grid-template-columns: 32px minmax(72px, 1fr) minmax(0, auto); }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-portfolio-row:has(.wallet-portfolio-send) { grid-template-columns: 32px minmax(72px, 1fr) minmax(0, auto) 32px; }
+/* 名前の列は72px以下に縮まない。足りない幅は数量の列が先に削られ、語の途中では折り返さない。 */
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-portfolio-row { gap: var(--space-2); }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-portfolio-row .wallet-token-name strong { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; overflow-wrap: normal; word-break: keep-all; }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-portfolio-row .wallet-token-amount { min-width: 0; max-width: 100%; overflow: hidden; }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-portfolio-row .wallet-token-amount > * { min-width: 0; max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; overflow-wrap: normal; text-align: end; }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-portfolio-row .wallet-portfolio-send { flex: none; }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-portfolio-row .wallet-token-avatar { position: relative; overflow: visible; }
+#hub-shell .wallet-portfolio:not(#_):not(#_) .wallet-network-badge { position: absolute; right: calc(var(--space-1) * -1); bottom: calc(var(--space-1) * -1); display: grid; place-items: center; width: 16px; height: 16px; border-radius: var(--radius-pill); background: var(--surface-raised); color: var(--text); box-shadow: 0 0 0 1px var(--line); font-size: var(--type-caption); font-weight: var(--weight-bold); line-height: 1; }
+#hub-shell .wallet-portfolio:not(#_):not(#_) :is(.wallet-portfolio-send, .wallet-portfolio-retry) { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: var(--radius-pill); background: none; color: var(--muted); cursor: pointer; }
+#hub-shell .wallet-portfolio:not(#_):not(#_) :is(.wallet-portfolio-send, .wallet-portfolio-retry):hover { background: var(--interactive-hover); color: var(--text); }
+#hub-shell .wallet-portfolio:not(#_):not(#_) :is(.wallet-portfolio-send, .wallet-portfolio-retry):focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+#hub-shell .wallet-portfolio:not(#_):not(#_) :is(.wallet-portfolio-send, .wallet-portfolio-retry) svg { width: 18px; height: 18px; }
+#hub-shell .wallet-portfolio:not(#_):not(#_) .wallet-portfolio-error { display: grid; grid-template-columns: minmax(0, 1fr) auto 32px; align-items: center; gap: var(--space-3); min-height: 44px; padding: var(--space-1) var(--space-2); border-radius: var(--radius-md); }
+#hub-shell .wallet-portfolio:not(#_):not(#_) .wallet-portfolio-error-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: var(--type-subhead); color: var(--muted); }
+#hub-shell .wallet-portfolio:not(#_):not(#_) .wallet-portfolio-error .wallet-note { margin: 0; }
+#hub-shell .wallet-portfolio:not(#_):not(#_) .wallet-portfolio-zero-toggle { justify-self: start; min-height: 32px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-pill); background: none; color: var(--muted); font: inherit; font-size: var(--type-caption); cursor: pointer; }
+#hub-shell .wallet-portfolio:not(#_):not(#_) .wallet-portfolio-zero-toggle { display: flex; align-items: center; gap: var(--space-2); width: 100%; justify-self: stretch; text-align: left; }
+#hub-shell .wallet-portfolio-zero-chevron:not(#_) { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; transition: transform var(--dur-fast, 120ms); }
+#hub-shell .wallet-portfolio-zero-toggle[aria-expanded="true"] .wallet-portfolio-zero-chevron:not(#_) { transform: rotate(90deg); }
+#hub-shell .wallet-portfolio-zero-count:not(#_) { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
+@media (prefers-reduced-motion: reduce) { #hub-shell .wallet-portfolio-zero-chevron:not(#_) { transition: none; } }
+#hub-shell .wallet-portfolio:not(#_):not(#_) .wallet-portfolio-zero-toggle:hover { background: var(--interactive-hover); color: var(--text); }
+#hub-shell .wallet-portfolio:not(#_):not(#_) .wallet-portfolio-zero-toggle:focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+
+/* Bundled chain and coin logos (wallet-logos.mjs): the logo covers the letter avatar; the letter returns if the image fails. */
+#hub-shell .has-logo:not(#_):not(#_) { position: relative; color: transparent; }
+#hub-shell .wallet-logo:not(#_):not(#_) { position: absolute; inset: 0; width: 100%; height: 100%; border-radius: var(--radius-pill); object-fit: cover; }
+#hub-shell .wallet-network-badge.has-logo:not(#_):not(#_) { overflow: hidden; background: transparent; }
+/* 全ネットワークの金額（12/05）：残高の下に換算額。見出しの合計は、換算の途中だけ薄くする。 */
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-token-amount { display: grid; justify-items: end; gap: 2px; white-space: nowrap; }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-token-value { margin: 0; font-size: var(--type-caption); color: var(--muted); font-variant-numeric: tabular-nums; }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-balance.is-pending { opacity: 0.6; }
+/* styles.css caps .wallet-note at 45% for one-line list rows; in the portfolio grid that clips the network name and the balance. */
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-portfolio-row .wallet-note { max-width: none; }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-token-change { margin: 0; font-size: var(--type-caption); font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-portfolio-row .wallet-token-name .wallet-note { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; overflow-wrap: normal; }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-token-change[data-trend="up"] { color: var(--positive-text); }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-token-change[data-trend="down"] { color: var(--danger-text); }
+#hub-shell #rail-wallet:not(#_):not(#_) .wallet-total-change { flex-basis: 100%; font-size: var(--type-subhead); }

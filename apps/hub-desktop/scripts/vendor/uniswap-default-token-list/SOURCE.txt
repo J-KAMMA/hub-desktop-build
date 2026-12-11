@@ -1,0 +1,3 @@
+Source: npm @uniswap/default-token-list@23.0.0 (https://github.com/Uniswap/default-token-list)
+Licence: GPL-3.0-or-later (see LICENSE). Redistributed here under GPL-3.0 section 13, which permits combining with AGPL-3.0-only.
+File: build/uniswap-default.tokenlist.json, unmodified.

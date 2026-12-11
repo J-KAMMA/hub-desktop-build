@@ -396,10 +396,7 @@ fn ack(value: &Value, p: &Pending) -> Result<Value, String> {
     )
 }
 fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(12))
-        .build()
+    crate::anon_http::shared_client(crate::tor_net::Dest::Hub, Duration::from_secs(12), true)
         .map_err(|_| error("unavailable"))
 }
 async fn assertion(base: &str) -> Result<String, String> {

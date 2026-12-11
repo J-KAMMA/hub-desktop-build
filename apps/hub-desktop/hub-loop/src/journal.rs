@@ -78,6 +78,8 @@ pub enum Kind {
     Done,
     /// Older turns were replaced by a summary. Committed BEFORE the summary is used.
     Compacted,
+    /// The model's own plan (todo list), replaced as a whole on every update. The last one wins.
+    Plan,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -374,6 +376,10 @@ impl Journal {
     pub fn compacted(&self, c: &Compaction) -> Result<u64, JournalError> {
         self.append(Kind::Compacted, c.to_payload())
     }
+    /// The whole plan after an update. Local state only; a resume shows the last one.
+    pub fn plan(&self, items: Value) -> Result<u64, JournalError> {
+        self.append(Kind::Plan, json!({"items": items}))
+    }
     pub fn cancel(&self, reason: &str) -> Result<u64, JournalError> {
         self.append(Kind::Cancel, json!({"reason": reason}))
     }
@@ -489,6 +495,8 @@ pub struct SessionState {
     pub cancel_reason: Option<String>,
     /// Compactions in the order they were committed.
     pub compactions: Vec<Compaction>,
+    /// The last committed plan payload (`{"items":[...]}`), if the model wrote one.
+    pub plan: Option<Value>,
 }
 
 /// What a resumed session may do. Computed from the journal alone.
@@ -529,6 +537,7 @@ impl SessionState {
             approvals: Vec::new(),
             cancel_reason: None,
             compactions: Vec::new(),
+            plan: None,
         };
         for r in records {
             s.last_seq = r.seq;
@@ -579,6 +588,7 @@ impl SessionState {
                     }
                 }
                 Kind::Compacted => s.compactions.extend(Compaction::from_payload(p)),
+                Kind::Plan => s.plan = Some(p.clone()),
                 Kind::Done => s.status = Status::Done,
             }
         }
@@ -993,6 +1003,18 @@ mod tests {
         store.max_total_bytes = 0;
         assert_eq!(store.prune_finished(10), 1);
         assert_eq!(store.unfinished().len(), 1, "unfinished sessions survive any cap");
+    }
+
+    #[test]
+    fn the_last_plan_wins_on_replay() {
+        let store = Store::new(temp());
+        let j = store.open("p").unwrap();
+        j.session(json!({})).unwrap();
+        assert!(j.replay().unwrap().plan.is_none());
+        j.plan(json!([{"id": "1", "text": "a", "status": "pending"}])).unwrap();
+        j.plan(json!([{"id": "1", "text": "a", "status": "done"}])).unwrap();
+        let plan = j.replay().unwrap().plan.unwrap();
+        assert_eq!(plan["items"][0]["status"], "done");
     }
 
     #[test]

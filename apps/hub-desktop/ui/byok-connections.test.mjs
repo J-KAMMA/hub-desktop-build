@@ -44,7 +44,7 @@ test('panel lists connections without a key and CLIs with their login state',asy
   assert.ok(t.root.textContent.includes(CLI_STATE_TEXT.logged_in));assert.match(t.root.textContent,/未インストール/);assert.match(t.root.textContent,/未ログイン/);
   const toggles=[...t.root.querySelectorAll('.byok-row-head input[type=checkbox]')];
   assert.equal(toggles.length,4);assert.equal(toggles[2].disabled,true);assert.equal(toggles[2].checked,false);
-  assert.match(t.root.textContent,/Hubは読み取りも送信もしません/);
+  assert.match(t.root.textContent,/Hubは読み取りません/);
   assert.ok(![...t.root.querySelectorAll('input')].some(i=>i.value.includes('sk-')));
 });
 
@@ -133,5 +133,5 @@ test('the phone card appears only when the app can listen for events',async()=>{
   assert.doesNotMatch(mount({byok_list:()=>({connections:[],cli:[]})}).root.textContent,/スマホから使う/);
   const dom=new JSDOM('<body></body>'),document=dom.window.document;
   const panel=createAiConnectionsPanel({document,invoke:async()=>'https://hub.jkamma.com',listen:async()=>()=>{}});
-  assert.match(panel.element.textContent,/スマホから使う/);assert.match(panel.element.textContent,/スマホにもHubにも送りません/);
+  assert.match(panel.element.textContent,/スマホから使う/);assert.match(panel.element.textContent,/キーは送りません/);
 });

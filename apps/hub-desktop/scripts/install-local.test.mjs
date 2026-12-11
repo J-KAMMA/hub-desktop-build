@@ -46,6 +46,7 @@ function Make-FixtureProcess([bool]$Other=$false,[bool]$Reused=$false) {
 }
 function Get-Process { param([string]$Name,[int]$Id,[object]$ErrorAction)
  if($fixtureMode -eq 'unrelated'){return Make-FixtureProcess $true}
+ if($fixtureMode -in @('leaving','stuck')){if($global:fixtureClosed){return};$p=[pscustomobject]@{Id=991235;Path=$null;StartTime=[datetime]'2026-10-07T00:00:00Z'};$p|Add-Member ScriptMethod WaitForExit { param($ms) $global:fixtureWaitMs=$ms;if($fixtureMode -eq 'leaving'){$global:fixtureClosed=$true;return $true};return $false };$p|Add-Member ScriptMethod Refresh {};return $p}
  if($fixtureMode -notin @('running','refusal','timeout','retry','close','reused','case')){return}
  if($global:fixtureClosed){return}
  if($fixtureMode -eq 'reused' -and $Id){return Make-FixtureProcess $false $true}
@@ -61,7 +62,7 @@ function Get-FileHash { param([string]$LiteralPath,[string]$Algorithm)
  return [pscustomobject]@{Hash=$actual}
 }
 $ok=$false;$errorText='';$beforeIncremental=[Environment]::GetEnvironmentVariable('CARGO_INCREMENTAL','Process')
-try { & ${quote(installer)} ${options.build ? '' : '-SkipBuild'} ${options.launch ? '' : '-NoLaunch'} ${options.close ? '-CloseRunning' : ''} -StartMenuDirectory ${quote(startMenu)} -UninstallRegistryRoot 'HKCU:\\Software\\FixtureNeverWritten' -SourceBinary ${quote(options.sourceOverride ?? source)} -InstallDirectory ${quote(options.installOverride ?? install)} *> $null; $ok=$true } catch { $errorText=$_.Exception.Message }
+try { & ${quote(installer)} ${options.build ? '' : '-SkipBuild'} ${options.launch ? '' : '-NoLaunch'} ${options.close ? '-CloseRunning' : ''} -StartMenuDirectory ${quote(startMenu)} -UninstallRegistryRoot 'HKCU:\\Software\\FixtureNeverWritten' -ClassesRegistryRoot 'HKCU:\\Software\\FixtureNeverWrittenClasses' -SourceBinary ${quote(options.sourceOverride ?? source)} -InstallDirectory ${quote(options.installOverride ?? install)} *> $null; $ok=$true } catch { $errorText=$_.Exception.Message }
 $files=@(Get-ChildItem -LiteralPath $fixtureInstall -File|ForEach-Object{@{name=$_.Name;hash=[BitConverter]::ToString([Security.Cryptography.SHA256]::Create().ComputeHash([IO.File]::ReadAllBytes($_.FullName))).Replace('-','')}})
 @{ok=$ok;error=$errorText;closeCalls=$fixtureCloseCalls;launches=@($fixtureLaunches);hashes=@($fixtureHashes);files=$files;builds=$fixtureBuilds;reg=@($fixtureReg);incrementalRestored=([Environment]::GetEnvironmentVariable('CARGO_INCREMENTAL','Process') -eq $beforeIncremental)}|ConvertTo-Json -Depth 6 -Compress
 `;
@@ -84,7 +85,7 @@ $files=@(Get-ChildItem -LiteralPath $fixtureInstall -File|ForEach-Object{@{name=
   } finally { await rm(root, { recursive: true, force: true }); }
 }
 const conf = JSON.parse(await readFile(tauriConf, 'utf8'));
-const regValues = result => Object.fromEntries(result.reg.filter(entry => entry.op === 'set').map(entry => [entry.name, entry.value]));
+const regValues = result => Object.fromEntries(result.reg.filter(entry => entry.op === 'set' && entry.path.includes('FixtureNeverWritten\\')).map(entry => [entry.name, entry.value]));
 const targetHash = result => result.files.find(file => file.name === 'hub-local-runner.exe')?.hash;
 const previous = result => result.files.filter(file => file.name.endsWith('.previous.exe'));
 
@@ -102,6 +103,10 @@ test('normal exit refusal and bounded timeout retain original executable', async
 });
 test('a lost first normal-exit request is repeated and then succeeds', async () => {
   const r=await scenario('retry',{close:true});assert.equal(r.ok,true,r.error);assert.equal(r.closeCalls,2);assert.equal(targetHash(r),r.nextHash);
+});
+test('a leaving process without a path is waited on by handle (60s cap), and a stuck one still fails closed', async () => {
+  const r=await scenario('leaving',{close:true});assert.equal(r.ok,true,r.error);assert.equal(r.closeCalls,0);assert.equal(targetHash(r),r.nextHash);
+  const s=await scenario('stuck',{close:true});assert.equal(s.ok,false);assert.match(s.error,/cannot verify running executable/);assert.equal(s.closeCalls,0);assert.equal(targetHash(s),s.oldHash);assert.equal(previous(s).length,0);
 });
 test('fresh process start-time mismatch aborts before even normal close', async () => {
   const r=await scenario('reused',{close:true});assert.equal(r.ok,false);assert.match(r.error,/identity changed/);assert.equal(r.closeCalls,0);assert.equal(targetHash(r),r.oldHash);
@@ -131,7 +136,10 @@ test('install creates Hub.lnk with app icon and AppUserModelID, and records a pe
   assert.ok(r.lnk,'shortcut written');assert.ok(r.lnk.includes(Buffer.from(conf.identifier,'utf16le')),'AppUserModelID stored');
   assert.ok(r.lnk.includes(Buffer.from('hub-local-runner.exe','utf16le')),'target stored');
   const key='HKCU:\\Software\\FixtureNeverWritten\\'+conf.identifier;
-  assert.ok(r.reg.every(e=>e.path===key),'only the uninstall key is touched');
+  const classes='HKCU:\\Software\\FixtureNeverWrittenClasses\\hub-desktop';
+  assert.ok(r.reg.every(e=>e.path===key||e.path===classes||e.path===classes+'\\shell\\open\\command'),'only the uninstall key and the toast protocol are touched');
+  const proto=r.reg.filter(e=>e.op==='set'&&e.path.startsWith(classes));
+  assert.equal(proto.find(e=>e.path.endsWith('command')).value,`"${r.target}" "%1"`);assert.ok(proto.some(e=>e.name==='URL Protocol'));
   const v=regValues(r);
   assert.deepEqual(v,{DisplayName:'Hub',DisplayIcon:r.target,DisplayVersion:conf.version,Publisher:'JKamma',InstallLocation:r.install,
     UninstallString:`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "${path.join(r.install,'uninstall-local.ps1')}"`,NoModify:1,NoRepair:1});
@@ -141,7 +149,7 @@ test('install creates Hub.lnk with app icon and AppUserModelID, and records a pe
 test('re-running updates the registration in place with identical values (idempotent)', async () => {
   const a=await scenario('idle',{realBinary:true});const b=await scenario('idle',{realBinary:true});assert.equal(a.ok,true,a.error);assert.equal(b.ok,true,b.error);
   const norm=(r)=>Object.fromEntries(Object.entries(regValues(r)).map(([k,v])=>[k,typeof v==='string'?v.replaceAll(r.install,'<I>'):v]));
-  assert.equal(a.reg.filter(e=>e.op==='key').length,1);assert.deepEqual(norm(a),norm(b));assert.equal(norm(a).InstallLocation,'<I>');
+  assert.equal(a.reg.filter(e=>e.op==='key'&&e.path.includes('FixtureNeverWritten\\')).length,1);assert.deepEqual(norm(a),norm(b));assert.equal(norm(a).InstallLocation,'<I>');
 });
 test('failed install registers nothing', async () => {
   const r=await scenario('idle',{badHeader:true});assert.equal(r.ok,false);assert.equal(r.reg.length,0);assert.equal(r.lnk,null);
@@ -164,11 +172,11 @@ $global:rk=@()
 function Test-Path { param([string]$Path,[string]$LiteralPath,[string]$PathType) if($Path -like 'HKCU:*'){return $true}; if($LiteralPath){Microsoft.PowerShell.Management\\Test-Path -LiteralPath $LiteralPath -PathType $PathType}else{Microsoft.PowerShell.Management\\Test-Path -Path $Path} }
 function Remove-Item { param([string]$Path,[string]$LiteralPath,[switch]$Recurse) if($Path -like 'HKCU:*'){$global:rk+=$Path;return}; if($LiteralPath){Microsoft.PowerShell.Management\\Remove-Item -LiteralPath $LiteralPath -Recurse:$Recurse}else{Microsoft.PowerShell.Management\\Remove-Item -Path $Path} }
 $env:APPDATA=${quote(appdata)}
-& ${quote(uninstaller)} -InstallDirectory ${quote(install)} -StartMenuDirectory ${quote(menu)} -UninstallRegistryRoot 'HKCU:\\Software\\FixtureNeverWritten' | Out-Null
+& ${quote(uninstaller)} -InstallDirectory ${quote(install)} -StartMenuDirectory ${quote(menu)} -UninstallRegistryRoot 'HKCU:\\Software\\FixtureNeverWritten' -ClassesRegistryRoot 'HKCU:\\Software\\FixtureNeverWrittenClasses' | Out-Null
 @{rk=$global:rk}|ConvertTo-Json -Compress`);
     const run=spawnSync(powershell,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',harness],{encoding:'utf8',timeout:20000,windowsHide:true});
     assert.equal(run.status,0,run.stderr||run.stdout);
-    assert.deepEqual(JSON.parse(run.stdout.trim()).rk,['HKCU:\\Software\\FixtureNeverWritten\\'+conf.identifier]);
+    assert.deepEqual(JSON.parse(run.stdout.trim()).rk,['HKCU:\\Software\\FixtureNeverWritten\\'+conf.identifier,'HKCU:\\Software\\FixtureNeverWrittenClasses\\hub-desktop']);
     const { readdir } = await import('node:fs/promises');
     assert.deepEqual(await readdir(install),['unrelated.txt']);assert.deepEqual(await readdir(menu),[]);
     assert.equal(await readFile(path.join(data,'state.db'),'utf8'),'keep');
@@ -186,7 +194,7 @@ test('RemoveCredentials picks only this app\'s keyring entries and always keeps 
     const harness=path.join(root,'c.ps1');
     await writeFile(harness,`$ErrorActionPreference='Stop'
 function Test-Path { param([string]$Path,[string]$LiteralPath,[string]$PathType) if($Path -like 'HKCU:*'){return $false}; if($LiteralPath){Microsoft.PowerShell.Management\\Test-Path -LiteralPath $LiteralPath -PathType $PathType}else{Microsoft.PowerShell.Management\\Test-Path -Path $Path} }
-& ${quote(uninstaller)} -InstallDirectory ${quote(install)} -StartMenuDirectory ${quote(menu)} -UninstallRegistryRoot 'HKCU:\\Software\\FixtureNeverWritten' -RemoveCredentials -CredentialTargets @(${targets.map(quote).join(',')})`);
+& ${quote(uninstaller)} -InstallDirectory ${quote(install)} -StartMenuDirectory ${quote(menu)} -UninstallRegistryRoot 'HKCU:\\Software\\FixtureNeverWritten' -ClassesRegistryRoot 'HKCU:\\Software\\FixtureNeverWrittenClasses' -RemoveCredentials -CredentialTargets @(${targets.map(quote).join(',')})`);
     const run=spawnSync(powershell,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',harness],{encoding:'utf8',timeout:20000,windowsHide:true});
     assert.equal(run.status,0,run.stderr||run.stdout);
     const picked=run.stdout.split(/\r?\n/).filter(line=>line.startsWith('credential ')).map(line=>line.slice(11));
@@ -207,7 +215,7 @@ test('RemoveUserData removes every Hub data folder and nothing beside it', async
 function Test-Path { param([string]$Path,[string]$LiteralPath,[string]$PathType) if($Path -like 'HKCU:*'){return $false}; if($LiteralPath){Microsoft.PowerShell.Management\\Test-Path -LiteralPath $LiteralPath -PathType $PathType}else{Microsoft.PowerShell.Management\\Test-Path -Path $Path} }
 $env:APPDATA=${quote(roaming)}
 $env:LOCALAPPDATA=${quote(local)}
-& ${quote(uninstaller)} -InstallDirectory ${quote(install)} -StartMenuDirectory ${quote(menu)} -UninstallRegistryRoot 'HKCU:\\Software\\FixtureNeverWritten' -RemoveUserData | Out-Null`);
+& ${quote(uninstaller)} -InstallDirectory ${quote(install)} -StartMenuDirectory ${quote(menu)} -UninstallRegistryRoot 'HKCU:\\Software\\FixtureNeverWritten' -ClassesRegistryRoot 'HKCU:\\Software\\FixtureNeverWrittenClasses' -RemoveUserData | Out-Null`);
     const run=spawnSync(powershell,['-NoProfile','-NonInteractive','-ExecutionPolicy','Bypass','-File',harness],{encoding:'utf8',timeout:20000,windowsHide:true});
     assert.equal(run.status,0,run.stderr||run.stdout);
     const { stat } = await import('node:fs/promises');

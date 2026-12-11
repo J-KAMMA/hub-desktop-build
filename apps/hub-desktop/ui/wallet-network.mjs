@@ -9,6 +9,17 @@
 
 import { isPaidAiCommand } from "./ai-paid-execution.mjs";
 import { filterInvoke } from "./yt-unplayable.mjs";
+import { applyLogo, chainLogo, tokenLogo } from "./wallet-logos.mjs";
+import { createWalletPortfolio, defaultWalletStorage, readAllNetworks, writeAllNetworks } from "./wallet-portfolio.mjs";
+
+export const ALL_NETWORKS_LABEL = "すべてのネットワーク";
+const globeMark = (document) => {
+  const mark = document.createElement("span");
+  mark.className = "wallet-chain-mark wallet-chain-mark-all";
+  mark.setAttribute("aria-hidden", "true");
+  mark.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.9 5.6 3.9 9s-1.3 6.4-3.9 9c-2.6-2.6-3.9-5.6-3.9-9S9.4 5.6 12 3Z"/></svg>';
+  return mark;
+};
 
 const MAINNET_WARNING = "本物のお金が動きます。送る前に、ネットワーク・宛先・数量を確かめてください。";
 const TESTNET_NOTE = "テスト用のネットワークです。価値のないトークンで、本物のお金は動きません。";
@@ -30,12 +41,12 @@ export function walletSwitchRequest(error) {
 //
 // Paid AI execution is off by default (ai-paid-execution.mjs): its commands are
 // refused here before they reach Rust, so no switch prompt can be raised for an
-// AI payment. Pass { paidAiExecution: true } to allow them again.
+// AI payment. Pass { aiWorkerSales: true } to allow them again.
 // 窓口の唯一の入口なので、埋め込みで再生できないと分かった YouTube の項目を一覧の応答から外す処理もここに通す（yt-unplayable.mjs）。
-export function guardWalletChain(source, confirmSwitch, { paidAiExecution = false } = {}) {
+export function guardWalletChain(source, confirmSwitch, { aiWorkerSales = false } = {}) {
   const rawInvoke = filterInvoke(source);
   return async (name, args) => {
-    if (!paidAiExecution && isPaidAiCommand(name)) throw new Error("ai_paid_execution_disabled");
+    if (!aiWorkerSales && isPaidAiCommand(name)) throw new Error("ai_paid_execution_disabled");
     try {
       return await rawInvoke(name, args);
     } catch (error) {
@@ -67,7 +78,8 @@ export function networkNotice(document, mainnet) {
 // Network picker for the wallet view: a select listing network name + native
 // currency, the mainnet warning, and the developer setting that reveals testnets.
 // The rail summary passes showWarning:false so the warning waits for the send flow.
-export function createWalletNetwork({ document, invoke, status, isCurrent = () => true, onChanged = () => {}, describeError = String, showWarning = true, compact = false }) {
+export function createWalletNetwork({ document, invoke, status, isCurrent = () => true, onChanged = () => {}, describeError = String, showWarning = true, compact = false, allNetworks = undefined, storage = defaultWalletStorage(document) }) {
+  allNetworks = allNetworks ?? readAllNetworks(storage);
   const root = element(document, "section", compact ? "wallet-network-picker is-compact" : "wallet-network-picker");
   const chains = (Array.isArray(status?.chains) ? status.chains : []).filter(validChain);
   const label = element(document, "label", "wallet-network-label", "ネットワーク");
@@ -131,33 +143,70 @@ export function createWalletNetwork({ document, invoke, status, isCurrent = () =
   developer.append(toggleLabel, element(document, "p", "wallet-note", "オフのときは本番ネットワークだけを表示します。テスト用ネットワークは開発者向けです。"));
   // Compact mode (right rail): the current network is a small pill; the existing chooser (the same select)
   // opens under it on demand. Nothing here switches a network by itself.
-  let pill = null, chooser = null;
+  let pill = null, chooser = null, list = null;
   if (compact) {
     const current = chains.find((chain) => chain.chainId === status?.chainId);
-    const name = current?.name ?? status?.chainName ?? `chain ${status?.chainId}`;
+    const name = allNetworks ? ALL_NETWORKS_LABEL : current?.name ?? status?.chainName ?? `chain ${status?.chainId}`;
     pill = element(document, "button", "wallet-network-pill");
     pill.type = "button";
     pill.setAttribute("aria-expanded", "false");
     pill.setAttribute("aria-label", `ネットワーク：${name}。押すと切り替えられます`);
-    pill.append(element(document, "span", "wallet-chain-mark", [...name][0]?.toUpperCase() ?? "?"), element(document, "span", "wallet-network-pill-name", name), element(document, "span", "wallet-network-pill-caret", "▾"));
+    pill.append(allNetworks ? globeMark(document) : applyLogo(element(document, "span", "wallet-chain-mark", [...name][0]?.toUpperCase() ?? "?"), chainLogo(current?.chainId ?? status?.chainId)), element(document, "span", "wallet-network-pill-name", name), element(document, "span", "wallet-network-pill-caret", "▾"));
     chooser = element(document, "div", "wallet-network-chooser");
     chooser.hidden = true;
-    chooser.append(label, note, developer);
+    // 札を押すと、選べるネットワークがそのまま並ぶ（札 → 選ぶ、の2手）。
+    // OS が描く select の一覧は配色が効かず字が読めなかったので（2026-11-12）、右列では自前の一覧にする。
+    // 切り替えの道は select.onchange の1本のまま。押しただけでは何も切り替わらない。
+    label.hidden = true;
+    list = element(document, "div", "wallet-network-options");
+    list.setAttribute("role", "listbox");
+    list.setAttribute("aria-label", "ネットワーク");
+    // 先頭は「すべてのネットワーク」。表示の絞り込みだけで、ネットワークは切り替えない（wallet_select_chain を呼ばない）。
+    const setView = (on) => { writeAllNetworks(storage, on); if (isCurrent()) onChanged(null); };
+    const allItem = element(document, "button", "wallet-network-option wallet-network-option-all");
+    allItem.type = "button";
+    allItem.setAttribute("role", "option");
+    allItem.dataset.all = "true";
+    allItem.setAttribute("aria-selected", String(allNetworks));
+    allItem.append(globeMark(document), element(document, "span", "wallet-network-option-name", ALL_NETWORKS_LABEL));
+    allItem.onclick = () => {
+      if (select.disabled) return;
+      if (allNetworks) { chooser.hidden = true; pill.setAttribute("aria-expanded", "false"); pill.focus(); return; }
+      setView(true);
+    };
+    list.append(allItem);
+    for (const option of select.options) {
+      const item = element(document, "button", "wallet-network-option");
+      item.type = "button";
+      item.setAttribute("role", "option");
+      item.dataset.chainId = option.value;
+      const selected = !allNetworks && option.value === select.value;
+      item.setAttribute("aria-selected", String(selected));
+      item.append(applyLogo(element(document, "span", "wallet-chain-mark", [...option.textContent][0]?.toUpperCase() ?? "?"), chainLogo(option.value)), element(document, "span", "wallet-network-option-name", option.textContent));
+      item.onclick = async () => {
+        if (select.disabled) return;
+        if (option.value === String(status?.chainId)) {
+          if (allNetworks) { setView(false); return; }
+          chooser.hidden = true; pill.setAttribute("aria-expanded", "false"); pill.focus(); return;
+        }
+        if (allNetworks) writeAllNetworks(storage, false);
+        select.value = option.value;
+        for (const other of list.children) other.disabled = true;
+        try { await select.onchange?.(); } finally { for (const other of list.children) other.disabled = false; }
+      };
+      list.append(item);
+    }
+    chooser.append(label, list, note, developer);
     pill.onclick = () => {
       chooser.hidden = !chooser.hidden;
       pill.setAttribute("aria-expanded", String(!chooser.hidden));
-      if (!chooser.hidden) {
-        select.focus();
-        // 札を押したら一覧までそのまま開く（札 → 選ぶ、の2手。以前は 札 → 欄 → 選ぶ の3手）。
-        // 開くだけで、切り替えるのは利用者が一覧から選んだときだけ（select.onchange）。開けない環境では欄に焦点だけ移す。
-        try { select.showPicker?.(); } catch { /* 焦点だけ */ }
-      }
+      if (!chooser.hidden) list.querySelector('[aria-selected="true"]')?.focus();
     };
     root.append(pill, chooser);
   } else {
     root.append(label, ...(warning ? [warning] : []), note, developer);
   }
-  return { element: root, select, toggle, note, warning, pill, chooser, destroy() { select.onchange = null; toggle.onchange = null; if (pill) pill.onclick = null; } };
+  return { element: root, allNetworks, select, toggle, note, warning, pill, chooser, list, destroy() { select.onchange = null; toggle.onchange = null; if (pill) pill.onclick = null; if (list) for (const item of list.children) item.onclick = null; } };
 }
 
 // "1234500000000000000" with 18 decimals -> "1.2345". Never rounds up.
@@ -173,8 +222,15 @@ export function formatUnits(raw, decimals) {
 // Known-token balances for the selected network (read-only; JPYC where listed).
 // A token whose read failed shows "取得できません", and an answer for another
 // network than the one on screen is dropped.
-export function createWalletTokens({ document, invoke, status, isCurrent = () => true, showEmpty = false }) {
+export function createWalletTokens({ document, invoke, status, isCurrent = () => true, showEmpty = false, allNetworks = false, onSendFrom = null, onSummary = () => {}, onTotal = () => {}, onFunds = () => {}, loadPrice } = {}) {
   const root = element(document, "section", "wallet-token-list");
+  if (allNetworks) {
+    // すべてのネットワーク：全チェーンの保有を1つの一覧にする（wallet-portfolio.mjs）。選択中のチェーンは変えない。
+    const portfolio = createWalletPortfolio({ document, invoke, isCurrent, onSendFrom, onSummary, onTotal, ...(loadPrice ? { loadPrice } : {}) });
+    root.classList.add("is-all-networks");
+    root.append(portfolio.element);
+    return { element: root, ready: portfolio.ready };
+  }
   root.hidden = true;
   const tokens = Array.isArray(status?.tokens) ? status.tokens : [];
   if (!tokens.length) {
@@ -193,6 +249,7 @@ export function createWalletTokens({ document, invoke, status, isCurrent = () =>
     const initial = element(document, "span", "wallet-token-avatar", [...String(token.symbol)][0]?.toUpperCase() ?? "?");
     initial.dataset.tint = String([...String(token.symbol)].reduce((sum, ch) => sum + ch.codePointAt(0), 0) % 4);
     initial.setAttribute("aria-hidden", "true");
+    applyLogo(initial, tokenLogo(status.chainId, token.address));
     const name = element(document, "span", "wallet-token-name");
     name.append(element(document, "strong", "", token.symbol), element(document, "span", "wallet-note", status.chainName ?? ""));
     row.append(initial, name, value);
@@ -208,6 +265,8 @@ export function createWalletTokens({ document, invoke, status, isCurrent = () =>
       const text = formatUnits(token.balanceRaw, row.decimals);
       row.value.textContent = text === null ? "取得できません" : text;
     }
+    // この一覧に残高のあるトークンが1つでもあるか（右列の「まだ残高がありません」を出すかの判断に使う）。
+    onFunds(result.tokens.some((token) => typeof token?.balanceRaw === "string" && /^\d+$/.test(token.balanceRaw) && BigInt(token.balanceRaw) > 0n));
     for (const row of rows.values()) { row.value.classList.remove("is-loading"); if ((globalThis.__hubI18n?.source(row.value) ?? row.value.textContent) === "確認中…") row.value.textContent = "取得できません"; }
   }).catch(() => {
     if (!isCurrent()) return;

@@ -31,6 +31,10 @@ const MULTICODEC_P256_PUB: [u8; 2] = [0x80, 0x24];
 const AS_CONTEXT: &str = "https://www.w3.org/ns/activitystreams";
 const DATA_INTEGRITY_CONTEXT: &str = "https://w3id.org/security/data-integrity/v2";
 const CRYPTOSUITE: &str = "ecdsa-jcs-2019";
+/// 耐量子の proof（ML-DSA-65）。W3C Data Integrity の ML-DSA 暗号スイートの命名に合わせる（docs/hub-world-network/PQ-SIGNATURES.md）。
+pub const PQ_CRYPTOSUITE: &str = "mldsa65-jcs-2024";
+/// multicodec mldsa-65-pub（0x1211）の varint。
+const MULTICODEC_MLDSA65_PUB: [u8; 2] = [0x91, 0x24];
 
 /* ---------------------------------------------------------------- base58btc / did:key */
 
@@ -137,18 +141,35 @@ pub fn jcs(value: &Value) -> String {
 
 /* ---------------------------------------------------------------- Data Integrity ecdsa-jcs-2019 */
 
-fn proof_config(document: &Map<String, Value>, did: &str, created: &str) -> Value {
+fn proof_config_for(document: &Map<String, Value>, suite: &str, method: &str, created: &str) -> Value {
     let mut config = Map::new();
     if let Some(context) = document.get("@context") {
         config.insert("@context".into(), context.clone());
     }
     config.insert("type".into(), json!("DataIntegrityProof"));
-    config.insert("cryptosuite".into(), json!(CRYPTOSUITE));
+    config.insert("cryptosuite".into(), json!(suite));
     config.insert("created".into(), json!(created));
-    let fragment = did.strip_prefix(DID_KEY_PREFIX).unwrap_or(did);
-    config.insert("verificationMethod".into(), json!(format!("{did}#{fragment}")));
+    config.insert("verificationMethod".into(), json!(method));
     config.insert("proofPurpose".into(), json!("assertionMethod"));
     Value::Object(config)
+}
+
+fn proof_config(document: &Map<String, Value>, did: &str, created: &str) -> Value {
+    let fragment = did.strip_prefix(DID_KEY_PREFIX).unwrap_or(did);
+    proof_config_for(document, CRYPTOSUITE, &format!("{did}#{fragment}"), created)
+}
+
+/// ML-DSA-65 の公開鍵の Multikey 表記（`z` + base58btc(0x91 0x24 + 鍵)）。actor の assertionMethod と PQ proof の fragment に使う。
+pub fn pq_multibase(public: &[u8]) -> String {
+    let mut payload = Vec::with_capacity(2 + public.len());
+    payload.extend_from_slice(&MULTICODEC_MLDSA65_PUB);
+    payload.extend_from_slice(public);
+    format!("z{}", base58_encode(&payload))
+}
+
+pub fn pq_public_from_multibase(value: &str) -> Option<Vec<u8>> {
+    let bytes = base58_decode(value.strip_prefix('z')?)?;
+    (bytes.len() == 2 + crate::pq_identity::PUBLIC_KEY_BYTES && bytes[..2] == MULTICODEC_MLDSA65_PUB).then(|| bytes[2..].to_vec())
 }
 
 fn hash_data(document: &Map<String, Value>, config: &Value) -> Vec<u8> {
@@ -174,41 +195,135 @@ pub fn sign_document(
     Some(Value::Object(plain))
 }
 
-/// 検証する。expected_did を渡すと、その鍵の署名だけを通す。
-pub fn verify_document(document: &Value, expected_did: Option<&str>) -> bool {
-    let Some(object) = document.as_object() else { return false };
-    let mut plain = object.clone();
-    let Some(Value::Object(proof)) = plain.remove("proof") else { return false };
-    let text = |key: &str| proof.get(key).and_then(Value::as_str);
-    if text("type") != Some("DataIntegrityProof")
-        || text("cryptosuite") != Some(CRYPTOSUITE)
-        || text("proofPurpose") != Some("assertionMethod")
-    {
-        return false;
+/// ハイブリッド署名。P-256 の proof に加え、`pq` があれば ML-DSA-65 の proof を付け、`proof` は 2 つの配列（Data Integrity の proof set）になる。
+/// `pq` が None なら従来どおりの単独の proof。どちらの署名も、proof を除いた同じ文書に対して独立に付く。
+pub fn sign_document_hybrid(
+    sign: &dyn Fn(&[u8]) -> Option<[u8; 64]>,
+    pq: Option<&crate::pq_identity::PqKey>,
+    did: &str,
+    document: Value,
+    created: &str,
+) -> Option<Value> {
+    let classical = sign_document(sign, did, document, created)?;
+    let Some(pq) = pq else { return Some(classical) };
+    let mut plain = classical.as_object()?.clone();
+    let first = plain.remove("proof")?;
+    let method = format!("{did}#{}", pq_multibase(&pq.public_bytes()));
+    let config = proof_config_for(&plain, PQ_CRYPTOSUITE, &method, created);
+    let signature = pq.sign(&hash_data(&plain, &config))?;
+    let mut proof = config.as_object()?.clone();
+    proof.insert("proofValue".into(), json!(format!("z{}", base58_encode(&signature))));
+    plain.insert("proof".into(), Value::Array(vec![first, Value::Object(proof)]));
+    Some(Value::Object(plain))
+}
+
+fn proof_text<'a>(proof: &'a Map<String, Value>, key: &str) -> Option<&'a str> {
+    proof.get(key).and_then(Value::as_str)
+}
+
+fn proof_common_ok(proof: &Map<String, Value>, suite: &str) -> bool {
+    proof_text(proof, "type") == Some("DataIntegrityProof")
+        && proof_text(proof, "cryptosuite") == Some(suite)
+        && proof_text(proof, "proofPurpose") == Some("assertionMethod")
+        && proof_text(proof, "created").is_some()
+}
+
+fn proof_config_of(proof: &Map<String, Value>) -> Value {
+    Value::Object(proof.iter().filter(|(key, _)| key.as_str() != "proofValue").map(|(k, v)| (k.clone(), v.clone())).collect())
+}
+
+/// P-256 の proof を検証し、通れば署名者の did を返す。
+fn verify_p256_proof(plain: &Map<String, Value>, proof: &Map<String, Value>, expected_did: Option<&str>) -> Option<String> {
+    if !proof_common_ok(proof, CRYPTOSUITE) {
+        return None;
     }
-    let (Some(method), Some(value), Some(_created)) = (text("verificationMethod"), text("proofValue"), text("created")) else {
-        return false;
-    };
+    let (method, value) = (proof_text(proof, "verificationMethod")?, proof_text(proof, "proofValue")?);
     let mut parts = method.split('#');
     let did = parts.next().unwrap_or_default();
     let fragment = parts.next();
     if parts.next().is_some() || fragment.is_some_and(|f| Some(f) != did.strip_prefix(DID_KEY_PREFIX)) {
-        return false;
+        return None;
     }
     if expected_did.is_some_and(|expected| expected != did) {
-        return false;
+        return None;
     }
-    let Some(jwk) = jwk_from_did_key(did) else { return false };
-    let (Ok(x), Ok(y)) = (URL_SAFE_NO_PAD.decode(&jwk.x), URL_SAFE_NO_PAD.decode(&jwk.y)) else { return false };
+    let jwk = jwk_from_did_key(did)?;
+    let (Ok(x), Ok(y)) = (URL_SAFE_NO_PAD.decode(&jwk.x), URL_SAFE_NO_PAD.decode(&jwk.y)) else { return None };
     let mut point = [0_u8; 65];
     point[0] = 4;
     point[1..33].copy_from_slice(&x);
     point[33..].copy_from_slice(&y);
-    let Ok(verifying) = VerifyingKey::from_sec1_bytes(&point) else { return false };
-    let Some(signature_bytes) = value.strip_prefix('z').and_then(base58_decode) else { return false };
-    let Ok(signature) = Signature::from_slice(&signature_bytes) else { return false };
-    let config = Value::Object(proof.iter().filter(|(key, _)| key.as_str() != "proofValue").map(|(k, v)| (k.clone(), v.clone())).collect());
-    verifying.verify(&hash_data(&plain, &config), &signature).is_ok()
+    let verifying = VerifyingKey::from_sec1_bytes(&point).ok()?;
+    let signature_bytes = value.strip_prefix('z').and_then(base58_decode)?;
+    let signature = Signature::from_slice(&signature_bytes).ok()?;
+    verifying.verify(&hash_data(plain, &proof_config_of(proof)), &signature).ok()?;
+    Some(did.to_owned())
+}
+
+/// ML-DSA-65 の proof を検証し、通れば（PQ 公開鍵）を返す。署名者の did（`#` の前）は P-256 の proof と同じでなければならない。
+fn verify_pq_proof(plain: &Map<String, Value>, proof: &Map<String, Value>, did: &str) -> Option<Vec<u8>> {
+    if !proof_common_ok(proof, PQ_CRYPTOSUITE) {
+        return None;
+    }
+    let (method, value) = (proof_text(proof, "verificationMethod")?, proof_text(proof, "proofValue")?);
+    let (method_did, fragment) = method.split_once('#')?;
+    if method_did != did {
+        return None;
+    }
+    let public = pq_public_from_multibase(fragment)?;
+    let signature = value.strip_prefix('z').and_then(base58_decode)?;
+    crate::pq_identity::verify(&public, &hash_data(plain, &proof_config_of(proof)), &signature).then_some(public)
+}
+
+/// 検証する。expected_did を渡すと、その鍵の署名だけを通す。
+///
+/// `proof` は 1 つ（P-256 のみ、旧形式）か、P-256 と ML-DSA-65 の 2 つの配列。規則（PQ-SIGNATURES.md）：
+///   - P-256 の署名は必ず通る。PQ proof があれば、それも通り、その鍵が作者に固定された鍵と同じであること。
+///   - PQ proof が無い物は、作者が PQ 鍵を公開済みなら、その公開より前の日付のものだけ通す（格下げの拒否）。
+/// 通った PQ 鍵は、この呼び出しで作者に固定される（`pq_identity::observe`）。
+pub fn verify_document(document: &Value, expected_did: Option<&str>) -> bool {
+    let Some(object) = document.as_object() else { return false };
+    let mut plain = object.clone();
+    let Some(raw) = plain.remove("proof") else { return false };
+    let proofs: Vec<&Map<String, Value>> = match &raw {
+        Value::Object(single) => vec![single],
+        Value::Array(list) if (1..=2).contains(&list.len()) => {
+            let objects: Vec<&Map<String, Value>> = list.iter().filter_map(Value::as_object).collect();
+            if objects.len() != list.len() {
+                return false;
+            }
+            objects
+        }
+        _ => return false,
+    };
+    let (mut classical, mut pq) = (None, None);
+    for proof in proofs {
+        match proof_text(proof, "cryptosuite") {
+            Some(CRYPTOSUITE) if classical.is_none() => classical = Some(proof),
+            Some(PQ_CRYPTOSUITE) if pq.is_none() => pq = Some(proof),
+            _ => return false,
+        }
+    }
+    let Some(classical) = classical else { return false };
+    let Some(did) = verify_p256_proof(&plain, classical, expected_did) else { return false };
+    let created = proof_text(classical, "created").unwrap_or_default();
+    match pq {
+        None => crate::pq_identity::legacy_allowed(&did, created),
+        Some(pq_proof) => match verify_pq_proof(&plain, pq_proof, &did) {
+            Some(public) => crate::pq_identity::observe(&did, &public, proof_text(pq_proof, "created").unwrap_or(created)),
+            None => false,
+        },
+    }
+}
+
+/// 文書に付いた PQ 公開鍵（Multikey）。登録で Hub / Federation へ公開する値の取り出し用。PQ proof が無ければ None。
+pub fn pq_public_of(document: &Value) -> Option<Vec<u8>> {
+    let proofs = match document.get("proof")? {
+        Value::Array(list) => list.iter().filter_map(Value::as_object).collect::<Vec<_>>(),
+        _ => return None,
+    };
+    let proof = proofs.into_iter().find(|p| proof_text(p, "cryptosuite") == Some(PQ_CRYPTOSUITE))?;
+    pq_public_from_multibase(proof_text(proof, "verificationMethod")?.split_once('#')?.1)
 }
 
 /* ---------------------------------------------------------------- 署名してよい文書（この 2 種類だけ） */
@@ -246,6 +361,26 @@ pub fn move_statement(old_actor: &str, new_actor: &str, published: &str, id: &st
     })
 }
 
+/// 根鍵の更新文（docs/hub-decentralization/KEY_ROTATION.md）。前の鍵が次の鍵を名指しする。署名は前の鍵で付ける。
+/// `nonce` は 16〜64 文字の [A-Za-z0-9_-]。2 つの鍵は別々の did:key でなければならない。
+pub fn rotation_statement(actor: &str, previous_key: &str, new_key: &str, issued_at: &str, nonce: &str) -> Option<Value> {
+    let nonce_ok = (16..=64).contains(&nonce.len()) && nonce.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    let keys_ok = previous_key != new_key
+        && jwk_from_did_key(previous_key).is_some()
+        && jwk_from_did_key(new_key).is_some();
+    (http_url(actor) && nonce_ok && keys_ok).then(|| {
+        json!({
+            "@context": [AS_CONTEXT, DATA_INTEGRITY_CONTEXT],
+            "type": "HubRootKeyRotation",
+            "actor": actor,
+            "previousKey": previous_key,
+            "newKey": new_key,
+            "issuedAt": issued_at,
+            "nonce": nonce,
+        })
+    })
+}
+
 /* ---------------------------------------------------------------- Tauri コマンド */
 
 fn guard(window: &tauri::Webview) -> Result<(), String> {
@@ -270,7 +405,9 @@ pub async fn portable_identity_public(
     let node = runner.node.as_ref().ok_or("portable_identity_unavailable")?;
     let (jwk, _) = node.public_identity().ok_or("portable_identity_unavailable")?;
     let did = did_key_from_jwk(&jwk).ok_or("portable_identity_unavailable")?;
-    Ok(json!({ "didKey": did, "publicKeyJwk": jwk }))
+    // The ML-DSA-65 public key published next to it (null until the device has created one). Public key only.
+    let pq = node.pq_key().map(|key| pq_multibase(&key.public_bytes()));
+    Ok(json!({ "didKey": did, "publicKeyJwk": jwk, "pqKey": pq }))
 }
 
 /// 新しい家（または今の Hub）の actor に、この根鍵を公開するための登録文に署名する。
@@ -286,7 +423,7 @@ pub async fn portable_identity_sign_registration(
     let did = did_key_from_jwk(&jwk).ok_or("portable_identity_unavailable")?;
     let issued = now_iso();
     let statement = registration_statement(&actor_url, &did, &issued).ok_or("invalid_actor_url")?;
-    sign_document(&|data| node.sign_bytes(data), &did, statement, &issued).ok_or_else(|| "portable_identity_unavailable".into())
+    node.sign_document(&did, statement, &issued).ok_or_else(|| "portable_identity_unavailable".into())
 }
 
 /// 移転宣言（actor = object = 旧 actor、target = 新 actor）に署名する。
@@ -304,7 +441,7 @@ pub async fn portable_identity_sign_move(
     let published = now_iso();
     let id = format!("{old_actor}/moves/{}", uuid::Uuid::new_v4());
     let statement = move_statement(&old_actor, &new_actor, &published, &id).ok_or("invalid_move")?;
-    sign_document(&|data| node.sign_bytes(data), &did, statement, &published).ok_or_else(|| "portable_identity_unavailable".into())
+    node.sign_document(&did, statement, &published).ok_or_else(|| "portable_identity_unavailable".into())
 }
 
 #[cfg(test)]
@@ -384,6 +521,194 @@ mod tests {
         assert!(registration_statement("https://user:pw@evil.example/x", "did:key:z", "t").is_none());
         assert!(move_statement("https://a.example/u", "https://a.example/u", "t", "https://a.example/u/moves/1").is_none());
         assert!(move_statement("https://a.example/u", "ftp://b.example/u", "t", "https://a.example/u/moves/1").is_none());
+    }
+
+    /* ------------------------------------------------------------ ハイブリッド署名（P-256 + ML-DSA-65） */
+
+    use crate::pq_identity::PqKey;
+
+    fn hybrid_statement(created: &str, key: &NodeKey, did: &str, pq: Option<&PqKey>) -> Value {
+        let statement = move_statement("https://a.example/users/x", "https://b.example/users/x", created, "https://a.example/users/x/moves/1").unwrap();
+        sign_document_hybrid(&signer(key), pq, did, statement, created).unwrap()
+    }
+
+    const TS_HYBRID_VECTOR: &str = include_str!("../../../hub/lib/testing/pq-vectors/ts-hybrid.json");
+    const RUST_HYBRID_VECTOR: &str = include_str!("../../../hub/lib/testing/pq-vectors/rust-hybrid.json");
+
+    #[test]
+    fn verifies_a_hybrid_document_made_by_the_hub_typescript_signer() {
+        // apps/hub/lib/testing/pq-vectors/ts-hybrid.json: P-256 + ML-DSA-65 signed by apps/hub/lib/pq-signatures.ts (noble).
+        let vector: Value = serde_json::from_str(TS_HYBRID_VECTOR).unwrap();
+        let did = vector["did"].as_str().unwrap();
+        assert_eq!(vector["signed"]["proof"].as_array().map(|p| p.len()), Some(2));
+        assert!(verify_document(&vector["signed"], Some(did)));
+        let mut tampered = vector["signed"].clone();
+        flip_proof_byte(&mut tampered, 1, 100);
+        assert!(!verify_document(&tampered, Some(did)));
+    }
+
+    #[test]
+    fn a_hybrid_document_signed_here_matches_the_checked_in_vector_and_can_be_regenerated() {
+        // The Rust-signed vector the Hub's TypeScript tests verify (apps/hub/lib/pq-signatures.test.ts).
+        // Regenerate: PQ_VECTOR_OUT=<path to rust-hybrid.json> cargo test --lib prints_a_hybrid_vector
+        let vector: Value = serde_json::from_str(RUST_HYBRID_VECTOR).unwrap();
+        let did = vector["did"].as_str().unwrap();
+        assert_eq!(vector["signed"]["proof"].as_array().map(|p| p.len()), Some(2));
+        assert!(verify_document(&vector["signed"], Some(did)));
+    }
+
+    #[test]
+    fn prints_a_hybrid_vector() {
+        let key = NodeKey::create();
+        let did = did_key_from_jwk(&key.public_jwk()).unwrap();
+        let pq = PqKey::create();
+        let signed = hybrid_statement("2026-12-03T00:00:00.000Z", &key, &did, Some(&pq));
+        assert!(verify_document(&signed, Some(&did)));
+        if let Ok(path) = std::env::var("PQ_VECTOR_OUT") {
+            std::fs::write(path, serde_json::to_string(&json!({ "did": did, "signed": signed })).unwrap()).unwrap();
+        }
+    }
+
+    /// proofValue の 1 バイトを書き換える（base58 を戻して反転し、また符号化する）。
+    fn flip_proof_byte(document: &mut Value, index: usize, at: usize) {
+        let value = document["proof"][index]["proofValue"].as_str().unwrap().strip_prefix('z').unwrap().to_owned();
+        let mut bytes = base58_decode(&value).unwrap();
+        bytes[at] ^= 1;
+        document["proof"][index]["proofValue"] = json!(format!("z{}", base58_encode(&bytes)));
+    }
+
+    #[test]
+    fn a_hybrid_document_carries_both_proofs_and_verifies() {
+        let key = NodeKey::create();
+        let did = did_key_from_jwk(&key.public_jwk()).unwrap();
+        let pq = PqKey::create();
+        let signed = hybrid_statement("2026-12-03T00:00:01.000Z", &key, &did, Some(&pq));
+        let proofs = signed["proof"].as_array().expect("a proof set");
+        assert_eq!(proofs.len(), 2);
+        assert_eq!(proofs[0]["cryptosuite"], CRYPTOSUITE);
+        assert_eq!(proofs[1]["cryptosuite"], PQ_CRYPTOSUITE);
+        assert!(proofs[1]["verificationMethod"].as_str().unwrap().starts_with(&format!("{did}#z")));
+        assert_eq!(pq_public_of(&signed), Some(pq.public_bytes()));
+        assert!(verify_document(&signed, Some(&did)));
+        assert!(crate::pq_identity::is_published(&did), "the verified ML-DSA key is now the author's published key");
+    }
+
+    #[test]
+    fn a_tampered_pq_signature_or_a_tampered_document_is_rejected() {
+        let key = NodeKey::create();
+        let did = did_key_from_jwk(&key.public_jwk()).unwrap();
+        let signed = hybrid_statement("2026-12-03T00:00:01.000Z", &key, &did, Some(&PqKey::create()));
+        let mut bad_pq = signed.clone();
+        flip_proof_byte(&mut bad_pq, 1, 200);
+        assert!(!verify_document(&bad_pq, Some(&did)), "the P-256 proof alone is not enough once a PQ proof is present");
+        let mut bad_classical = signed.clone();
+        flip_proof_byte(&mut bad_classical, 0, 10);
+        assert!(!verify_document(&bad_classical, Some(&did)));
+        let mut bad_body = signed.clone();
+        bad_body["target"] = json!("https://evil.example/users/x");
+        assert!(!verify_document(&bad_body, Some(&did)));
+        assert!(verify_document(&signed, Some(&did)));
+    }
+
+    #[test]
+    fn a_missing_pq_proof_is_a_downgrade_once_the_author_published_a_key() {
+        let key = NodeKey::create();
+        let did = did_key_from_jwk(&key.public_jwk()).unwrap();
+        let pq = PqKey::create();
+        assert!(verify_document(&hybrid_statement("2026-12-03T00:00:00.000Z", &key, &did, Some(&pq)), Some(&did)));
+        let stripped_now = hybrid_statement("2026-12-03T00:00:05.000Z", &key, &did, None);
+        assert!(!verify_document(&stripped_now, Some(&did)), "P-256 only, dated after the key was published");
+        // The proof set with its PQ half removed is the same downgrade.
+        let mut half = hybrid_statement("2026-12-03T00:00:06.000Z", &key, &did, Some(&pq));
+        let first = half["proof"][0].clone();
+        half["proof"] = json!([first]);
+        assert!(!verify_document(&half, Some(&did)));
+    }
+
+    #[test]
+    fn legacy_objects_stay_valid_before_a_key_is_published_and_when_dated_before_it() {
+        let key = NodeKey::create();
+        let did = did_key_from_jwk(&key.public_jwk()).unwrap();
+        // No ML-DSA key published: the P-256 signature alone is accepted (the single-proof legacy form).
+        let legacy = hybrid_statement("2026-12-03T00:00:00.000Z", &key, &did, None);
+        assert!(legacy["proof"].is_object());
+        assert!(verify_document(&legacy, Some(&did)));
+        // Then the author publishes a key: objects dated before it remain accepted, later ones need both.
+        let pq = PqKey::create();
+        assert!(verify_document(&hybrid_statement("2026-12-03T00:00:10.000Z", &key, &did, Some(&pq)), Some(&did)));
+        assert!(verify_document(&legacy, Some(&did)), "dated before the publication");
+        assert!(!verify_document(&hybrid_statement("2026-12-03T00:00:20.000Z", &key, &did, None), Some(&did)));
+    }
+
+    #[test]
+    fn another_pq_key_under_the_same_author_is_refused() {
+        let key = NodeKey::create();
+        let did = did_key_from_jwk(&key.public_jwk()).unwrap();
+        assert!(verify_document(&hybrid_statement("2026-12-03T00:00:00.000Z", &key, &did, Some(&PqKey::create())), Some(&did)));
+        let swapped = hybrid_statement("2026-12-03T00:00:30.000Z", &key, &did, Some(&PqKey::create()));
+        assert!(!verify_document(&swapped, Some(&did)), "both signatures are valid but the ML-DSA key is not the published one");
+    }
+
+    #[test]
+    fn a_proof_set_with_the_wrong_shape_is_refused() {
+        let key = NodeKey::create();
+        let did = did_key_from_jwk(&key.public_jwk()).unwrap();
+        let signed = hybrid_statement("2026-12-03T00:00:00.000Z", &key, &did, Some(&PqKey::create()));
+        let (classical, pq) = (signed["proof"][0].clone(), signed["proof"][1].clone());
+        let mut doubled = signed.clone();
+        doubled["proof"] = json!([classical.clone(), classical.clone()]);
+        assert!(!verify_document(&doubled, Some(&did)));
+        let mut pq_only = signed.clone();
+        pq_only["proof"] = json!([pq.clone()]);
+        assert!(!verify_document(&pq_only, Some(&did)));
+        let mut three = signed.clone();
+        three["proof"] = json!([classical, pq.clone(), pq]);
+        assert!(!verify_document(&three, Some(&did)));
+    }
+
+    /* ------------------------------------------------------------ 根鍵の更新 */
+
+    const NONCE: &str = "AbCdEfGhIjKlMnOp12345-_x";
+
+    #[test]
+    fn a_rotation_is_signed_by_the_previous_key_only_and_names_the_new_one() {
+        let (old, new) = (NodeKey::create(), NodeKey::create());
+        let (old_did, new_did) = (did_key_from_jwk(&old.public_jwk()).unwrap(), did_key_from_jwk(&new.public_jwk()).unwrap());
+        let statement = rotation_statement("https://a.example/users/x", &old_did, &new_did, "2026-12-08T00:00:00.000Z", NONCE).unwrap();
+        let signed = sign_document(&signer(&old), &old_did, statement, "2026-12-08T00:00:01.000Z").unwrap();
+        assert_eq!(signed["type"], "HubRootKeyRotation");
+        assert_eq!(signed["newKey"], new_did.as_str());
+        assert!(verify_document(&signed, Some(&old_did)));
+        assert!(!verify_document(&signed, Some(&new_did)), "the new key does not vouch for itself");
+        assert!(!signed.to_string().contains("\"d\""), "no private key material");
+        let mut tampered = signed.clone();
+        tampered["newKey"] = json!(did_key_from_jwk(&NodeKey::create().public_jwk()).unwrap());
+        assert!(!verify_document(&tampered, Some(&old_did)));
+    }
+
+    #[test]
+    fn a_rotation_chain_a_to_b_to_c_verifies_step_by_step() {
+        let keys = [NodeKey::create(), NodeKey::create(), NodeKey::create()];
+        let dids: Vec<String> = keys.iter().map(|k| did_key_from_jwk(&k.public_jwk()).unwrap()).collect();
+        for step in 0..2 {
+            let statement = rotation_statement("https://a.example/users/x", &dids[step], &dids[step + 1], "2026-12-08T00:00:00.000Z", NONCE).unwrap();
+            let signed = sign_document(&signer(&keys[step]), &dids[step], statement, "2026-12-08T00:00:01.000Z").unwrap();
+            assert!(verify_document(&signed, Some(&dids[step])));
+            assert!(!verify_document(&signed, Some(&dids[(step + 2) % 3])));
+        }
+    }
+
+    #[test]
+    fn it_refuses_to_build_a_bad_rotation() {
+        let did = did_key_from_jwk(&NodeKey::create().public_jwk()).unwrap();
+        let other = did_key_from_jwk(&NodeKey::create().public_jwk()).unwrap();
+        let ok = |actor: &str, a: &str, b: &str, nonce: &str| rotation_statement(actor, a, b, "t", nonce).is_some();
+        assert!(ok("https://a.example/u", &did, &other, NONCE));
+        assert!(!ok("https://a.example/u", &did, &did, NONCE), "same key");
+        assert!(!ok("javascript:alert(1)", &did, &other, NONCE));
+        assert!(!ok("https://a.example/u", &did, "did:key:zNotAKey", NONCE));
+        assert!(!ok("https://a.example/u", &did, &other, "short"));
+        assert!(!ok("https://a.example/u", &did, &other, "has spaces in the nonce!"));
     }
 
     #[test]

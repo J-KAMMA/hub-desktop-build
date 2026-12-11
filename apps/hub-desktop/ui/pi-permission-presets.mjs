@@ -32,7 +32,7 @@ export function createPiPermissionPresets(document, { chip, chipLabel, popover, 
     const locked = isLocked(), id = current(), known = PI_PERMISSION_PRESETS.find(preset => preset.id === id) ?? PI_PERMISSION_CUSTOM;
     if (locked || id === 'write') confirming = false;
     chipLabel.textContent = known.label;
-    chip.setAttribute('aria-label', `権限: ${known.label}`);
+    chip.setAttribute('aria-label', `確認の方式: ${known.label}`);
     chip.title = known.text;
     for (const button of presetButtons) {
       button.setAttribute('aria-checked', String(button.dataset.preset === id));

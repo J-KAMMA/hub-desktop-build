@@ -1,0 +1,13 @@
+/* 他のハブのコミュニティ。色は tokens.css の役割名だけ。 */
+.remote-communities-list { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: var(--ds-space-2); }
+.remote-communities .head-action { display: inline-flex; align-items: center; gap: var(--ds-space-2); }
+.remote-held-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--ds-space-2); }
+.remote-held-item { padding: var(--ds-space-3) 0; border-top: 1px solid var(--divider); overflow-wrap: anywhere; display: flex; flex-wrap: wrap; gap: var(--ds-space-2); align-items: center; }
+.remote-held-item > p { flex-basis: 100%; margin: 0; }
+.remote-communities-icon { display: inline-grid; place-items: center; width: 16px; height: 16px; }
+.remote-communities-icon svg { width: 16px; height: 16px; }
+.remote-communities-view { display: grid; gap: var(--ds-space-2); margin-top: var(--ds-space-3); }
+.remote-communities-item { padding: var(--ds-space-3) 0; border-top: 1px solid var(--divider); overflow-wrap: anywhere; }
+.remote-communities-item[data-reply="true"] { margin-inline-start: var(--ds-space-4, 16px); }
+.remote-communities-item p { margin: 0 0 var(--ds-space-2); color: var(--text); }
+.remote-communities-item .meta { color: var(--muted); }

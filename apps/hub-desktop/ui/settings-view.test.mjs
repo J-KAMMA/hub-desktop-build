@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
-import {createSettingsNav, createIdentityPanel, createCachePanel, createBrowserPanel, createAboutPanel, validActorUrl, formatBytes, confirmInline} from './settings-view.mjs';
+import {createSettingsNav, createIdentityPanel, identityMessage, createCachePanel, createBrowserPanel, createAboutPanel, validActorUrl, formatBytes, confirmInline} from './settings-view.mjs';
 const {JSDOM}=createRequire(new URL('../../../package.json',import.meta.url))('jsdom');
 const settle=async()=>{for(let i=0;i<5;i++)await new Promise(r=>setTimeout(r,0));};
 const page=()=>new JSDOM(readFileSync(new URL('./index.html',import.meta.url),'utf8').replace(/<script[^>]*src=[^>]*><\/script>/g,''));
@@ -38,30 +38,147 @@ test('helpers',()=>{
   assert.equal(validActorUrl('https://hub.example/users/a'),true);assert.equal(validActorUrl('http://x/y'),false);assert.equal(validActorUrl('https://a b'),false);assert.equal(validActorUrl(5),false);
   assert.equal(formatBytes(512),'512 B');assert.equal(formatBytes(5*1024**2),'5.0 MiB');assert.equal(formatBytes(-1),'不明');
 });
-test('identity: shows public key, signs only after confirmation, never sends',async()=>{
-  const dom=new JSDOM('<body></body>'),document=dom.window.document,calls=[];
-  const invoke=async(c,a)=>{calls.push([c,a]);if(c==='portable_identity_public')return{didKey:'did:key:zABC'};if(c==='portable_identity_sign_move')return{type:'Move',target:a.newActor};throw Error('unexpected '+c);};
-  const p=createIdentityPanel({document,invoke});document.body.append(p.element);await p.refresh();
-  assert.equal(p.element.querySelector('input[aria-label^="公開している根鍵"]').value,'did:key:zABC');
-  const [oldIn,newIn]=p.element.querySelectorAll('input[type=url]');
-  const move=buttonByText(p.element,'引っ越し宣言を作る');
-  oldIn.value='http://insecure/u';newIn.value='https://new.example/u';move.click();
-  assert.equal(calls.filter(c=>c[0].includes('sign')).length,0);assert.match(p.element.textContent,/https:\/\/ で始まる/);
-  oldIn.value='https://old.example/u';move.click();
-  assert.equal(calls.filter(c=>c[0].includes('sign')).length,0,'no signing before confirm');
-  buttonByText(p.element.querySelector('.settings-confirm'),'署名する').click();await settle();
-  assert.deepEqual(calls.at(-1),['portable_identity_sign_move',{oldActor:'https://old.example/u',newActor:'https://new.example/u'}]);
-  assert.match(p.element.querySelector('textarea').value,/"Move"/);assert.equal(p.element.querySelector('.settings-confirm'),null);
+function identityHarness(overrides = {}) {
+  const calls = [];
+  const state = {
+    didKey: 'did:key:zABC',
+    identity: { actorUrl: 'https://new.example/users/me', rootKey: 'did:key:zABC', movedTo: null, deviceDid: 'did:key:zABC', published: true, importHints: null },
+    results: {},
+    ...overrides,
+  };
+  const invoke = async (command, args) => {
+    calls.push([command, args]);
+    if (command === 'portable_identity_public') { if (state.didKey === null) throw Error('portable_identity_unavailable'); return { didKey: state.didKey }; }
+    if (command === 'portability_identity') { if (state.identity === null) throw Error('hub_unavailable'); return state.identity; }
+    const result = state.results[command];
+    if (result instanceof Error) throw result;
+    if (result !== undefined) return result;
+    throw Error('unexpected ' + command);
+  };
+  const dom = new JSDOM('<body></body>'), document = dom.window.document;
+  const panel = createIdentityPanel({ document, invoke });
+  document.body.append(panel.element);
+  return { dom, document, panel, calls, state, notice: () => panel.element.querySelector('p.meta[role=status]:last-of-type').textContent };
+}
+const sent = (calls) => calls.filter((c) => c[0].startsWith('portability_') && c[0] !== 'portability_identity');
+
+test('identity: shows the public key and the three portability actions, with no signed text on screen', async () => {
+  const h = identityHarness();
+  await h.panel.refresh();
+  assert.equal(h.panel.element.querySelector('input[aria-label^="公開している根鍵"]').value, 'did:key:zABC');
+  for (const label of ['書き出す', '取り込む', '引っ越す']) assert.ok(buttonByText(h.panel.element, label), label);
+  assert.equal(h.panel.element.querySelector('textarea'), null);
+  assert.equal(buttonByText(h.panel.element, '内容をコピー'), undefined);
+  assert.equal(buttonByText(h.panel.element, '根鍵を公開').hidden, true, 'already published');
+  assert.equal(buttonByText(h.panel.element, '旧ハブなしで移転').hidden, true, 'nothing imported');
+  for (const svg of h.panel.element.querySelectorAll('button svg')) assert.equal(svg.getAttribute('stroke'), 'currentColor');
 });
-test('identity: cancel signs nothing; missing key disables the controls',async()=>{
-  const dom=new JSDOM('<body></body>'),document=dom.window.document;let signed=0;
-  const bad=createIdentityPanel({document,invoke:async()=>{throw Error('portable_identity_unavailable');}});await bad.refresh();
-  assert.ok([...bad.element.querySelectorAll('button')].filter(b=>/作る/.test(b.textContent)).every(b=>b.disabled));
-  const ok=createIdentityPanel({document,invoke:async c=>{if(c==='portable_identity_public')return{didKey:'did:key:z'};signed++;return{};}});await ok.refresh();
-  const urls=ok.element.querySelectorAll('input[type=url]');urls[2].value='https://h.example/u';
-  buttonByText(ok.element,'登録文を作る').click();
-  buttonByText(ok.element.querySelector('.settings-confirm'),'やめる').click();await settle();
-  assert.equal(signed,0);assert.equal(ok.element.querySelector('.settings-confirm'),null);
+
+test('identity: export and import go through the fixed commands and report short counts', async () => {
+  const h = identityHarness({ results: { portability_export: { posts: 3, gatedSkipped: 2 }, portability_import: { imported: 5, duplicates: 1 } } });
+  await h.panel.refresh();
+  buttonByText(h.panel.element, '書き出す').click(); await settle();
+  assert.deepEqual(sent(h.calls).at(-1), ['portability_export', undefined]);
+  assert.equal(h.notice(), '3件を書き出しました（鍵付き2件は除く）。');
+  const box = h.panel.element.querySelector('input[type=checkbox]');
+  buttonByText(h.panel.element, '取り込む').click(); await settle();
+  assert.deepEqual(sent(h.calls).at(-1), ['portability_import', { refollow: true }]);
+  assert.equal(h.notice(), '5件を取り込みました（重複1件）。');
+  box.checked = false;
+  buttonByText(h.panel.element, '取り込む').click(); await settle();
+  assert.deepEqual(sent(h.calls).at(-1), ['portability_import', { refollow: false }]);
+});
+
+test('identity: a cancelled file dialog says nothing and sends nothing further', async () => {
+  const h = identityHarness({ results: { portability_export: null, portability_import: null } });
+  await h.panel.refresh();
+  buttonByText(h.panel.element, '書き出す').click(); await settle();
+  buttonByText(h.panel.element, '取り込む').click(); await settle();
+  assert.equal(h.notice(), '');
+  assert.deepEqual(sent(h.calls).map((c) => c[0]), ['portability_export', 'portability_import']);
+});
+
+test('identity: export is closed until this device key is published, and nothing is sent without a key', async () => {
+  const unpublished = identityHarness({ identity: { actorUrl: 'https://new.example/users/me', rootKey: null, deviceDid: 'did:key:zABC', published: false, importHints: null } });
+  await unpublished.panel.refresh();
+  assert.equal(buttonByText(unpublished.panel.element, '書き出す').disabled, true);
+  assert.equal(buttonByText(unpublished.panel.element, '根鍵を公開').hidden, false);
+  const none = identityHarness({ didKey: null });
+  await none.panel.refresh();
+  for (const label of ['書き出す', '引っ越す', '根鍵を公開']) assert.equal(buttonByText(none.panel.element, label).disabled, true, label);
+  assert.match(none.panel.element.textContent, /鍵がまだありません/);
+  assert.equal(none.calls.some((c) => c[0] === 'portability_identity'), false);
+});
+
+test('identity: publishing the key and moving ask first, then send; the window never signs or carries a key', async () => {
+  const h = identityHarness({
+    identity: { actorUrl: 'https://new.example/users/me', rootKey: null, deviceDid: 'did:key:zABC', published: false, importHints: null },
+    results: { portability_publish_root_key: { published: true }, portability_move: { movedTo: 'https://other.example/users/me', notified: 3 } },
+  });
+  await h.panel.refresh();
+  buttonByText(h.panel.element, '根鍵を公開').click();
+  assert.equal(sent(h.calls).length, 0, 'no call before confirmation');
+  h.panel.element.querySelector('.settings-confirm .approve').click(); await settle();
+  assert.deepEqual(sent(h.calls).at(-1), ['portability_publish_root_key', undefined]);
+  assert.equal(h.notice(), '公開しました。');
+
+  const url = h.panel.element.querySelector('input[type=url]');
+  const move = buttonByText(h.panel.element, '引っ越す');
+  url.value = 'http://insecure.example/u'; move.click();
+  assert.equal(h.panel.element.querySelector('.settings-confirm'), null);
+  assert.match(h.panel.element.textContent, /https:\/\/ で始まる/);
+  url.value = 'https://other.example/users/me'; move.click();
+  assert.equal(sent(h.calls).some((c) => c[0] === 'portability_move'), false, 'no call before confirmation');
+  assert.match(h.panel.element.querySelector('.settings-confirm').textContent, /https:\/\/other\.example\/users\/me/);
+  h.panel.element.querySelector('.settings-confirm .approve').click(); await settle();
+  assert.deepEqual(sent(h.calls).at(-1), ['portability_move', { target: 'https://other.example/users/me' }]);
+  assert.equal(h.notice(), '引っ越しました（3件へ通知）。');
+  assert.equal(h.calls.some((c) => /sign/.test(c[0])), false, 'signing stays inside Rust');
+  assert.equal(JSON.stringify(h.calls).match(/privateKey|pkcs8|secret/i), null);
+});
+
+test('identity: cancelling a confirmation sends nothing', async () => {
+  const h = identityHarness({ results: { portability_move: {} } });
+  await h.panel.refresh();
+  h.panel.element.querySelector('input[type=url]').value = 'https://other.example/users/me';
+  buttonByText(h.panel.element, '引っ越す').click();
+  buttonByText(h.panel.element.querySelector('.settings-confirm'), 'やめる').click(); await settle();
+  assert.equal(sent(h.calls).length, 0);
+  assert.equal(h.panel.element.querySelector('.settings-confirm'), null);
+});
+
+test('identity: the move without the old Hub appears only for a published key with an imported bundle', async () => {
+  const h = identityHarness({
+    identity: { actorUrl: 'https://new.example/users/me', rootKey: 'did:key:zABC', deviceDid: 'did:key:zABC', published: true, importHints: { oldActor: 'https://old.example/users/me', followers: 4 } },
+    results: { portability_self_move: { delivered: 4 } },
+  });
+  await h.panel.refresh();
+  const button = buttonByText(h.panel.element, '旧ハブなしで移転');
+  assert.equal(button.hidden, false);
+  button.click();
+  assert.equal(sent(h.calls).length, 0);
+  assert.match(h.panel.element.querySelector('.settings-confirm').textContent, /old\.example/);
+  h.panel.element.querySelector('.settings-confirm .approve').click(); await settle();
+  assert.deepEqual(sent(h.calls).at(-1), ['portability_self_move', undefined]);
+  assert.equal(h.notice(), '知らせました。');
+});
+
+test('identity: Hub and device errors become short sentences, and unknown ones reveal nothing', async () => {
+  for (const [code, expected] of [
+    ['portability:move_too_soon', '移転は30日あけてください。'],
+    ['portability:bundle_contains_forbidden_data', '束に持ち出せない項目があります。'],
+    ['portability:bundle_proof_invalid', '束の署名が合いません。何も取り込んでいません。'],
+    ['desktop_not_connected', 'ハブにつながっていません。'],
+    ['root_key_not_published', '先に根鍵を公開してください。'],
+    ['portability_http_500 internal detail /srv/secret', '失敗しました。'],
+  ]) {
+    const h = identityHarness({ results: { portability_export: Error(code), portability_import: Error(code) } });
+    await h.panel.refresh();
+    buttonByText(h.panel.element, '取り込む').click(); await settle();
+    assert.equal(h.notice(), expected, code);
+    assert.ok(!h.notice().includes('secret'));
+  }
+  assert.equal(identityMessage(undefined), '失敗しました。');
 });
 test('cache: usage shown, clear needs confirmation',async()=>{
   const dom=new JSDOM('<body></body>'),document=dom.window.document,calls=[];let used=[5*1024**2,3];
@@ -89,4 +206,35 @@ test('confirmInline runs nothing until yes',async()=>{
   const dom=new JSDOM('<body><div id=h></div></body>'),document=dom.window.document,host=document.querySelector('#h');let ran=0;
   confirmInline(document,host,{message:'m',yes:'はい',onYes:async()=>{ran++;}});assert.equal(ran,0);
   host.querySelector('.approve').click();await settle();assert.equal(ran,1);assert.equal(host.children.length,0);
+});
+
+test('identity: rotation signs after confirmation, shows only the statement, activates the pending key by did',async()=>{
+  const dom=new JSDOM('<body></body>'),document=dom.window.document,calls=[];
+  const invoke=async(c,a)=>{calls.push([c,a]);if(c==='portable_identity_public')return{didKey:'did:key:zABC'};if(c==='portable_identity_sign_rotation')return{statement:{type:'HubRootKeyRotation'},newKey:'did:key:zNEW'};return{};};
+  const p=createIdentityPanel({document,invoke});document.body.append(p.element);await p.refresh();
+  const urls=p.element.querySelectorAll('input[type=url]');
+  const sign=buttonByText(p.element,'鍵を替える文を作る');
+  urls[1].value='http://insecure/u';sign.click();
+  assert.equal(calls.filter(c=>c[0]==='portable_identity_sign_rotation').length,0);
+  urls[1].value='https://h.example/users/a';sign.click();
+  assert.equal(calls.filter(c=>c[0]==='portable_identity_sign_rotation').length,0,'no signing before confirm');
+  buttonByText(p.element.querySelector('.settings-confirm'),'作る').click();await settle();
+  assert.deepEqual(calls.at(-1),['portable_identity_sign_rotation',{actorUrl:'https://h.example/users/a'}]);
+  assert.match(p.element.querySelector('textarea').value,/HubRootKeyRotation/);
+  // 切り替えは画面の値では決まらない：確かめるボタンは引数なしで Rust に任せる。
+  buttonByText(p.element,'ハブの公開を確かめる').click();await settle();
+  assert.deepEqual(calls.at(-1),['portable_identity_activate_rotation',undefined]);
+});
+
+test('identity: a pending rotation is restored from disk and only the native side decides to switch',async()=>{
+  const dom=new JSDOM('<body></body>'),document=dom.window.document,calls=[];
+  const invoke=async(c,a)=>{calls.push([c,a]);if(c==='portable_identity_public')return{didKey:'did:key:zABC'};
+    if(c==='portable_identity_rotation_state')return{pending:true,newKey:'did:key:zNEW',actorUrl:'https://h.example/users/a',statement:{type:'HubRootKeyRotation'}};
+    if(c==='portable_identity_activate_rotation')throw new Error('rotation_not_published');return{};};
+  const p=createIdentityPanel({document,invoke});document.body.append(p.element);await p.refresh();await settle();
+  assert.equal(p.element.querySelectorAll('input[type=url]')[1].value,'https://h.example/users/a');
+  assert.match(p.element.querySelector('textarea').value,/HubRootKeyRotation/);
+  assert.equal(buttonByText(p.element,'ハブの公開を確かめる').hidden,false,'still pending: not published yet');
+  assert.ok(calls.some(c=>c[0]==='portable_identity_activate_rotation'),'reconciled on open');
+  assert.ok(calls.every(c=>!c[1]||!('newKey' in c[1])),'the screen never hands a key to activate');
 });

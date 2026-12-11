@@ -1,0 +1,135 @@
+/* 作業の画面の作り直し（2026-11-21, docs/t3code-merge/WORK-REDESIGN.md）。
+   上段 52px・中央列は最大 736px・入力欄は下端（新しい作業では縦の中央）・右の列は「変更」か「詳細」。
+   色はトークンだけ、字は 12 / 14 / 見出し 24 の3段。生の色・生の字の大きさは書かない。 */
+#hub-shell #view-ai .piw-shell:not(#_):not(#_):not(#_) { --ai-col: 736px; --piw-radius: calc(var(--radius-sheet) + 4px); position: relative; }
+
+/* ---- 上段：パンくず（作業フォルダ › 題）と、右の「変更」「詳細」 ---- */
+#hub-shell #view-ai .piw-head:not(#_):not(#_):not(#_) { display: flex; width: 100%; max-width: none; height: 52px; min-height: 52px; flex: none; flex-wrap: nowrap; align-items: center; gap: var(--space-2); padding: 0 var(--space-4); border-bottom: 0; }
+#hub-shell #view-ai .piw-title:not(#_):not(#_):not(#_) { min-width: 0; flex: 1 1 auto; flex-wrap: nowrap; }
+#hub-shell #view-ai .piw-title h2:not([hidden]):not(#_):not(#_):not(#_) { min-width: 0; max-width: 100%; flex: 0 1 auto; margin: 0; padding: 0 var(--space-1); border-radius: var(--radius-sm); font-size: var(--type-body); font-weight: var(--weight-bold); line-height: 28px; cursor: text; }
+#hub-shell #view-ai .piw-title h2:hover { background: var(--interactive); }
+#hub-shell #view-ai .piw-title-input { width: min(360px, 60vw); height: 28px; padding: 0 var(--space-2); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: var(--content-surface); color: var(--text); font: inherit; font-size: var(--type-body); }
+#hub-shell #view-ai .piw-head-actions { display: flex; flex: none; align-items: center; gap: var(--space-1); margin-left: auto; }
+#hub-shell #view-ai .piw-toggle:not(#_):not(#_) { height: 28px; min-height: 28px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); font-size: var(--type-subhead); font-weight: 400; }
+#hub-shell #view-ai .piw-toggle:hover:not(:disabled) { background: var(--interactive); color: var(--text); }
+#hub-shell #view-ai .piw-toggle[aria-pressed="true"] { background: var(--selected); color: var(--text); }
+#hub-shell #view-ai .piw-toggle[hidden], #hub-shell #view-ai #pi-work-new[hidden] { display: none; }
+
+/* ---- 新しい作業：見出し「何をしますか？」と入力欄を縦の中央へ。最初に送ると入力欄は下端へ移る ---- */
+#hub-shell #view-ai .piw-shell.is-new:not(#_):not(#_):not(#_) { justify-content: safe center; padding-top: 64px; padding-bottom: 10vh; }
+#hub-shell #view-ai .piw-shell.is-new > .piw-head:not(#_):not(#_):not(#_) { position: absolute; top: 0; right: 0; left: 0; }
+#hub-shell #view-ai .piw-shell.is-new .piw-timeline-wrap, #hub-shell #view-ai .piw-shell.is-new .piw-timeline, #hub-shell #view-ai .piw-shell.is-new .piw-empty { display: contents; }
+#hub-shell #view-ai .piw-shell.is-new .piw-empty strong:not(#_):not(#_):not(#_) { order: 1; width: 100%; margin: 0 0 var(--space-5); color: var(--text); font-size: calc(var(--type-title1) + 2px); font-weight: var(--weight-bold); line-height: 1.4; text-align: center; }
+#hub-shell #view-ai .piw-shell.is-new .piw-empty > span:not(#_):not(#_):not(#_) { display: none; }
+#hub-shell #view-ai .piw-shell.is-new .piw-empty-workspace:not([hidden]) { order: 3; align-self: center; margin: 0 0 var(--space-3); }
+#hub-shell #view-ai .piw-shell.is-new #pi-work-error, #hub-shell #view-ai .piw-shell.is-new #pi-work-resume { order: 4; }
+#hub-shell #view-ai .piw-shell.is-new .piw-composer:not(#_):not(#_):not(#_) { order: 5; margin-bottom: 0; }
+#hub-shell #view-ai .piw-shell.is-new .piw-folder-line { order: 6; }
+#hub-shell #view-ai .piw-shell.is-new .piw-timeline-wrap { min-height: 0; }
+/* 最初に送ると入力欄が中央から下端へ落ち着く動きは ai-composer.css の piw-seat（動きを減らす設定では省く） */
+
+/* ---- 本文：中央列 最大 736px、利用者の発言は右の吹き出し、AI は吹き出しなしの本文 ---- */
+#hub-shell #view-ai #pi-work .piw-bubble:not(#_):not(#_):not(#_) { border-radius: var(--piw-radius); background: var(--interactive); }
+#hub-shell #view-ai #pi-work .piw-answer:not(#_) { font-size: var(--type-body); line-height: 1.75; }
+#hub-shell #view-ai #pi-work .piw-turn > .piw-meta { opacity: 0; transition: opacity .12s ease-out; }
+#hub-shell #view-ai #pi-work .piw-turn:hover > .piw-meta, #hub-shell #view-ai #pi-work .piw-turn:focus-within > .piw-meta, #hub-shell #view-ai #pi-work .piw-turn.is-live > .piw-meta { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { #hub-shell #view-ai #pi-work .piw-turn > .piw-meta { transition: none; } }
+/* 回の終わりの変更のまとめ */
+#pi-work .piw-changes-summary { display: flex; align-items: center; gap: var(--space-3); min-height: 32px; color: var(--muted); font-size: var(--type-body); }
+#pi-work .piw-changes-open { height: 28px; min-height: 28px; padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: var(--interactive); color: var(--text); font-size: var(--type-subhead); }
+#pi-work .piw-changes-open:hover { background: var(--interactive-hover); }
+
+/* ---- 入力欄：角 16px・薄い枠・最小2行〜最大 208px。下の帯＝左に目標、右に確認の方式・モデル/エンジン・送信 ---- */
+#hub-shell #view-ai .piw-composer:not(#_):not(#_):not(#_) { gap: var(--space-2); margin: 0 auto var(--space-1); padding: var(--space-3) var(--space-3) var(--space-2); border-radius: var(--piw-radius); }
+#hub-shell #view-ai .piw-composer #pi-work-prompt:not(#_):not(#_):not(#_) { min-height: 48px; max-height: 208px; line-height: 1.7; }
+#hub-shell #view-ai .piw-shell.is-new .piw-composer #pi-work-prompt:not(#_):not(#_):not(#_) { min-height: 48px; }
+#hub-shell #view-ai .piw-composer-bar:not(#_):not(#_):not(#_) { display: flex; flex-wrap: nowrap; align-items: center; justify-content: space-between; gap: var(--space-2); }
+#hub-shell #view-ai .piw-bar-start, #hub-shell #view-ai .piw-bar-end { display: flex; min-width: 0; align-items: center; gap: var(--space-2); }
+#hub-shell #view-ai .piw-bar-end { margin-left: auto; justify-content: flex-end; }
+#hub-shell #view-ai .piw-composer .piw-send:not(#_):not(#_), #hub-shell #view-ai .piw-composer .piw-stop:not(#_):not(#_) { margin-left: 0; }
+#hub-shell #view-ai .piw-composer .piw-chip:not(#_):not(#_):not(#_) { height: 28px; min-height: 28px; padding: 0 var(--space-2); }
+/* 作業フォルダは入力欄の下の小さな淡い行。押すと選び直せる */
+#hub-shell #view-ai .piw-folder-line { display: flex; width: min(100%, var(--ai-col)); flex: none; align-items: center; margin: 0 auto var(--space-3); padding: 0 var(--space-3); }
+#hub-shell #view-ai .piw-folder-line .piw-chip:not(#_):not(#_):not(#_) { height: 24px; min-height: 24px; padding: 0 var(--space-2); border-radius: var(--radius-sm); background: transparent; box-shadow: none; color: var(--muted); font-size: var(--type-caption); }
+#hub-shell #view-ai .piw-folder-line .piw-chip:hover:not(:disabled):not(#_):not(#_):not(#_) { background: var(--interactive); color: var(--text); }
+#hub-shell #view-ai .piw-folder-line .piw-chip.is-attention:not(#_):not(#_):not(#_) { box-shadow: none; background: var(--warning-bg); color: var(--warning-text); }
+#hub-shell #view-ai .piw-folder-line .piw-chip > span:not(.piw-caret) { max-width: 360px; }
+/* エンジン（標準・Codex）はモデルの窓の中 */
+.piw-popover .piw-engine { display: grid; gap: var(--space-1); padding: var(--space-2) var(--space-2) 0; border-top: 1px solid var(--line); }
+.piw-popover .piw-engine h4 { margin: 0; color: var(--muted); font-size: var(--type-caption); font-weight: 400; }
+.piw-popover .piw-engine select { width: 100%; min-height: 28px; border-radius: var(--radius-sm); font-size: var(--type-subhead); }
+.piw-popover .piw-engine[hidden] { display: none; }
+.piw-popover .piw-engine .meta { margin: 0; font-size: var(--type-caption); }
+
+/* 待ち行列：入力欄の真上に右寄せ */
+#hub-shell #view-ai .piw-queue { display: flex; width: min(100%, var(--ai-col)); flex: none; flex-direction: column; align-items: flex-end; gap: var(--space-1); margin: 0 auto var(--space-2); color: var(--muted); font-size: var(--type-caption); }
+#hub-shell #view-ai .piw-queue[hidden] { display: none; }
+
+/* ---- 右の列：「変更」（既定 480px）か「詳細」。上段の下から。ファイル名の見出しは上に貼り付く ---- */
+#hub-shell #view-ai #pi-work .piw-rail:not(#_):not(#_):not(#_) { top: 52px; }
+#hub-shell #view-ai #pi-work .piw-diff:not(#_):not(#_):not(#_) { width: 480px; padding: 0 var(--space-3) var(--space-3); }
+#view-ai #pi-work .piw-shell.has-diff:not(#_):not(#_) { padding-right: 480px; }
+#view-ai #pi-work .piw-shell.has-detail:not(#_):not(#_) { padding-right: 264px; }
+@media (max-width: 1100px) { #view-ai #pi-work .piw-rail { display: none; } #view-ai #pi-work .piw-shell.has-diff:not(#_):not(#_), #view-ai #pi-work .piw-shell.has-detail:not(#_):not(#_) { padding-right: 0; } }
+#pi-work .piw-diff .piw-changes { display: grid; gap: var(--space-2); }
+#pi-work .piw-diff .piw-changes-title { position: sticky; top: 0; z-index: 1; margin: 0; padding: var(--space-3) 0 var(--space-2); background: var(--bg); color: var(--text); font-size: var(--type-body); font-weight: var(--weight-bold); }
+#pi-work .piw-diff .piw-change-diff > h4 { position: sticky; top: 38px; z-index: 1; margin: 0; padding: var(--space-1) 0; background: var(--bg); color: var(--text); font-family: var(--font-mono); font-size: var(--type-caption); }
+#pi-work .piw-diff .piw-change-diff pre { max-height: none; margin: 0; padding: var(--space-2) var(--space-3); border: 0; border-radius: var(--radius-sm); background: var(--surface-sunken); font-family: var(--font-mono); font-size: var(--type-caption); line-height: 1.6; }
+#pi-work .piw-diff .piw-change-before pre { color: var(--danger-text); }
+#pi-work .piw-diff .piw-change-after pre { color: var(--positive-text); }
+#rail-ai-workspace-host .piw-rail { display: none; }
+
+/* ---- 右列の AI（狭い）：帯の左右を入力欄の格子に載せる ---- */
+#rail-ai-workspace-host .piw-bar-start { grid-area: 3 / 1; }
+#rail-ai-workspace-host .piw-bar-end { display: contents; }
+#rail-ai-workspace-host .piw-folder-line { width: 100%; margin: 0; padding: var(--space-1) var(--space-2) 0; }
+#rail-ai-workspace-host .piw-queue { width: 100%; }
+
+/* ---- 計画欄：AI が立てた手順を上に出し、いまの手順を示す。道具の呼び出しは手順の下にたたむ（pi-work-plan.mjs） ---- */
+#pi-work .piw-plan { display: grid; min-width: 0; gap: var(--space-1); }
+#pi-work .piw-plan-head { margin: 0; color: var(--muted); font-size: var(--type-caption); font-variant-numeric: tabular-nums; }
+#pi-work .piw-plan-steps { display: grid; min-width: 0; gap: 0; margin: 0; padding: 0; list-style: none; }
+#pi-work .piw-step { min-width: 0; color: var(--muted); font-size: var(--type-body); }
+#pi-work .piw-step-row { display: flex; min-width: 0; min-height: 28px; align-items: center; gap: var(--space-2); list-style: none; }
+#pi-work .piw-step-calls > summary { cursor: pointer; }
+#pi-work .piw-step-calls > summary::-webkit-details-marker { display: none; }
+#pi-work .piw-step-calls > summary:hover { color: var(--text); }
+#pi-work .piw-step-mark { display: inline-flex; width: 16px; height: 16px; flex: none; align-items: center; justify-content: center; border: 1.5px solid var(--line-strong); border-radius: 50%; font-size: var(--type-caption); line-height: 1; }
+#pi-work .piw-step[data-status="done"] .piw-step-mark { border-color: transparent; background: var(--interactive); color: var(--muted); }
+#pi-work .piw-step[data-status="in_progress"] { color: var(--text); }
+#pi-work .piw-step[data-status="in_progress"] .piw-step-mark { border-color: var(--emphasis); background: transparent; box-shadow: inset 0 0 0 3px var(--bg), inset 0 0 0 8px var(--emphasis); }
+#pi-work .piw-step[data-status="in_progress"] > .piw-step-row, #pi-work .piw-step[data-status="in_progress"] > .piw-step-calls > summary { border-radius: var(--radius-sm); background: var(--selected); }
+#pi-work .piw-step[data-status="done"] .piw-step-text { color: var(--muted); }
+#pi-work .piw-step-text { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; text-wrap: nowrap; }
+#pi-work .piw-step-time { flex: none; color: var(--muted); font-size: var(--type-caption); font-variant-numeric: tabular-nums; }
+#pi-work .piw-step-time:empty { display: none; }
+#pi-work .piw-step-count { min-width: 18px; flex: none; padding: 0 5px; border-radius: var(--radius-pill); background: var(--interactive); color: var(--muted); font-size: var(--type-caption); text-align: center; }
+#pi-work .piw-step-calls > .piw-trace { margin-inline-start: calc(16px + var(--space-2)); }
+#pi-work .piw-step-calls .piw-chevron { margin-inline-start: 0; }
+
+/* ---- 変更の要約：ファイルごとの +増 −減（上位5件）と「変更を見る」 ---- */
+#pi-work .piw-changes-summary { display: grid; min-width: 0; gap: var(--space-1); }
+#pi-work .piw-cs-head { display: flex; min-width: 0; align-items: center; gap: var(--space-3); min-height: 32px; }
+#pi-work .piw-cs-list { display: grid; min-width: 0; gap: 0; margin: 0; padding: 0; list-style: none; }
+#pi-work .piw-cs-row { display: flex; min-width: 0; align-items: center; gap: var(--space-2); min-height: 24px; font-size: var(--type-caption); }
+#pi-work .piw-cs-path { min-width: 0; flex: 1 1 auto; overflow: hidden; color: var(--text); font-family: var(--font-mono); text-overflow: ellipsis; text-wrap: nowrap; direction: ltr; text-align: start; }
+#pi-work .piw-cs-add, #pi-work .piw-cs-del { flex: none; font-variant-numeric: tabular-nums; }
+#pi-work .piw-cs-add { color: var(--positive-text); }
+#pi-work .piw-cs-del { color: var(--danger-text); }
+#pi-work .piw-cs-more { justify-self: start; height: 24px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--muted); font-size: var(--type-caption); }
+#pi-work .piw-cs-more:hover { background: var(--interactive); color: var(--text); }
+
+/* ---- AI の下書きカード：押すと既存の作成欄に書き込む（公開しない） ---- */
+#pi-work .piw-drafts { display: grid; min-width: 0; gap: var(--space-1); }
+#pi-work .piw-draft { display: flex; min-width: 0; align-items: center; gap: var(--space-2); min-height: 40px; padding: var(--space-1) var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--content-surface); }
+#pi-work .piw-draft-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--muted); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+#pi-work .piw-draft-title { min-width: 0; flex: 1 1 auto; overflow: hidden; color: var(--text); font-size: var(--type-body); text-overflow: ellipsis; text-wrap: nowrap; }
+#pi-work .piw-draft-open { flex: none; }
+#pi-work .piw-approval-detail { margin: 0; overflow: hidden; text-overflow: ellipsis; text-wrap: nowrap; }
+
+/* AIの接続が無いときの帯（入力欄の上）。アイコン＋短い言葉＋ボタン。 */
+.piw-noconn { display: flex; min-width: 0; flex-wrap: wrap; align-items: center; gap: var(--space-2); padding: var(--space-1) var(--space-2); border-radius: var(--radius-sm); background: var(--interactive); color: var(--text); font-size: var(--type-subhead); }
+.piw-noconn[hidden] { display: none; }
+.piw-noconn .ic { width: 16px; height: 16px; flex: none; fill: none; stroke: var(--warning-text); stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+.piw-noconn-text { min-width: 0; flex: 1 1 8em; overflow-wrap: anywhere; }
+.piw-noconn-add { min-height: 32px; max-width: 100%; flex: none; padding: 0 var(--space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; cursor: pointer; }

@@ -32,6 +32,8 @@
   }
   var dark = true;
   try { dark = window.matchMedia('(prefers-color-scheme: dark)').matches; } catch (e) { /* 既定はダーク */ }
+  // 前回 Windows に直接聞いた明暗があればそれを使う（appearance.mjs の OS_DARK_KEY）。
+  try { var os = storage && storage.getItem('hub.desktop.os-dark'); if (os === '1' || os === '0') dark = os === '1'; } catch (e) { /* 無ければ media */ }
   var id = template === 'device' ? (dark ? 'charcoal' : 'paper') : template;
   var root = document.documentElement;
   root.setAttribute('data-template', id);

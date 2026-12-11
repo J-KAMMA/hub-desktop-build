@@ -393,3 +393,36 @@ test('settings: with no connection saved, the page says where to register one', 
   await s.ready;
   assert.match(doc.querySelector('[data-family="api"]').textContent, /AIの接続/);
 });
+
+test('translateAvailable: only when something can actually translate', async () => {
+  const {translateAvailable} = await import('./local-translate.mjs');
+  const base = {families: [{family: 'plamo', licenceAccepted: true}, {family: 'gemma', licenceAccepted: false}], models: [{family: 'plamo', installed: false}, {family: 'gemma', installed: true}], runtimeFound: true, localGguf: null, api: {connectionId: null}};
+  assert.equal(translateAvailable(null), false);
+  assert.equal(translateAvailable(base), false, 'an installed model whose terms were not accepted does not count');
+  assert.equal(translateAvailable({...base, models: [{family: 'plamo', installed: true}]}), true);
+  assert.equal(translateAvailable({...base, models: [{family: 'plamo', installed: true}], runtimeFound: false}), false, 'no runtime, no device translation');
+  assert.equal(translateAvailable({...base, localGguf: {present: true}}), true);
+  assert.equal(translateAvailable({...base, runtimeFound: false, api: {connectionId: 'c1'}}), true, 'an API connection is enough');
+});
+
+test('watchTranslateAvailability marks the document, and unknown means off', async () => {
+  const {watchTranslateAvailability} = await import('./local-translate.mjs');
+  const doc = {documentElement: {dataset: {}}};
+  let status = {families: [{family: 'plamo', licenceAccepted: true}], models: [{family: 'plamo', installed: true}], runtimeFound: true};
+  const w = watchTranslateAvailability({doc, invoke: async () => { if (!status) throw new Error('x'); return status; }, Observer: null});
+  assert.equal(await w.ready, true);
+  assert.equal(doc.documentElement.dataset.translate, 'ready');
+  status = null;
+  assert.equal(await w.refresh(), false);
+  assert.equal(doc.documentElement.dataset.translate, 'off');
+  w.stop();
+});
+
+test('needsTranslation: Japanese text needs no translation into Japanese', async () => {
+  const {needsTranslation} = await import('./local-translate.mjs');
+  assert.equal(needsTranslation('こんにちは world', 'ja'), false);
+  assert.equal(needsTranslation('Hello world', 'ja'), true);
+  assert.equal(needsTranslation('你好，世界', 'ja'), true, 'no kana: may be Chinese');
+  assert.equal(needsTranslation('こんにちは', 'en'), true);
+  assert.equal(needsTranslation('   ', 'ja'), false);
+});

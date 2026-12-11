@@ -327,6 +327,25 @@ impl DevRuns {
         count
     }
 
+    /// Delete one finished development-run record from the list and the store.
+    /// A run this session still holds (waiting, running, or holding its folder) is kept.
+    pub(crate) fn forget_one(&mut self, id: &str) -> bool {
+        if self.pending.contains_key(id)
+            || self.cancellations.contains_key(id)
+            || self.workspace_leases.values().any(|owner| owner == id)
+        {
+            return false;
+        }
+        let Some(position) = self.history.iter().position(|record| record.id == id) else {
+            return false;
+        };
+        let record = self.history.remove(position);
+        if let Some(store) = &self.store {
+            store.remove(&record.id);
+        }
+        true
+    }
+
     /// History plus the one thing a stored record cannot know: whether this
     /// session still holds the run, which is what decides if it can be undone.
     pub fn history(&self) -> Vec<DevRunView> {
@@ -1048,7 +1067,7 @@ fn build_with_spec(
 }
 
 #[cfg(windows)]
-fn codex_windows_sandbox() -> Result<&'static str, &'static str> {
+pub(crate) fn codex_windows_sandbox() -> Result<&'static str, &'static str> {
     use std::io::Read;
     let directory = std::env::var_os("CODEX_HOME")
         .map(PathBuf::from)
@@ -1113,6 +1132,204 @@ impl Drop for CliTemporaryDirectory {
         // A CLI must not replace the owned root with a link to a different tree.
         if self.0.canonicalize().ok().as_ref() == Some(&self.0) {
             let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+}
+
+// ---------------------------------------------------------------- C: Hub MCP for Claude and Codex CLI runs
+
+/// C of docs/hub-harness-market/DESIGN.md (section 7): a per-run Hub MCP server with the `cli` profile for Claude and
+/// Codex CLI runs. HELD OFF. The flags are built and tested below, but the run path ignores them until the probe proves
+/// them. What the probe proved against Claude Code 2.1.322 (`claude_probe_*`): `--safe-mode` disables MCP outright (so C
+/// must drop it, which the owner should approve), `--strict-mcp-config` loads only `hub`,
+/// `${HUB_MCP_TOKEN}` expands from the child environment, and `--disallowedTools mcp__hub__hub_create_post` removes that
+/// tool. What it did not prove: that a hub tool outside `--allowedTools` is denied rather than prompted in `-p` mode
+/// (that needs a model call), and, for Codex 0.155.1, that `mcp_servers.hub.enabled_tools` is honoured (`codex mcp list`
+/// ignores `-c`, so only a model call shows it). The server-side `cli` profile is the real filter either way. Turn this on
+/// only after both are proven with a live model call.
+pub const CLI_HUB_MCP_ENABLED: bool = false;
+
+const CLI_MCP_NAME: &str = "hub";
+const CLI_MCP_TOKEN_ENV: &str = "HUB_MCP_TOKEN";
+
+/// The tool names of the `cli` profile; the market three only when this run has a budget.
+fn cli_tool_names(market: bool) -> Vec<&'static str> {
+    crate::hub_mcp::CLI_PROFILE_TOOLS
+        .iter()
+        .copied()
+        .filter(|name| market || !name.starts_with("market_"))
+        .collect()
+}
+
+/// `mcp.json` for Claude. The token is never written: Claude expands `${HUB_MCP_TOKEN}` from the child environment.
+fn cli_mcp_json(url: &str) -> String {
+    serde_json::json!({
+        "mcpServers": { CLI_MCP_NAME: {
+            "type": "http",
+            "url": url,
+            "headers": { "Authorization": format!("Bearer ${{{CLI_MCP_TOKEN_ENV}}}") }
+        } }
+    })
+    .to_string()
+}
+
+/// The Claude flags of DESIGN section 7. They replace the old `--disallowedTools mcp__*` and empty `--mcp-config`:
+/// `mcp__*` cannot stay in the deny list because deny wins over allow and would block the allowlist.
+fn claude_hub_flags(mcp_json: &Path, market: bool) -> Vec<String> {
+    let allowed = cli_tool_names(market)
+        .iter()
+        .map(|name| format!("mcp__{CLI_MCP_NAME}__{name}"))
+        .collect::<Vec<_>>()
+        .join(",");
+    vec![
+        "--strict-mcp-config".into(),
+        "--mcp-config".into(),
+        mcp_json.to_string_lossy().into_owned(),
+        "--allowedTools".into(),
+        allowed,
+        "--disallowedTools".into(),
+        format!("mcp__{CLI_MCP_NAME}__hub_create_post"),
+    ]
+}
+
+/// The Codex `-c` flags of DESIGN section 7. The token is named by its environment variable, never given.
+fn codex_hub_flags(url: &str, market: bool) -> Vec<String> {
+    let tools = cli_tool_names(market).iter().map(|name| format!("\"{name}\"")).collect::<Vec<_>>().join(",");
+    vec![
+        "-c".into(),
+        format!("mcp_servers.{CLI_MCP_NAME}.url=\"{url}\""),
+        "-c".into(),
+        format!("mcp_servers.{CLI_MCP_NAME}.bearer_token_env_var=\"{CLI_MCP_TOKEN_ENV}\""),
+        "-c".into(),
+        format!("mcp_servers.{CLI_MCP_NAME}.enabled_tools=[{tools}]"),
+    ]
+}
+
+/// Swaps the old MCP-denying Claude flags for the hub ones, or adds the Codex flags after `--strict-config`.
+fn with_cli_hub_flags(program: &str, args: Vec<String>, flags: Vec<String>) -> Vec<String> {
+    if program == "claude" {
+        let mut out = Vec::with_capacity(args.len() + flags.len());
+        let mut iter = args.into_iter();
+        while let Some(arg) = iter.next() {
+            match arg.as_str() {
+                "--disallowedTools" | "--mcp-config" | "--allowedTools" => {
+                    iter.next();
+                }
+                "--strict-mcp-config" => {}
+                // Probed on Claude Code 2.1.322: `--safe-mode` switches every MCP server off (init lists none), so the hub
+                // server cannot load with it. `--restricted` does not. The 5-tool `--tools` list and the strict config remain.
+                "--safe-mode" => {}
+                _ => out.push(arg),
+            }
+        }
+        out.extend(flags);
+        out
+    } else {
+        let mut out = args;
+        let at = out.iter().position(|arg| arg == "--strict-config").map_or(out.len(), |i| i + 1);
+        out.splice(at..at, flags);
+        out
+    }
+}
+
+/// One run's Hub MCP server and, for Claude, its `mcp.json` in a private run directory. Dropping it closes the
+/// server and deletes the directory.
+#[allow(dead_code)]
+struct CliHubMcp {
+    handle: crate::hub_mcp::HubMcpHandle,
+    dir: Option<PathBuf>,
+    program: String,
+    market: bool,
+}
+
+/// Owner-only: no inherited access, full control for the current user alone.
+#[cfg(windows)]
+fn make_owner_only(dir: &Path) -> Result<(), &'static str> {
+    let user = std::env::var("USERNAME").map_err(|_| "run directory unavailable")?;
+    use std::os::windows::process::CommandExt;
+    let ok = std::process::Command::new("icacls")
+        .arg(dir)
+        .args(["/inheritance:r", "/grant:r", &format!("{user}:(OI)(CI)F")])
+        .creation_flags(0x0800_0000)
+        .output()
+        .is_ok_and(|out| out.status.success());
+    if ok { Ok(()) } else { Err("run directory unavailable") }
+}
+
+#[cfg(not(windows))]
+fn make_owner_only(dir: &Path) -> Result<(), &'static str> {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700)).map_err(|_| "run directory unavailable")
+}
+
+#[allow(dead_code)]
+impl CliHubMcp {
+    /// `None` when this Desktop has no enrolled account (no Hub tools then), like the Codex app-server path.
+    async fn start(workspace: &Path, program: &str) -> Result<Option<Self>, &'static str> {
+        let base = crate::hub_window::hub_url(std::env::var("HUB_APP_URL").ok().as_deref());
+        let state = tokio::task::spawn_blocking(move || crate::desktop_account::status(&base).map(|s| s.state.to_owned()))
+            .await
+            .ok()
+            .and_then(Result::ok);
+        if state.as_deref() != Some("registered") {
+            return Ok(None);
+        }
+        // The market tools need the release flag and a run budget; without either they are not offered.
+        let market = crate::agent_market_pay::released() && crate::agent_market_pay::context_for(workspace).is_some();
+        let config = crate::hub_mcp::HubMcpConfig {
+            profile: crate::hub_mcp::ToolProfile::Cli,
+            market: market.then(|| {
+                Arc::new(crate::hub_mcp::WorkspaceMarket { workspace: workspace.to_path_buf() }) as Arc<dyn crate::hub_mcp::MarketRunner>
+            }),
+            ..Default::default()
+        };
+        let handle = crate::hub_mcp::HubMcpServer::start_with(
+            Arc::new(crate::hub_mcp::HubClientFetcher::from_env()),
+            Arc::new(crate::hub_mcp::DenyAllGate),
+            config,
+        )
+        .await
+        .map_err(|_| "hub mcp unavailable")?;
+        Ok(Some(Self::prepare(handle, program, market)?))
+    }
+
+    fn prepare(handle: crate::hub_mcp::HubMcpHandle, program: &str, market: bool) -> Result<Self, &'static str> {
+        let dir = if program == "claude" {
+            let base = std::env::temp_dir().canonicalize().map_err(|_| "run directory unavailable")?;
+            let dir = base.join(format!("hub-cli-mcp-{}", uuid::Uuid::new_v4()));
+            std::fs::create_dir(&dir).map_err(|_| "run directory unavailable")?;
+            let made = make_owner_only(&dir).and_then(|_| {
+                std::fs::write(dir.join("mcp.json"), cli_mcp_json(handle.url())).map_err(|_| "run directory unavailable")
+            });
+            if let Err(error) = made {
+                let _ = std::fs::remove_dir_all(&dir);
+                return Err(error);
+            }
+            Some(dir)
+        } else {
+            None
+        };
+        Ok(Self { handle, dir, program: program.to_owned(), market })
+    }
+
+    /// The environment variable carrying the token. The token is never in argv or in mcp.json.
+    fn env(&self) -> (&'static str, String) {
+        (CLI_MCP_TOKEN_ENV, self.handle.token().to_owned())
+    }
+
+    fn apply(&self, args: Vec<String>) -> Vec<String> {
+        let flags = match &self.dir {
+            Some(dir) => claude_hub_flags(&dir.join("mcp.json"), self.market),
+            None => codex_hub_flags(self.handle.url(), self.market),
+        };
+        with_cli_hub_flags(&self.program, args, flags)
+    }
+}
+
+impl Drop for CliHubMcp {
+    fn drop(&mut self) {
+        if let Some(dir) = self.dir.take() {
+            let _ = std::fs::remove_dir_all(dir);
         }
     }
 }
@@ -1494,6 +1711,16 @@ impl DevRuns {
             return Err("harness unavailable");
         }
         let (program, args, model) = build_with_spec(&request, &workspace, &spec)?;
+        // C stays off (CLI_HUB_MCP_ENABLED): with it off nothing below changes the flags the run starts with.
+        let cli_mcp = if CLI_HUB_MCP_ENABLED && matches!(spec.program.as_str(), "claude" | "codex") {
+            CliHubMcp::start(&workspace, &spec.program).await?
+        } else {
+            None
+        };
+        let args = match &cli_mcp {
+            Some(mcp) => mcp.apply(args),
+            None => args,
+        };
         let temporary_directory = (cfg!(windows) && spec.program == "codex")
             .then(CliTemporaryDirectory::create)
             .transpose()?;
@@ -1594,6 +1821,10 @@ impl DevRuns {
         let mut command = quiet_command(program);
         if let Some(directory) = &temporary_directory {
             command.envs(directory.environment());
+        }
+        if let Some(mcp) = &cli_mcp {
+            let (key, token) = mcp.env();
+            command.env(key, token);
         }
         let mut child = match command
             .args(args)
@@ -1711,6 +1942,7 @@ impl DevRuns {
             }
             let code = child.wait().await.ok().and_then(|status| status.code());
             let _ = tokio::task::spawn_blocking(move || drop(temporary_directory)).await;
+            drop(cli_mcp);
             let required_check = if !cancelled && !budget_exceeded && code == Some(0) {
                 let mut run = sink.lock().await;
                 if run.status != "cancelling" {
@@ -2932,6 +3164,19 @@ mod tests {
         std::fs::remove_dir_all(dir).unwrap();
     }
 
+    #[test]
+    fn forget_one_removes_a_finished_record_but_keeps_a_held_run() {
+        let mut runs = DevRuns::default();
+        for id in ["done", "held"] {
+            runs.history.push(DevRunRecord { id: id.into(), ..Default::default() });
+        }
+        runs.workspace_leases.insert("/w".into(), "held".into());
+        assert!(runs.forget_one("done"));
+        assert!(!runs.forget_one("done"), "already gone");
+        assert!(!runs.forget_one("held"), "a run still holding its folder stays");
+        assert_eq!(runs.history.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["held"]);
+    }
+
     #[tokio::test]
     async fn history_outlives_the_process() {
         // Runs live in memory and vanish on restart. The point of the record is
@@ -4112,5 +4357,225 @@ if (process.argv[2] === 'cancel') setInterval(() => {}, 1000);
         assert!(root.join("apps/mine/kept.txt").exists());
 
         std::fs::remove_dir_all(repo).ok();
+    }
+}
+
+// C: the flags, the run directory and the probe against the installed CLIs (docs/hub-harness-market/DESIGN.md sections 7 and 9.15).
+#[cfg(test)]
+mod cli_hub_mcp_tests {
+    use super::*;
+    use crate::hub_mcp::{BoxFut, HubFetcher, HubMcpConfig, HubMcpServer, MarketRunner, ToolProfile};
+    use serde_json::Value;
+
+    struct NoHub;
+    impl HubFetcher for NoHub {
+        fn resource<'a>(&'a self, _r: &'a str, _q: &'a str, _k: Option<&'a str>) -> BoxFut<'a, Result<Value, String>> {
+            Box::pin(async { Ok(serde_json::json!({"items":[]})) })
+        }
+        fn detail<'a>(&'a self, _n: &'a str, _i: &'a [String]) -> BoxFut<'a, Result<Value, String>> {
+            Box::pin(async { Ok(serde_json::json!({})) })
+        }
+        fn create_post<'a>(&'a self, _t: &'a str, _r: &'a str) -> BoxFut<'a, Result<Value, String>> {
+            Box::pin(async { Err("no".into()) })
+        }
+    }
+    struct Capped;
+    impl MarketRunner for Capped {
+        fn available(&self) -> bool {
+            true
+        }
+        fn run<'a>(&'a self, _t: &'a str, _a: Value) -> BoxFut<'a, Result<Value, String>> {
+            Box::pin(async { Ok(serde_json::json!({"status":200})) })
+        }
+    }
+
+    async fn cli_server(market: bool) -> crate::hub_mcp::HubMcpHandle {
+        let config = HubMcpConfig {
+            profile: ToolProfile::Cli,
+            market: market.then(|| Arc::new(Capped) as Arc<dyn MarketRunner>),
+            market_released: true,
+            ..Default::default()
+        };
+        HubMcpServer::start_with(Arc::new(NoHub), Arc::new(crate::hub_mcp::DenyAllGate), config).await.unwrap()
+    }
+
+    fn builtin(id: &str) -> AgentSpec {
+        builtin_specs().into_iter().find(|spec| spec.id == id).unwrap()
+    }
+
+    fn filled(spec: &AgentSpec, resume: bool) -> Vec<String> {
+        let list = if resume && spec.resume_replaces_args { spec.resume_args.clone() } else { spec.args.clone() };
+        list.iter()
+            .map(|a| a.replace("{model}", "haiku").replace("{workspace}", "C:\\w").replace("{effort}", "low").replace("{session}", "sess-1"))
+            .collect()
+    }
+
+    fn after<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
+        args.iter().position(|a| a == flag).and_then(|i| args.get(i + 1)).map(String::as_str)
+    }
+
+    #[test]
+    fn c_is_held_off_and_the_default_flags_are_the_old_ones() {
+        assert!(!CLI_HUB_MCP_ENABLED);
+        let claude = filled(&builtin("claude"), false);
+        assert_eq!(after(&claude, "--disallowedTools"), Some("mcp__*"));
+        assert_eq!(after(&claude, "--mcp-config"), Some("{\"mcpServers\":{}}"));
+        assert!(!claude.iter().any(|a| a.contains("HUB_MCP_TOKEN") || a.contains("hub_search")));
+        let codex = filled(&builtin("codex"), false);
+        assert!(!codex.iter().any(|a| a.contains("mcp_servers.hub")));
+    }
+
+    #[test]
+    fn claude_flags_are_exactly_design_section_7_and_drop_market_without_a_budget() {
+        let path = Path::new("C:\\run\\mcp.json");
+        let args = with_cli_hub_flags("claude", filled(&builtin("claude"), false), claude_hub_flags(path, true));
+        assert_eq!(after(&args, "--tools"), Some("Read,Write,Edit,Glob,Grep"));
+        assert_eq!(args.iter().filter(|a| *a == "--strict-mcp-config").count(), 1);
+        assert_eq!(args.iter().filter(|a| *a == "--mcp-config").count(), 1);
+        assert_eq!(after(&args, "--mcp-config"), Some("C:\\run\\mcp.json"));
+        assert_eq!(
+            after(&args, "--allowedTools"),
+            Some("mcp__hub__hub_search,mcp__hub__hub_read_post,mcp__hub__hub_read_thread,mcp__hub__hub_read_hubpedia,mcp__hub__hub_list_research,mcp__hub__hub_read_research,mcp__hub__hub_list_communities,mcp__hub__market_search,mcp__hub__market_quote,mcp__hub__market_call")
+        );
+        // Deny wins over allow, so the deny list is only the one tool; `mcp__*` is gone.
+        assert_eq!(after(&args, "--disallowedTools"), Some("mcp__hub__hub_create_post"));
+        assert!(!args.iter().any(|a| a == "mcp__*" || a.contains("mcpServers")), "{args:?}");
+        // A decoy user server is not loaded: only the strict config's file is read, and it names one server.
+        let json: Value = serde_json::from_str(&cli_mcp_json("http://127.0.0.1:1/mcp")).unwrap();
+        assert_eq!(json["mcpServers"].as_object().unwrap().keys().collect::<Vec<_>>(), ["hub"]);
+        // The other builtin flags survive.
+        for flag in ["-p", "--restricted", "--permission-mode", "--output-format"] {
+            assert!(args.iter().any(|a| a == flag), "{flag}");
+        }
+        assert!(!args.iter().any(|a| a == "--safe-mode"), "--safe-mode disables MCP in the pinned Claude, so C drops it");
+        let no_budget = with_cli_hub_flags("claude", filled(&builtin("claude"), false), claude_hub_flags(path, false));
+        let allowed = after(&no_budget, "--allowedTools").unwrap();
+        assert_eq!(allowed.split(',').count(), 7);
+        assert!(!allowed.contains("market_"));
+        // Resume keeps the same flags.
+        let mut resumed = filled(&builtin("claude"), false);
+        resumed.extend(builtin("claude").resume_args.iter().map(|a| a.replace("{session}", "sess-1")));
+        let resumed = with_cli_hub_flags("claude", resumed, claude_hub_flags(path, true));
+        assert_eq!(after(&resumed, "--resume"), Some("sess-1"));
+        assert_eq!(after(&resumed, "--disallowedTools"), Some("mcp__hub__hub_create_post"));
+    }
+
+    #[test]
+    fn codex_flags_follow_strict_config_for_exec_and_resume_and_keep_user_config_off() {
+        let url = "http://127.0.0.1:4242/mcp";
+        for resume in [false, true] {
+            let args = with_cli_hub_flags("codex", filled(&builtin("codex"), resume), codex_hub_flags(url, true));
+            // --ignore-user-config still blocks a decoy server in the user's config.toml.
+            assert!(args.iter().any(|a| a == "--ignore-user-config") && args.iter().any(|a| a == "--strict-config"));
+            let at = args.iter().position(|a| a == "--strict-config").unwrap();
+            assert_eq!(args[at + 1], "-c");
+            assert_eq!(args[at + 2], format!("mcp_servers.hub.url=\"{url}\""));
+            assert_eq!(args[at + 3], "-c");
+            assert_eq!(args[at + 4], "mcp_servers.hub.bearer_token_env_var=\"HUB_MCP_TOKEN\"");
+            assert_eq!(args[at + 5], "-c");
+            assert_eq!(
+                args[at + 6],
+                "mcp_servers.hub.enabled_tools=[\"hub_search\",\"hub_read_post\",\"hub_read_thread\",\"hub_read_hubpedia\",\"hub_list_research\",\"hub_read_research\",\"hub_list_communities\",\"market_search\",\"market_quote\",\"market_call\"]"
+            );
+            let only_hub: Vec<&String> = args.iter().filter(|a| a.starts_with("mcp_servers.")).collect();
+            assert!(only_hub.iter().all(|a| a.starts_with("mcp_servers.hub.")), "{only_hub:?}");
+        }
+        let args = with_cli_hub_flags("codex", filled(&builtin("codex"), false), codex_hub_flags(url, false));
+        assert!(args.iter().any(|a| a.contains("enabled_tools=[\"hub_search\"") && !a.contains("market_")));
+        assert!(!args.iter().any(|a| a.contains("hub_create_post")));
+    }
+
+    #[tokio::test]
+    async fn the_token_is_in_the_environment_only_and_mcp_json_is_private_and_deleted() {
+        for program in ["claude", "codex"] {
+            let spec = builtin(program);
+            let mcp = CliHubMcp::prepare(cli_server(true).await, program, true).unwrap();
+            let secret = mcp.handle.token().to_owned();
+            let args = mcp.apply(filled(&spec, false));
+            assert!(!args.iter().any(|a| a.contains(&secret)), "{program}: the token is in argv");
+            assert_eq!(mcp.env(), ("HUB_MCP_TOKEN", secret.clone()));
+            if let Some(dir) = mcp.dir.clone() {
+                assert_eq!(program, "claude");
+                let text = std::fs::read_to_string(dir.join("mcp.json")).unwrap();
+                assert!(!text.contains(&secret), "the token is on disk");
+                assert!(text.contains("Bearer ${HUB_MCP_TOKEN}"));
+                #[cfg(windows)]
+                {
+                    let out = std::process::Command::new("icacls").arg(&dir).output().unwrap();
+                    let acl = String::from_utf8_lossy(&out.stdout).to_string();
+                    for broad in ["Everyone", "BUILTIN\\Users", "Authenticated Users"] {
+                        assert!(!acl.contains(broad), "{acl}");
+                    }
+                }
+                drop(mcp);
+                assert!(!dir.exists(), "mcp.json and its directory are deleted at the end of the run");
+            } else {
+                assert_eq!(program, "codex");
+            }
+        }
+    }
+
+    /// The installed Claude Code must show the allowlist semantics we rely on. A missing CLI is a loud skip.
+    #[tokio::test]
+    async fn claude_probe_loads_only_hub_and_hides_create_post() {
+        let Some(program) = claude_binary().filter(|path| path.exists()) else {
+            eprintln!("SKIPPED claude_probe_loads_only_hub_and_hides_create_post: claude is not installed here");
+            return;
+        };
+        let mcp = CliHubMcp::prepare(cli_server(true).await, "claude", true).unwrap();
+        let mut args = mcp.apply(filled(&builtin("claude"), false));
+        args.push("--no-session-persistence".into());
+        let scratch = std::env::temp_dir().join(format!("hub-cli-probe-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&scratch).unwrap();
+        let mut child = quiet_command(program)
+            .args(&args)
+            .current_dir(&scratch)
+            .env(CLI_MCP_TOKEN_ENV, mcp.handle.token())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .kill_on_drop(true)
+            .spawn()
+            .unwrap();
+        child.stdin.take().unwrap().write_all(b"hi").await.unwrap();
+        let mut lines = BufReader::new(child.stdout.take().unwrap()).lines();
+        let init = tokio::time::timeout(std::time::Duration::from_secs(60), async {
+            while let Ok(Some(line)) = lines.next_line().await {
+                if let Ok(value) = serde_json::from_str::<Value>(&line) {
+                    if value["type"] == "system" && value["subtype"] == "init" {
+                        return Some(value);
+                    }
+                }
+            }
+            None
+        })
+        .await
+        .ok()
+        .flatten();
+        let _ = child.kill().await;
+        std::fs::remove_dir_all(&scratch).ok();
+        let init = init.expect("claude printed no init event");
+        let tools: Vec<String> = init["tools"].as_array().unwrap().iter().map(|t| t.as_str().unwrap().to_owned()).collect();
+        let servers = init["mcp_servers"].as_array().unwrap();
+        assert_eq!(servers.len(), 1, "only the hub server is loaded: {servers:?}");
+        assert_eq!(servers[0]["name"], "hub");
+        assert_eq!(servers[0]["status"], "connected", "the token reached the server through the environment");
+        let hub: Vec<&String> = tools.iter().filter(|t| t.starts_with("mcp__")).collect();
+        assert_eq!(hub.len(), 10, "{tools:?}");
+        assert!(hub.iter().all(|t| t.starts_with("mcp__hub__")));
+        assert!(!tools.iter().any(|t| t.ends_with("hub_create_post")));
+        for native in ["Bash", "WebFetch", "WebSearch", "Task"] {
+            assert!(!tools.iter().any(|t| t == native), "{native} must not be offered");
+        }
+    }
+
+    /// `codex mcp list` ignores `-c`, so the pinned Codex cannot show `enabled_tools` without a model call.
+    #[test]
+    fn codex_probe_cannot_prove_enabled_tools_without_a_model_call() {
+        match codex_command() {
+            None => eprintln!("SKIPPED codex probe: codex is not installed here"),
+            Some(_) => eprintln!("NOT PROVEN: Codex enabled_tools needs a live model call; CLI_HUB_MCP_ENABLED stays false"),
+        }
+        assert!(!CLI_HUB_MCP_ENABLED, "C may be enabled only after the Codex enabled_tools probe passes with a live model call");
     }
 }

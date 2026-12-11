@@ -51,11 +51,11 @@ test('research opens the selected document and renders code as inert text', () =
   let opened;
   renderResearchProject(target,{project:{id:'project'},workspace:{documents:[item],links:[{title:'Discussion',href:'/v2/threads/topic'}]}},(...args)=>{opened=args;},path=>{opened=path;},path=>{opened=path;});
   [...target.querySelectorAll('button')].find(button=>button.textContent==='論文PDFをWebで開く').click();
-  assert.equal(opened,'/v2/research/project#pdfs');
+  assert.equal(opened,'/research/project#pdfs');
   [...target.querySelectorAll('button')].find(button=>button.textContent==='GitリポジトリをWebで開く').click();
-  assert.equal(opened,'/v2/research/project#git');
+  assert.equal(opened,'/research/project#git');
   [...target.querySelectorAll('button')].find(button=>button.textContent==='関連資料をWebで開く').click();
-  assert.equal(opened,'/v2/research/project#references');
+  assert.equal(opened,'/research/project#references');
   assert.deepEqual([...target.querySelectorAll('[data-research-section]')].map(node=>node.dataset.researchSection),['概要','文書・コード','資料・作品・議論','研究成果','主張と根拠']);
   target.querySelector('a').click();
   assert.equal(opened,'/v2/threads/topic');
@@ -65,7 +65,7 @@ test('research opens the selected document and renders code as inert text', () =
   assert.equal(target.querySelector('script'),null);
   assert.equal(target.querySelector('pre').textContent,'<script>run()</script>');
   target.querySelector('button').click();
-  assert.equal(opened,'/v2/research/project?document=doc');
+  assert.equal(opened,'/research/project?document=doc');
   dom.window.close();
 });
 
@@ -151,7 +151,7 @@ test('registered and searched related links retain safe native destinations and 
   dom.window.close();
 });
 
-test('the project sidebar is the research tree: プロジェクト / 探す, a project row opens that project and the column is not rebuilt', async () => {
+test('the project sidebar is the research tree: プロジェクト, a project row opens that project and the column is not rebuilt', async () => {
   const {readFileSync} = await import('node:fs');
   const {nativeSidebarId} = await import('./native-sidebar.mjs');
   const {researchTreeModel, renderResearchTree} = await import('./research-tree.mjs');
@@ -161,8 +161,8 @@ test('the project sidebar is the research tree: プロジェクト / 探す, a p
   assert.ok(start >= 0 && end > start);
   const opened = [];
   const renderSidebar = new Function('document', 'state', 'nativeSidebarId', 'opened', 'researchTreeModel', 'renderResearchTree', `
-    const {messagesSide, messagesLayout, mailListCol, mailLayoutNode, sidebarContext, researchWorkspace} = state;
-    const appendSidebarMine = () => {};
+    const {messagesSide, messagesLayout, sidebarContext, researchWorkspace} = state;
+    const appendSidebarMine = () => {}; const linksFor = () => [], destinationOf = () => null;
     let sidebarContextOwner = null, feedTreeNav = false, sidebarFeedTreeOwned = false; const FEED_TREE_VIEWS = new Set(), FEED_TREE_DETAILS = new Set();
     const MUSIC_TREE_DETAILS = new Set();
     const openDetail = (name, ids) => opened.push([name, ...ids]);
@@ -182,12 +182,12 @@ test('the project sidebar is the research tree: プロジェクト / 探す, a p
   const dom = new JSDOM('<div class="app-shell"><div class="sidebar"><div class="brand"><h1></h1></div><div id="sidebar-context"></div></div><div id="messages-layout"><div id="messages-side"></div></div><main id="detail-content"></main></div>');
   const document = dom.window.document;
   const state = {
-    messagesSide: document.querySelector('#messages-side'), messagesLayout: document.querySelector('#messages-layout'), mailListCol: document.createElement('div'), mailLayoutNode: document.createElement('div'),
+    messagesSide: document.querySelector('#messages-side'), messagesLayout: document.querySelector('#messages-layout'),
     sidebarContext: document.querySelector('#sidebar-context'), researchWorkspace: {projects:()=>[{id:'p1',title:'第一の研究'},{id:'p2',title:'第二の研究'}]},
   };
   renderSidebar(document, state, nativeSidebarId, opened, researchTreeModel, renderResearchTree);
   const column = state.sidebarContext;
-  assert.deepEqual([...column.querySelectorAll('.sidebar-tree-root')].map(node=>node.textContent),['プロジェクト','探す']);
+  assert.deepEqual([...column.querySelectorAll('.sidebar-tree-root')].map(node=>node.textContent),['プロジェクト']);
   const rows = [...column.querySelectorAll('.sidebar-tree-children .sidebar-context-item')];
   assert.deepEqual(rows.map(node=>node.textContent),['第一の研究','第二の研究']);
   assert.equal(rows[1].classList.contains('on'),true,'the open project is the current row');
@@ -199,8 +199,8 @@ test('the project sidebar is the research tree: プロジェクト / 探す, a p
   dom.window.close();
 });
 
-test('native Git management replaces its Web entry while PDF and history remain',()=>{const dom=new JSDOM('<main/>'),target=dom.window.document.querySelector('main'),opened=[];renderResearchProject(target,{project:{id:'project'},workspace:{documents:[],links:[]}},()=>{},()=>{},path=>opened.push(['web',path]),{openGit:id=>opened.push(['history',id]),openGitManagement:id=>opened.push(['management',id])});const buttons=[...target.querySelectorAll('button')];assert.equal(buttons.some(b=>b.textContent==='Gitの設定をWebで開く'||b.textContent==='GitリポジトリをWebで開く'),false);for(const title of ['論文PDFをWebで開く','Gitリポジトリの設定','変更履歴と差分を見る'])buttons.find(b=>b.textContent===title).click();assert.deepEqual(opened,[['web','/v2/research/project#pdfs'],['management','project'],['history','project']]);dom.window.close();});
-test('history without native management preserves Git Web settings fallback',()=>{const dom=new JSDOM('<main/>'),target=dom.window.document.querySelector('main');let opened;renderResearchProject(target,{project:{id:'project'},workspace:{documents:[],links:[]}},()=>{},()=>{},path=>opened=path,{openGit:()=>{}});[...target.querySelectorAll('button')].find(b=>b.textContent==='Gitの設定をWebで開く').click();assert.equal(opened,'/v2/research/project#git');dom.window.close();});
+test('native Git management replaces its Web entry while PDF and history remain',()=>{const dom=new JSDOM('<main/>'),target=dom.window.document.querySelector('main'),opened=[];renderResearchProject(target,{project:{id:'project'},workspace:{documents:[],links:[]}},()=>{},()=>{},path=>opened.push(['web',path]),{openGit:id=>opened.push(['history',id]),openGitManagement:id=>opened.push(['management',id])});const buttons=[...target.querySelectorAll('button')];assert.equal(buttons.some(b=>b.textContent==='Gitの設定をWebで開く'||b.textContent==='GitリポジトリをWebで開く'),false);for(const title of ['論文PDFをWebで開く','Gitリポジトリの設定','変更履歴と差分を見る'])buttons.find(b=>b.textContent===title).click();assert.deepEqual(opened,[['web','/research/project#pdfs'],['management','project'],['history','project']]);dom.window.close();});
+test('history without native management preserves Git Web settings fallback',()=>{const dom=new JSDOM('<main/>'),target=dom.window.document.querySelector('main');let opened;renderResearchProject(target,{project:{id:'project'},workspace:{documents:[],links:[]}},()=>{},()=>{},path=>opened=path,{openGit:()=>{}});[...target.querySelectorAll('button')].find(b=>b.textContent==='Gitの設定をWebで開く').click();assert.equal(opened,'/research/project#git');dom.window.close();});
 
 test('fixed paper version opens only project code and returns to the same actor, source and revision state',t=>{
  const dom=new JSDOM('<main></main>'),target=dom.window.document.querySelector('main');t.after(()=>dom.window.close());const projectId='rp_'+'a'.repeat(32);
@@ -234,4 +234,16 @@ test('account and source events clear project creation input and refuse a late s
  for(const event of ['hub-account-changed','hub-origin-changed']){
   const f=researchIndexFixture(t),form=f.document.querySelector('.research-editor form');form.elements.title.value='Unsent new project';form.elements.title.dispatchEvent(new f.dom.window.Event('input'));f.document.querySelector('#research-create-web').click();let resolve;f.local=()=>new Promise(done=>resolve=done);const pending=form.onsubmit({preventDefault(){}});assert.equal(f.calls[0][0],'hub_client_action');f.dom.window.dispatchEvent(new f.dom.window.Event(event));resolve({project:{id:'rp_'+'b'.repeat(32),title:'Late old project'}});await pending;assert.equal(form.elements.title.value,'');assert.equal(form.closest('details').open,false);assert.deepEqual(f.opened,[]);
  }
+});
+
+test('related links are accepted with and without the legacy /v2 prefix and keep rejecting dangerous paths', async () => {
+  const dom=new JSDOM('<main></main>'),target=dom.window.document.querySelector('main'),opened=[];
+  const unsafe=['/articles/a/../../admin','/articles/a%2fb','/music/works/a%2Fb','/v2beta/articles/a','/x/v2/articles/a','/community?community=a&community=b','/music/works/'];
+  for (const href of unsafe) {
+    renderResearchProject(target,{project:{id:'project'},workspace:{links:[{kind:'article',title:'Dangerous',href}]}},null,path=>opened.push(path));
+    assert.equal(target.querySelector('a'),null,href);
+  }
+  const valid=['/articles/a','/videos/v','/threads/t','/hubpedia/%E7%A0%94%E7%A9%B6','/community?community=c&channel=ch','/community/c','/music/works/m1','/v2/music/works/m1','/music/works/music%3A11111111-1111-4111-8111-111111111111'];
+  renderResearchProject(target,{project:{id:'project'},workspace:{links:valid.map(href=>({title:href,href}))}},null,path=>opened.push(path));
+  for (const anchor of target.querySelectorAll('a')) anchor.click();assert.deepEqual(opened,valid);
 });

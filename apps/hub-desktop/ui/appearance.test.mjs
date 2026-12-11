@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
 import {createRequire} from 'node:module';
-import {APPEARANCE_KEY, TEMPLATE_KEY, TEMPLATES, normalizeAppearance, loadAppearance, saveAppearance, resolveTemplate, migrateTemplate, applyAppearance, createAppearanceSettings} from './appearance.mjs';
+import {APPEARANCE_KEY, TEMPLATE_KEY, OS_DARK_KEY, TEMPLATES, normalizeAppearance, loadAppearance, saveAppearance, resolveTemplate, migrateTemplate, applyAppearance, createAppearanceSettings} from './appearance.mjs';
 const {JSDOM}=createRequire(new URL('../../../package.json',import.meta.url))('jsdom');
 const memory=()=>{const map=new Map();return{getItem:k=>map.has(k)?map.get(k):null,setItem:(k,v)=>map.set(k,String(v)),map};};
 const fakeMedia=(matches)=>{const listeners=[];return{matches,addEventListener:(_,fn)=>listeners.push(fn),flip(next){this.matches=next;for(const fn of listeners)fn();}};};
@@ -138,6 +138,21 @@ function runEarly(stored,template,dark){
   vm.runInNewContext(source,{window:{localStorage:store,matchMedia:()=>({matches:dark})},document:dom.window.document});
   return{root:dom.window.document.documentElement,store};
 }
+test('端末に合わせる follows the OS answer from Rust over the media query, caches it, and the early script reads the cache', async () => {
+  const dom = new JSDOM('<!doctype html><html><body></body></html>');
+  const store = new Map([[TEMPLATE_KEY, JSON.stringify({ template: 'device', crisp: false })]]);
+  const storage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)) };
+  const w = createAppearanceSettings({ document: dom.window.document, storage, media: fakeMedia(false), osDark: async () => true });
+  assert.equal(dom.window.document.documentElement.dataset.template, 'paper', 'before the answer the media query decides');
+  await new Promise((r) => setTimeout(r, 0));
+  assert.equal(dom.window.document.documentElement.dataset.template, 'charcoal');
+  assert.equal(store.get(OS_DARK_KEY), '1');
+  const attrs = {};
+  vm.runInNewContext(readFileSync(new URL('./appearance-early.js', import.meta.url), 'utf8'), { window: { localStorage: storage, matchMedia: () => ({ matches: false }) }, document: { documentElement: { setAttribute: (k, v) => { attrs[k] = v; } } } });
+  assert.equal(attrs['data-template'], 'charcoal', 'the cached OS answer wins on the next start');
+  void w;
+});
+
 test('no flash: appearance-early.js sets the same attributes as appearance.mjs before first paint, including migration',()=>{
   const cases=[[undefined,undefined],[{theme:'light',palette:'standard',textSize:'large',density:'roomy',reduceMotion:true,reduceTransparency:true},undefined],
     [{theme:'dark',palette:'gold-ivory'},undefined],[{theme:'light',palette:'gold-ivory'},undefined],[{theme:'dark',palette:'standard'},undefined],[{theme:'system'},undefined],

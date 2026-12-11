@@ -33,7 +33,7 @@ async function fixture(t,{tabs=[tab(),tab({id:2,title:'second',url:'https://two.
  };
  f.workspace=initBrowserWorkspace({document,window:dom.window,invoke,icon:()=>'<svg></svg>',enterBrowser:async()=>{calls.push({name:'fixture_enter'});if(f.enterWait)await f.enterWait.promise;f.active=true;f.view='browser';},isActive:()=>f.active,getView:()=>f.view,onAiDraft:async (draft,source)=>{if(f.acceptDraft)return f.acceptDraft(draft,source);if(f.draftFailure)throw Error('ai_work_busy');f.drafts.push(draft);},getHubHistory:hub?()=>f.hubHistory:undefined,onHubHistory:hub?async direction=>{f.hubCalls.push(direction);}:undefined,metrics});
  t.after(()=>dom.window.close());await tick();f.initialCalls=[...calls];calls.length=0;
- f.el=id=>document.querySelector('#'+id);f.type=(id,value)=>{const el=f.el(id);el.value=value;el.dispatchEvent(new dom.window.Event('input',{bubbles:true}));};
+ f.el=id=>document.getElementById(id);f.type=(id,value)=>{const el=f.el(id);el.value=value;el.dispatchEvent(new dom.window.Event('input',{bubbles:true}));};
  f.key=(target,key,options={})=>{const event=new dom.window.KeyboardEvent('keydown',{key,bubbles:true,cancelable:true,...options});target.dispatchEvent(event);return event;};f.open=()=>f.el('browser-tab-search').click();f.addNewTab=()=>{f.tabs=[...f.tabs.map(tab=>({...tab,active:false})),tab({id:Math.max(0,...f.tabs.map(tab=>tab.id))+1,title:'',url:''})];f.events['browser-tabs-changed']();};return f;
 }
 
@@ -695,6 +695,13 @@ test('plain find keeps the newest query result when replies arrive in reverse or
  const calls=f.calls.filter(c=>c.name==='browser_find');assert.equal(calls.length,2);assert.equal(calls[0].args.expectedUrl,f.tabs[0].url);assert.equal(calls[0].args.expectedContextToken,'ctx-1');
  b.resolve(true);await tick();assert.equal(f.el('browser-find-status').textContent,'一致箇所を表示');a.resolve(false);await tick();assert.equal(f.el('browser-find-status').textContent,'一致箇所を表示');
 });
+test('plain find shows the current match out of the total, capped at 1000+',async t=>{
+ for(const [reply,text] of [[[3,7],'3/7'],[[1,1000],'1/1000+'],[[0,0],'見つかりません']]){
+  const f=await fixture(t,{tabs:[audioTab()]});f.findRead=()=>Promise.resolve(reply);
+  f.el('browser-find').click();f.type('browser-find-query','needle');f.el('browser-find-next').click();await tick();await tick();
+  assert.equal(f.el('browser-find-status').textContent,text);
+ }
+});
 test('closing find or same-URL navigation invalidates a delayed plain-page result',async t=>{
  for(const action of ['close','navigation']){
   const f=await fixture(t,{tabs:[audioTab()]}),pending=deferred();f.findRead=()=>pending.promise;f.el('browser-find').click();f.type('browser-find-query','needle');f.el('browser-find-next').click();await tick();
@@ -984,4 +991,39 @@ test('tab context menu offers reload for the shown tab and reopening a closed ta
  menuItem(f, '再読み込み').click(); await tick();
  assert.equal(f.calls.filter(c => c.name === 'browser_reload').length, 1);
  menuTab(f, 2); assert.equal(menuItem(f, '再読み込み'), undefined);
+});
+test('address bar completes the top page match inline; deleting and searches do not complete', async t => {
+ const f = await fixture(t), input = f.el('browser-url'), typeIn = (value, inputType) => { input.value = value; input.dispatchEvent(new f.dom.window.InputEvent('input', { bubbles: true, inputType })); };
+ input.focus(); typeIn('two', 'insertText');
+ assert.equal(input.value, 'two.example/x'); assert.deepEqual([input.selectionStart, input.selectionEnd], [3, 13]);
+ typeIn('two', 'deleteContentBackward'); assert.equal(input.value, 'two');
+ typeIn('two ex', 'insertText'); assert.equal(input.value, 'two ex');
+ typeIn('two', 'insertText'); f.el('browser-form').dispatchEvent(new f.dom.window.Event('submit', { cancelable: true })); await tick();
+ assert.deepEqual(f.calls.find(c => c.name === 'browser_navigate_from_address')?.args, { id: 1, url: 'https://two.example/x' });
+});
+
+test('F6 cycles address bar, page and tab list like Chrome; Shift+F6 goes the other way', async t => {
+  const f = await fixture(t);
+  f.el('browser-url').focus(); await f.workspace.dispatch('pane-next');
+  assert.ok(f.calls.some(call => call.name === 'browser_focus_page'));
+  await f.workspace.dispatch('pane-tabs');
+  assert.ok(f.document.activeElement.closest('#sidebar-tabs'), 'the tab list takes focus after the page');
+  await f.workspace.dispatch('pane-next'); await tick();
+  assert.equal(f.document.activeElement, f.el('browser-url'));
+  await f.workspace.dispatch('pane-previous');
+  assert.ok(f.document.activeElement.closest('#sidebar-tabs'), 'Shift+F6 from the address bar goes back to the tab list');
+  const before = f.calls.filter(call => call.name === 'browser_focus_page').length;
+  await f.workspace.dispatch('pane-previous');
+  assert.equal(f.calls.filter(call => call.name === 'browser_focus_page').length, before + 1, 'Shift+F6 from the tab list goes to the page');
+});
+test('the tab-row mute toggle keeps keyboard focus across the pending RPC, so Enter twice mutes and unmutes',async t=>{
+ const f=await fixture(t,{tabs:[audioTab()]});
+ const toggle=()=>f.el('browser-tab-1').querySelector('[data-tab-action="audio"]');
+ for(const expected of [true,false]){
+  const wait=deferred();f.wait.set('browser_set_muted',wait);toggle().focus();toggle().click();
+  // A real browser moves focus off a button that becomes disabled; emulate that focus fixup.
+  assert.equal(toggle().disabled,true);const away=f.document.createElement('input');f.document.body.append(away);away.focus();away.remove();assert.equal(f.document.activeElement,f.document.body);
+  wait.resolve();f.wait.delete('browser_set_muted');for(let i=0;i<6;i++)await tick();
+  assert.equal(f.tabs[0].muted,expected);assert.equal(f.document.activeElement,toggle(),'focus returns to the same toggle');assert.equal(toggle().disabled,false);
+ }
 });

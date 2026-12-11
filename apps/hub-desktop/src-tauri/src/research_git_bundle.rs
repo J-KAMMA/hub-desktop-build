@@ -1,4 +1,5 @@
 //! Fixed native Git bundle transport. No caller URL, path, credential or redirect.
+use crate::anon_http::AnonRoute as _;
 use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine};
 use reqwest::{header::HeaderMap, Url};
 use serde::{Deserialize, Serialize};
@@ -135,7 +136,7 @@ fn import_args<'a>(body: &'a InvokeBody, headers: &HeaderMap) -> Result<(&'a [u8
     Ok((bytes, project_id.into(), metadata, operation.into()))
 }
 fn client() -> Result<reqwest::Client, String> {
-    reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(60)).build().map_err(|_| "research_git_network_unavailable".into())
+    reqwest::Client::builder().no_proxy().redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(60)).anon(crate::tor_net::Dest::Hub).build().map_err(|_| "research_git_network_unavailable".into())
 }
 async fn receive(mut response: reqwest::Response, mime: &str, max: usize) -> Result<Vec<u8>, String> {
     if response.status() != reqwest::StatusCode::OK { return Err(format!("research_git_import_rejected:{}", response.status().as_u16())); }

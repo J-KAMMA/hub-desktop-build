@@ -105,3 +105,17 @@
 /* 詳細の中の編集・PDF・書き出しの欄も箱にしない：線で区切る */
 #hub-shell .research-project-detail .research-editor { margin: var(--ds-space-3) 0 0; padding: var(--ds-space-3) 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: transparent; }
 #hub-shell .research-project-detail .research-editor h3 { margin: 0 0 var(--ds-space-1); font-size: var(--ds-type-title-size); line-height: var(--ds-type-title-leading); font-weight: var(--ds-weight-heavy); }
+/* 空のときの「0件」は、すぐ下の「まだありません」と同じことを言うので出さない（2026-11-12）。 */
+#hub-shell #view-research #research-state:has(+ #research-results > .research-empty) { display: none; }
+#hub-shell .research-project-detail > .research-project-name { margin: var(--ds-space-3) 0 var(--ds-space-2); color: var(--text); font-size: var(--ds-type-title-size); line-height: var(--ds-type-title-leading); font-weight: var(--ds-weight-heavy); overflow-wrap: anywhere; }
+/* 研究のプロジェクトの中の細部（2026-11-12）。 */
+/* 中身のない区切りは出さない（線だけが1本余分に引かれていた）。 */
+#hub-shell .research-project-detail > .research-editor:empty { display: none; }
+/* 開閉の印は OS 既定の三角をやめ、ほかの面と同じ細い山形に。開くと下を向く。 */
+#hub-shell .research-project-detail details.research-editor > summary { display: flex; min-height: 32px; align-items: center; gap: var(--ds-space-2); list-style: none; cursor: pointer; }
+#hub-shell .research-project-detail details.research-editor > summary::-webkit-details-marker { display: none; }
+#hub-shell .research-project-detail details.research-editor > summary::before { content: ""; flex: none; width: 6px; height: 6px; margin-inline: 3px; border-right: 1.5px solid var(--muted); border-bottom: 1.5px solid var(--muted); transform: rotate(-45deg); }
+#hub-shell .research-project-detail details.research-editor[open] > summary::before { transform: rotate(45deg); }
+#hub-shell .research-project-detail details.research-editor > summary:focus-visible { outline: 2px solid var(--ds-focus-ring); outline-offset: 2px; }
+/* 概要の欄は文章なので、等幅ではなく本文の字で。 */
+#hub-shell .research-project-detail .research-edit-form textarea[name="description"] { font-family: inherit; }

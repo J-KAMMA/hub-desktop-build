@@ -1,5 +1,5 @@
 // 研究の中の左列の木（2026-11-02、旦那様の決定：列は木で、押しても列は変わらない）。
-// 根：プロジェクト（枝：開いているプロジェクト一覧の各プロジェクト）／探す（枝なし）。
+// 根：プロジェクト（枝：開いているプロジェクト一覧の各プロジェクト）／資料・知識（Hubpedia。枝なし）。
 // 枝は曲がり線でぶら下がる（フィードの木と同じ class：sidebar-tree / sidebar-tree-root / sidebar-tree-children / is-tree-first / is-tree-last）。
 // 行を押すと onGo(route) を呼ぶだけで、列は作り直さない。選択中の行だけ select(route) で付け替える。
 // 新しい読み取りは足さない：枝の元は initResearch().projects()（今ある一覧）だけ。
@@ -18,7 +18,6 @@ export function researchTreeModel({ projects = [] } = {}) {
         .filter(item => item && typeof item.id === 'string' && item.id)
         .map(item => ({ label: item.title || 'プロジェクト', route: { page: 'project', id: item.id } })),
     },
-    { label: '探す', icon: 'external', route: { page: 'discover' }, children: null },
   ];
 }
 

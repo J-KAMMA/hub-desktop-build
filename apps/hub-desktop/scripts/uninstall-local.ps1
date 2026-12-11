@@ -11,6 +11,7 @@ param(
     [string]$InstallDirectory = $PSScriptRoot,
     [string]$StartMenuDirectory = (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs'),
     [string]$UninstallRegistryRoot = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall',
+    [string]$ClassesRegistryRoot = 'HKCU:\Software\Classes',
     [string]$Identifier = 'com.jkamma.hub',
     [switch]$RemoveUserData,
     [switch]$RemoveCredentials,
@@ -30,6 +31,8 @@ $shortcut = Join-Path $StartMenuDirectory 'Hub.lnk'
 if (Test-Path -LiteralPath $shortcut -PathType Leaf) { Remove-Item -LiteralPath $shortcut }
 $key = $UninstallRegistryRoot.TrimEnd('\') + '\' + $Identifier
 if (Test-Path -Path $key) { Remove-Item -Path $key -Recurse }
+$protocolKey = $ClassesRegistryRoot.TrimEnd('\') + '\hub-desktop'
+if (Test-Path -Path $protocolKey) { Remove-Item -Path $protocolKey -Recurse }
 
 # Only the installer's own files; unrelated files in the directory are left alone.
 foreach ($pattern in @('hub-local-runner.exe', 'hub-local-runner.*.previous.exe', 'hub-local-runner.*.failed.exe', '.hub-install-*.tmp', '.hub-rollback-*.tmp')) {

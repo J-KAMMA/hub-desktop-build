@@ -26,6 +26,46 @@ pub fn plan(mode: &str, dark: bool) -> Plan {
 
 fn effect_for(dark: bool) -> Effect { if dark { Effect::MicaDark } else { Effect::MicaLight } }
 
+/// The scheme the page's `prefers-color-scheme` must report. tao can misread the OS app mode
+/// (it asks an undocumented uxtheme ordinal), and wry then pins the WebView2 profile to Light, so a
+/// dark Windows showed the light template under "端末に合わせる". "system" reads the registry itself.
+pub fn page_dark(mode: &str, dark: bool) -> bool {
+    match mode { "system" => os_apps_dark(), _ => dark }
+}
+
+/// `HKCU\...\Themes\Personalize` `AppsUseLightTheme`: 0 means dark. A missing value is the OS default, light.
+#[cfg(windows)]
+pub fn os_apps_dark() -> bool { read_personalize_dword("AppsUseLightTheme").is_some_and(|value| value == 0) }
+#[cfg(not(windows))]
+pub fn os_apps_dark() -> bool { false }
+
+#[cfg(windows)]
+fn read_personalize_dword(value_name: &str) -> Option<u32> {
+    use windows_sys::Win32::{Foundation::ERROR_SUCCESS, System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_QUERY_VALUE, REG_DWORD}};
+    fn wide(value: &str) -> Vec<u16> { value.encode_utf16().chain(std::iter::once(0)).collect() }
+    let path = wide(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize");
+    let name = wide(value_name);
+    let mut key: HKEY = std::ptr::null_mut();
+    if unsafe { RegOpenKeyExW(HKEY_CURRENT_USER, path.as_ptr(), 0, KEY_QUERY_VALUE, &mut key) } != ERROR_SUCCESS { return None; }
+    let mut kind = 0u32;
+    let mut data = [0u8; 4];
+    let mut length = 4u32;
+    let status = unsafe { RegQueryValueExW(key, name.as_ptr(), std::ptr::null_mut(), &mut kind, data.as_mut_ptr(), &mut length) };
+    unsafe { RegCloseKey(key); }
+    (status == ERROR_SUCCESS && kind == REG_DWORD && length == 4).then(|| u32::from_le_bytes(data))
+}
+
+/// Tell the main page which scheme `prefers-color-scheme` reports, the same way the right column is told
+/// (DevTools `Emulation.setEmulatedMedia`). The WebView2 profile setting did not change what the page saw.
+/// The call is not awaited; a failure leaves the page as it was.
+pub fn set_page_scheme(window: &Window, dark: bool) {
+    let Some(page) = window.get_webview("main") else { return };
+    let params = format!("{{\"features\":[{{\"name\":\"prefers-color-scheme\",\"value\":\"{}\"}}]}}", if dark { "dark" } else { "light" });
+    let (tx, _rx) = std::sync::mpsc::channel();
+    crate::browser_window::call_devtools(&page, "Emulation.setEmulatedMedia".to_owned(), params, tx);
+}
+
 /// `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize` `EnableTransparency`.
 /// A missing value means the OS default, which is on.
 #[cfg(windows)]
@@ -68,6 +108,7 @@ pub fn apply(window: &Window, mode: &str, dark: bool) -> Result<bool, String> {
     // Theme first: the effect call below sets the dark-mode attribute again, to the same value.
     #[cfg(windows)]
     let _ = window.set_theme(plan.window_theme);
+    set_page_scheme(window, page_dark(mode, dark));
     if cfg!(not(windows)) || !transparency_effects_on() { clear(window); return Ok(false); }
     let effect = effect_for(plan.dark);
     if let Err(error) = window.set_effects(EffectsBuilder::new().effect(effect).build()) { clear(window); return Err(format!("effects:{error}")); }
@@ -75,6 +116,11 @@ pub fn apply(window: &Window, mode: &str, dark: bool) -> Result<bool, String> {
     if let Err(error) = set_page_background(window, Some(Color(0, 0, 0, 0))) { clear(window); return Err(error); }
     Ok(true)
 }
+
+/// The OS app mode for "端末に合わせる". The page asks this instead of trusting `prefers-color-scheme`,
+/// which WebView2 here reported as light on a dark Windows.
+#[tauri::command]
+pub fn os_prefers_dark() -> bool { os_apps_dark() }
 
 #[tauri::command]
 pub fn window_material(window: Window, dark: bool, mode: Option<String>) -> Result<bool, String> {
@@ -104,6 +150,14 @@ mod tests {
     fn unknown_mode_is_an_explicit_choice_of_the_resolved_theme() {
         assert_eq!(plan("", false).window_theme, Some(Theme::Light));
         assert_eq!(plan("nonsense", true).window_theme, Some(Theme::Dark));
+    }
+
+    #[test]
+    fn explicit_theme_drives_the_page_scheme_and_system_reads_the_os() {
+        assert!(page_dark("dark", true));
+        assert!(!page_dark("light", false));
+        assert_eq!(page_dark("system", false), os_apps_dark());
+        assert_eq!(page_dark("system", true), os_apps_dark());
     }
 
     #[test]

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
-import {createRailChat,publicChatMessages,privateChatMessages} from './rail-chat.mjs';
+import {createRailChat,publicChatMessages,deviceGroupMessages} from './rail-chat.mjs';
 const {JSDOM}=createRequire(new URL('../../../package.json',import.meta.url))('jsdom');
 const dom=t=>{const w=new JSDOM('<!doctype html><body></body>').window;t.after(()=>w.close());return w.document;};
 const tick=()=>new Promise(r=>setTimeout(r,0));
@@ -11,10 +11,7 @@ const flush=async()=>{for(let i=0;i<5;i++)await tick();};
 const communityData=(extra=[])=>({viewerProfileId:'me',profiles:{me:{displayName:'私'},u1:{displayName:'Aki',handle:'aki'}},
  messages:[{id:'m2',authorProfileId:'u1',body:'二番目',createdAt:'2026-11-05T10:00:00Z',kind:'chat'},
   {id:'m1',authorProfileId:'me',body:'最初',createdAt:'2026-11-05T09:00:00Z',kind:'chat'},...extra]});
-const dmData=(extra=[])=>({currentProfileId:'me',profiles:[{id:'me',displayName:'私'},{id:'u1',displayName:'Aki'}],
- messages:[{id:'d1',conversationId:'g1',senderProfileId:'u1',createdAt:'2026-11-05T09:00:00Z',previewText:'こんにちは'},
-  {id:'d2',conversationId:'g1',senderProfileId:'me',createdAt:'2026-11-05T09:05:00Z',previewText:''},
-  {id:'x',conversationId:'other',senderProfileId:'u1',createdAt:'2026-11-05T09:06:00Z',previewText:'別の会話'},...extra]});
+const dmData=(extra=[])=>[{id:'d1',mine:false,person:'k-aki',ts:Date.parse('2026-11-05T09:00:00Z'),body:'こんにちは',device:'x'},{id:'d2',mine:true,person:'k-me',ts:Date.parse('2026-11-05T09:05:00Z'),body:'返事',device:'y'},...extra];
 
 test('public messages become chat lines oldest first with own lines marked',()=>{
  const lines=publicChatMessages(communityData());
@@ -23,12 +20,13 @@ test('public messages become chat lines oldest first with own lines marked',()=>
  assert.deepEqual(publicChatMessages(null),[]);
 });
 
-test('private messages keep only the open conversation and never invent decrypted text',()=>{
- const lines=privateChatMessages(dmData(),'g1');
+test('device group messages become chat lines oldest first; others are named by the contact lookup, never by invented text',()=>{
+ const lines=deviceGroupMessages(dmData(),k=>k==='k-aki'?'Aki':'');
  assert.deepEqual(lines.map(l=>l.id),['d1','d2']);
- assert.equal(lines[0].text,'こんにちは');
- assert.match(lines[1].text,/暗号化/);
- assert.equal(lines[1].own,true);
+ assert.equal(lines[0].text,'こんにちは');assert.equal(lines[0].name,'Aki');assert.equal(lines[0].own,false);
+ assert.equal(lines[1].own,true);assert.deepEqual(lines[1].images,[]);
+ assert.equal(deviceGroupMessages([{id:'z',mine:false,person:'k-unknown',ts:1,body:'x'}])[0].name,'メンバー');
+ assert.deepEqual(deviceGroupMessages(null),[]);
 });
 
 function build(t,{data=communityData(),calls=[]}={}){
@@ -36,7 +34,8 @@ function build(t,{data=communityData(),calls=[]}={}){
  let current=data;
  const invoke=async(name,args)=>{calls.push([name,args]);
   if(name==='hub_detail')return current;
-  if(name==='hub_client')return current;
+  if(name==='dm_group_thread')return current;
+  if(name==='dm_group_mark_read')return null;
   throw new Error('unexpected '+name);};
  const central=[];
  const chat=createRailChat({document,invoke,deps:{relTime:()=>'1時間前',hubAsset(){},icon:n=>`<svg data-icon="${n}"></svg>`,paintAvatar(){},friendlyError:e=>String(e?.message??e),openCentral:g=>central.push(g.id)}});
@@ -56,12 +55,13 @@ test('public group: chat stream, newest at the bottom, no lock',async t=>{
  assert.equal(ctx.document.querySelector('.rail-chat-sub').textContent,'50人');
 });
 
-test('private group: lock mark shown, read through the DM path only',async t=>{
+test('private group: lock mark shown, read from the device group only (never the server conversations, which answer 410)',async t=>{
  const ctx=build(t,{data:dmData()});
- await ctx.chat.open({kind:'private',id:'g1',title:'A、B',count:4});
+ await ctx.chat.open({kind:'private',id:'g1',title:'A、B',count:4,channel:false,owner:true});
  assert.equal(ctx.document.querySelector('.rail-chat-lock').hidden,false);
  assert.equal(ctx.document.querySelector('.rail-chat-lock').getAttribute('aria-label'),'非公開');
- assert.deepEqual(ctx.calls.map(c=>c[0]),['hub_client']);
+ assert.deepEqual(ctx.calls.map(c=>c[0]),['dm_group_thread','dm_group_mark_read']);
+ assert.deepEqual(ctx.calls[0],['dm_group_thread',{gref:'g1',limit:200}]);
  assert.equal(ctx.document.querySelectorAll('.rail-chat-msg').length,2);
  assert.equal(ctx.document.querySelector('.rail-chat-compose').hidden,false,'private groups can be written to from the rail');
 });
@@ -103,11 +103,13 @@ test('back and write controls call out; close clears the stream',async t=>{
  assert.equal(ctx.chat.group,null);
 });
 
-test('the module reads no keys of the other side: public never touches conversations, private never touches community detail',()=>{
+test('the module reads no keys of the other side: private never touches hub conversations (410 dm_moved_to_device) or community detail',()=>{
  const src=readFileSync(new URL('./rail-chat.mjs',import.meta.url),'utf8');
- assert.match(src,/group\.kind === "private"[\s\S]*conversations[\s\S]*community_posts/);
- assert.ok(!/localStorage|sessionStorage|send_message/.test(src),'drafts stay in memory and private sends go only through dm-controller');
- assert.match(src,/createDmController/);
+ const code=src.split('\n').filter(l=>!l.trim().startsWith('//')).join('\n');
+ assert.match(code,/group\.kind === "private"[\s\S]*dm_group_thread[\s\S]*community_posts/);
+ assert.ok(!/"conversations"|hub_client"|send_message|createDmController|dm-controller/.test(code),'no server conversations, no hub DM controller');
+ assert.ok(!/localStorage|sessionStorage/.test(src),'drafts stay in memory');
+ assert.match(code,/dm_group_send/);assert.match(code,/dm_channel_post/);
 });
 
 const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
@@ -125,8 +127,10 @@ test('wiring: the chat mounts beside the timeline and opens for groups inside th
  assert.match(app,/hub-account-changed", \(\) => hideRailChat\(\)/,'private chat is dropped on account change');
 });
 
-test('wiring: opening in the center goes to the community detail or the DM conversation',()=>{
- assert.match(app,/openCentral: \(group\) => group\.kind === "private"\s*\? navigateFrom\([\s\S]*openConversation\(group\.id\)\)\s*: openDetail\("community"/);
+test('wiring: opening in the center goes to the community detail, or to the device DM screen for a private group',()=>{
+ assert.ok(app.includes('openCentral: (group) => group.kind === "private"'));
+ assert.ok(app.includes('? (navigateFrom({ dataset: { view: "messages" }, childNodes: [] }), void dmMessaging.groups.load().then(() => dmMessaging.groups.select(group.id)))'));
+ assert.ok(app.includes(': openDetail("community", [group.id]'));
 });
 
 test('rail-only strings: the rail says グループ, not コミュニティ, in the timeline switch and chat',()=>{

@@ -14,7 +14,7 @@ test('only an explicit "anyone" opens the download button', () => {
 });
 
 test('the button opens the Hub work page, never a file URL', () => {
-  assert.equal(musicDownloadPageUrl('https://hub.jkamma.com/', ID), `https://hub.jkamma.com/v2/music/works/music%3A${ID}`);
+  assert.equal(musicDownloadPageUrl('https://hub.jkamma.com/', ID), `https://hub.jkamma.com/music/works/music%3A${ID}`);
   assert.equal(musicDownloadPageUrl('javascript:alert(1)', ID), null);
   assert.equal(musicDownloadPageUrl('https://hub.jkamma.com', 'not-a-track'), null);
 });

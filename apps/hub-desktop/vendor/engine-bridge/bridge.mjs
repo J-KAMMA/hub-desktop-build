@@ -59,7 +59,7 @@ async function main() {
   try { connection = JSON.parse(process.env.PI_SIDECAR_BYOK ?? ""); } catch { /* checked below */ }
   const token = process.env.PI_SIDECAR_BYOK_TOKEN ?? "";
   if (!connection?.proxy || !connection.baseUrl || !connection.model || !/^[0-9a-f]{64}$/.test(token)) return fail("engine_requires_connection");
-  const tools = hubTools(process.env.PI_SIDECAR_CAPS);
+  const tools = hubTools(process.env.PI_SIDECAR_CAPS, process.env.HUB_MARKET_TOOLS === "1");
   const byName = new Map(tools.map((tool) => [tool.name, tool]));
   const transcript = new Transcript({ engine, version, entries });
   transcript.user(prompt);

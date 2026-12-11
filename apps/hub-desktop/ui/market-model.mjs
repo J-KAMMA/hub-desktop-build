@@ -9,11 +9,12 @@ export const CATEGORIES = Object.freeze([
   { key: 'game', label: 'ゲーム' },
 ]);
 
-// commerce_catalog が受ける並べ替えは new / price_asc / price_desc だけ（人気順の読みは無いので出さない）。
+// commerce_catalog が受ける並べ替えは new / price_asc / price_desc / popular（人気順は直近30日の注文数の順位だけで、数は出さない）。
 export const SORTS = Object.freeze([
   { key: 'new', label: '新着' },
   { key: 'price_asc', label: '価格の安い順' },
   { key: 'price_desc', label: '価格の高い順' },
+  { key: 'popular', label: '人気順' },
 ]);
 
 export const categoryLabel = key => CATEGORIES.find(item => item.key === key)?.label ?? 'すべて';
@@ -75,8 +76,12 @@ export function normalizeProduct(raw) {
   if (!raw || raw.id === undefined || raw.id === null || typeof raw.title !== 'string' || !raw.title.trim()) return null;
   const images = [raw.imageUrl, ...(Array.isArray(raw.images) ? raw.images.map(entry => (typeof entry === 'string' ? entry : entry?.url)) : [])]
     .filter(url => typeof url === 'string' && url);
+  // 他のHubの商品は validateRemoteItem が hubOrigin を付けた物だけ。主なHubの商品は origin ''。
+  const origin = typeof raw.hubOrigin === 'string' ? raw.hubOrigin : '';
   return {
     id: String(raw.id),
+    origin,
+    key: origin ? `${origin}|${raw.id}` : String(raw.id),
     kind: kindOf(raw),
     title: raw.title.trim(),
     description: typeof raw.description === 'string' ? raw.description : '',

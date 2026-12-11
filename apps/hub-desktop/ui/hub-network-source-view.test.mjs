@@ -16,15 +16,15 @@ async function fixture(t,{view='feed',held=false}={}){
  const ctx=vm.createContext({document,localStorage:dom.window.localStorage,createHubNetwork,currentView:view,desktopAccountLoaded:true,desktopAccount:{state:'registered',deviceId:'viewer-device'},networkViewsReady:false,startupTool:false,
   showNotice(){},friendlyError:String,showView(){},loadNode(){},loadFeed(){},loadShop(){},researchWorkspace:{load(){}},socialMode:'mixed',socialFilter:'all',socialScope:'latest',socialWantedScene:null,feedLoadRevision:0,socialStreamController:{invalidate(){}},feedRecovery:{reset(){}},captureSocialScene(){},renderSidebarContext(){},
   navigateFrom:async item=>{f.navigations.push(item.dataset.view);ctx.currentView=item.dataset.view;},
-  invoke:async(name,args)=>{f.calls.push({name,args:args?structuredClone(args):args});if(name==='hub_origin')return 'https://main.example';if(name==='hub_network_sources')return{sources:[...f.sources]};if(name==='hub_network_read'){if(f.failA&&args.origin===sourceA)throw Error('ハブが 403 を返しています');return{items:[]};}if(name==='open_external')return;assert.fail('Unexpected call '+name);},
+  invoke:async(name,args)=>{f.calls.push({name,args:args?structuredClone(args):args});if(name==='hub_origin')return 'https://main.example';if(name==='hub_network_sources')return{sources:[...f.sources]};if(name==='hub_network_read'){if(f.failA&&args.origin===sourceA)throw Error('ハブが 403 を返しています');return{items:[]};}if(name==='browser_open_hub')return;assert.fail('Unexpected call '+name);},
  });f.ctx=ctx;
- vm.runInContext([actual('async function offerPublicContentShare(input){'),actual('async function selectSocial(mode,filter,scope){')].join('\n'),ctx);
+ vm.runInContext([app.match(/^function openHubPage\(url\) \{.*\}$/m)[0],actual('async function offerPublicContentShare(input){'),actual('async function selectSocial(mode,filter,scope){')].join('\n'),ctx);
  ctx.contentSharePreview=createContentShare({document,host:document.querySelector('form'),textarea:document.querySelector('textarea'),getContext:()=>f.first&&pending?(f.first=false,pending.promise):Promise.resolve(f.scope),isCurrent:()=>ctx.currentView==='feed'&&ctx.socialFilter==='post',onNavigate:()=>ctx.selectSocial('mixed','post','latest')});
  document.querySelector('textarea').value='Keep the existing draft';
  vm.runInContext(app.slice(bindingStart,bindingEnd)+';globalThis.network=hubNetwork;',ctx);await ctx.network.ready;await tick();
  f.card=(kind='post',origin=sourceA)=>{const path=kind==='research'?'/v2/research/same':'/v2/posts/same';const card=ctx.network.card({origin,id:'same',path,title:'Exact '+kind+' source',summary:'Public metadata only'});document.querySelector('#view-'+({post:'feed',research:'research'}[kind])).append(card);return card;};
  f.share=card=>[...card.querySelectorAll('button')].find(button=>button.textContent==='投稿で紹介');
- f.external=()=>f.calls.filter(call=>call.name==='open_external').map(call=>call.args.url);
+ f.external=()=>f.calls.filter(call=>call.name==='browser_open_hub').map(call=>call.args.url);
  t.after(()=>{dom.window.dispatchEvent(new dom.window.Event('pagehide'));ctx.contentSharePreview.destroy();dom.window.close();});return f;
 }
 

@@ -1,6 +1,7 @@
 // レーン D2（人と会話）の振る舞いの検査。app.js の実物の関数を取り出して、最小の部品で動かす。
 import test from 'node:test';
 import { addBaitRow, confirmLeave } from './outbound-link.mjs';
+import { adBadgeFor, markSponsoredLinks } from './referral-ad.mjs';
 import { detectBait } from './bait-warning.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -23,35 +24,10 @@ function sandbox(extra = {}) {
   const dom = new JSDOM('<main></main>', { url: 'https://fixture.invalid/' });
   const ctx = vm.createContext({
     document: dom.window.document, URL, URLSearchParams, Event: dom.window.Event, setTimeout, clearTimeout,
-    addBaitRow, confirmLeave, detectBait, icon: (name) => `<svg data-icon="${name}"></svg>`, relTime: () => 'now', attachTranslateAction() {}, localTranslator: {}, ...extra,
+    addBaitRow, confirmLeave, detectBait, adBadgeFor, markSponsoredLinks, openReferralLink: () => false, icon: (name) => `<svg data-icon="${name}"></svg>`, relTime: () => 'now', attachTranslateAction() {}, localTranslator: {}, ...extra,
   });
   return { dom, ctx };
 }
-
-test('threadNodes: groups same-sender runs, adds date dividers, marks the last of a run', () => {
-  const { dom, ctx } = sandbox({ messageBubble: (message) => { const row = dom.window.document.createElement('div'); row.className = 'bubble-row'; row.dataset.id = message.id; return row; } });
-  vm.runInContext(actual('function threadNodes('), ctx);
-  const at = (day, hour) => new Date(2026, 9, day, hour).toISOString();
-  const nodes = Array.from(ctx.threadNodes([
-    { id: 'a', senderProfileId: 'x', createdAt: at(14, 9) },
-    { id: 'b', senderProfileId: 'x', createdAt: at(14, 10) },
-    { id: 'c', senderProfileId: 'y', createdAt: at(14, 11) },
-    { id: 'd', senderProfileId: 'y', createdAt: at(15, 9) },
-  ], new Map(), 'y'));
-  const kinds = nodes.map((node) => node.classList.contains('msg-date') ? 'date' : node.dataset.id + ':' + [...node.classList].filter((name) => name.startsWith('grp-')).join('+'));
-  assert.deepEqual(kinds, ['date', 'a:grp-first', 'b:grp-mid+grp-last', 'c:grp-first+grp-last', 'date', 'd:grp-first+grp-last']);
-});
-
-test('threadNodes: shows 既読 under the last message only when it is ours and the peer has read everything', () => {
-  const { dom, ctx } = sandbox({ messageBubble: (message) => { const row = dom.window.document.createElement('div'); row.className = 'bubble-row'; row.dataset.id = message.id; return row; } });
-  vm.runInContext(actual('function threadNodes('), ctx);
-  const at = (hour) => new Date(2026, 9, 18, hour).toISOString();
-  const mine = [{ id: 'a', senderProfileId: 'x', createdAt: at(9) }, { id: 'b', senderProfileId: 'me', createdAt: at(10) }];
-  const seen = (messages, read) => Array.from(ctx.threadNodes(messages, new Map(), 'me', read)).filter((node) => node.classList.contains('msg-read')).map((node) => node.textContent);
-  assert.deepEqual(seen(mine, true), ['既読']);
-  assert.deepEqual(seen(mine, false), []);
-  assert.deepEqual(seen([...mine, { id: 'c', senderProfileId: 'x', createdAt: at(11) }], true), [], 'the peer spoke last');
-});
 
 test('post images: count class, intrinsic size and an enlarge control (2026-10-18)', () => {
   assert.ok(app.includes('images.className = `post-images post-images--${shown.length}`'));
@@ -228,7 +204,7 @@ test('notifications and sidebar conversations get the specified avatar and type 
 });
 
 test('feed: sources and connections are behind the "…" toggle; the feed body fills the column, whose width the template decides (2026-11-01)', () => {
-  assert.match(app, /label: "表示元と接続先", icon: "more"/);
+  assert.match(app, /\["表示元と接続先", "more"/);
   assert.match(css, /#view-feed \.hub-network-bar,[\s\S]*?\{ display: none; \}/);
   assert.match(css, /:is\(#view-feed, #view-notifications, #view-profile\) \{\s*padding-inline: 0;/);
   assert.match(app, /rootMargin: "0px 0px 600px 0px"/);

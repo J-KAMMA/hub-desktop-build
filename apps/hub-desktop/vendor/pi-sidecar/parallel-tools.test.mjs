@@ -56,7 +56,8 @@ test("parallel reads finish with a blocking peer, and an unanswered call times o
   const text = final.event.message.content.map((block) => block.text ?? "").join("");
   assert.match(text, /read:ok:a\.py x+\|read:ok:b\.py x+\|read:error:tool_call_timeout/);
   for (const line of frames.filter((line) => line.startsWith('{"type":"event"'))) {
-    assert.ok(line.length < 8192, `event frames do not echo tool results (${line.slice(0, 80)}… ${line.length} chars)`);
+    // 10240: the system prompt (the first message_start event) lists every tool, so it grows with the tool set (hub_todo, hub_feed, hub_draft: 2026-12-02); a file echoed back would still exceed it.
+    assert.ok(line.length < 10240, `event frames do not echo tool results (${line.slice(0, 80)}… ${line.length} chars)`);
   }
   assert.equal(parsed.at(-1).type, "agent_done");
 });

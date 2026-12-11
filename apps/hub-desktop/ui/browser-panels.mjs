@@ -95,19 +95,23 @@ export function initBrowserPanels({ document, window, invoke, button, report, re
       const item=document.createElement('div');item.className='browser-permission-request';
       const tab=tabs.find(tab=>tab.id===row.tab),active=requestCurrent(row);
       const rememberLabel=document.createElement('label'),remember=document.createElement('input');remember.type='checkbox';rememberLabel.className='browser-permission-remember';rememberLabel.append(remember,document.createTextNode(' このサイトでは次から聞かない'));
-      const deny=button('拒否',()=>reply(row.id,false,remember.checked)),allow=button('許可',()=>reply(row.id,true,remember.checked));
+      const deny=button('拒否',()=>reply(row.id,false,remember.checked),'browser-permission-deny'),allow=button('許可',()=>reply(row.id,true,remember.checked),'browser-permission-allow');
       deny.disabled=permissionPending.has(row.id);allow.disabled=!active||permissionPending.has(row.id);
-      item.append(line(`${row.origin} が ${kind(row.kind)}を求めています。`),line(`要求元のタブ: ${tab?.title||'別のタブ'} · ${row.top_origin}`));
-      if(!active)item.append(line('許可するには要求元のタブを表示してください。'));
-      item.append(rememberLabel,deny,allow);pending.append(item);
+      const ask=line(` が ${kind(row.kind)}を求めています`);ask.classList.add('browser-permission-ask');const who=document.createElement('strong');who.textContent=row.origin;ask.prepend(who);
+      const from=line(`${tab?.title||'別のタブ'} · ${row.top_origin}`);from.classList.add('browser-permission-from');
+      const text=document.createElement('div');text.className='browser-permission-text';text.append(ask,from);
+      if(!active){const hint=line('要求元のタブを開くと許可できます');hint.classList.add('browser-permission-from');text.append(hint);}
+      text.append(rememberLabel);
+      const actions=document.createElement('div');actions.className='browser-permission-actions';actions.append(deny,allow);
+      item.append(text,actions);pending.append(item);
     }
   }
   function renderDownloads() {
-    menu.replaceChildren(); menu.append(line('ダウンロード · 保存先はファイルごとに選択します'),line('再開すると受信済みの部分を最初から取得する場合があります。一時停止・再開はこの起動中だけ利用でき、アプリの再起動後は引き継げません。'));
-    const source=historySource(),history=button('プロフィールのダウンロード履歴',()=>openDownloadHistory(source));history.disabled=!source||Boolean(historyBlocked(source));menu.append(history,line('過去の履歴は現在のブラウザプロフィールに保存されています。プライベートはそのプロフィールだけ。'));
+    menu.replaceChildren(); const heading=document.createElement('strong'); heading.className='browser-menu-heading browser-downloads-heading'; heading.textContent='ダウンロード'; menu.append(heading);
+    const source=historySource(),history=button('プロフィールのダウンロード履歴',()=>openDownloadHistory(source));history.disabled=!source||Boolean(historyBlocked(source));menu.append(history);
     if(historyError){const message=line(historyError);message.setAttribute('role','status');menu.append(message);}
     if(downloadError){const error=line(downloadError);error.setAttribute('role','status');menu.append(error,button('再取得',()=>load()));}
-    if (!downloads.length) menu.append(line('この起動中のダウンロードはありません。'));
+    if (!downloads.length) { const empty = line('↓ なし'); empty.classList.add('browser-downloads-empty'); menu.append(empty); }
     for (const row of [...downloads].reverse()) {
       const item = document.createElement('div'); item.className = 'browser-download-row';
       const label = line(`${row.name} · ${status(row.status)} · ${bytes(row.received)}${row.total > 0 ? ` / ${bytes(row.total)}` : ''}`); item.append(label);
@@ -122,7 +126,7 @@ export function initBrowserPanels({ document, window, invoke, button, report, re
       if(downloadErrors.has(row.id)){const error=line(downloadErrors.get(row.id));error.setAttribute('role','status');item.append(error);}
       menu.append(item);
     }
-    menu.append(button('状態を更新',()=>load()),button('閉じる', () => { mode=''; menu.hidden=true; }));
+    const foot=document.createElement('div'); foot.className='browser-downloads-foot'; foot.append(button('状態を更新',()=>load()),button('閉じる', () => { mode=''; menu.hidden=true; })); menu.append(foot);
   }
   function showDownloads() { const turn=++panelTurn,ready=beforePanelOpen();if(ready&&typeof ready.then==='function')return ready.then(ok=>{if(turn===panelTurn&&ok!==false)openDownloads();});if(ready!==false)openDownloads(); }
   function openDownloads() {hideSuggestions();mode='downloads';menu.hidden=false;renderDownloads();}

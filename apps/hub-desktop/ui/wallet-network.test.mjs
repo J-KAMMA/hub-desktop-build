@@ -1,8 +1,9 @@
+import {createWalletLinkedList,validWalletLink} from './wallet-linked-list.mjs';
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
-import {AI_PAID_EXECUTION,PAID_AI_COMMANDS,isPaidAiCommand} from './ai-paid-execution.mjs';
+import {JKAMMA_AI_WORKER_SALES,PAID_AI_COMMANDS,isPaidAiCommand} from './ai-paid-execution.mjs';
 import {chainLabel,confirmNetworkSwitch,createWalletNetwork,createWalletTokens,formatUnits,guardWalletChain,networkNotice,walletSwitchRequest} from './wallet-network.mjs';
 const {JSDOM}=createRequire(new URL('../../../package.json',import.meta.url))('jsdom');
 const source=readFileSync(new URL('./app.js',import.meta.url),'utf8').replace(/\r\n/g,'\n');
@@ -173,7 +174,7 @@ test('token balances show the selected network only and mark failures',async()=>
 const begin=source.indexOf('async function renderWallet('),end=source.indexOf('\nlet videoCollection',begin);
 assert.ok(begin>=0&&end>begin);
 const renderWallet=new Function('deps',`
- const {document,target,data,status,invoke,isCurrent,createWalletNetwork,createWalletTokens,networkNotice}=deps;
+ const {document,target,data,status,invoke,isCurrent,createWalletNetwork,createWalletTokens,networkNotice,createWalletLinkedList,validWalletLink}=deps;const showView=()=>{},ACCOUNT_UNAVAILABLE_TEXT='unavailable';
  let walletHistoryController=null,walletTipSettingsController=null,researchAccountGeneration=0;
  const desktopAccount={},currentView='wallet',navigator={clipboard:{writeText:async()=>{}}};
  const releaseWalletTipSettings=()=>{},settleWithin=value=>value,friendlyError=error=>String(error);
@@ -181,6 +182,7 @@ const renderWallet=new Function('deps',`
  const walletBalanceSummary=value=>({label:value,canSend:value!=='0'}),tokenToWei=()=>null;
  const linkDeviceWallet=async()=>{},loadCatalog=()=>{},showNotice=()=>{},articleEditorScope=async()=>null,enterBrowser=()=>{};
  const createWalletHistory=()=>({element:document.createElement('section'),destroy(){}});
+ const createSolBtcCard=()=>({element:document.createElement('section')}),createWalletBackupCard=()=>({element:document.createElement('section')});
  const createWalletTipSettings=()=>({element:document.createElement('section'),destroy(){}});
  ${source.slice(begin,end)}
  return renderWallet(target,data,isCurrent);
@@ -188,7 +190,7 @@ const renderWallet=new Function('deps',`
 async function wallet(status,balance){
  const {document}=page(),target=document.createElement('main');document.body.append(target);
  const calls=[];
- await renderWallet({document,target,data:{links:[]},status,isCurrent:()=>true,createWalletNetwork,createWalletTokens,networkNotice,
+ await renderWallet({document,target,data:{links:[]},status,isCurrent:()=>true,createWalletNetwork,createWalletTokens,networkNotice,createWalletLinkedList,validWalletLink,
   invoke:async(command,args)=>{calls.push([command,args]);if(command==='wallet_status')return status;if(command==='wallet_balance')return balance;if(command==='wallet_token_balances')return{chainId:status.chainId,tokens:[]};throw Error('fixture forbids '+command);}});
  await new Promise(resolve=>setTimeout(resolve,0));
  return{target,calls};
@@ -197,18 +199,18 @@ test('balance and send screens state the network, chain id, currency and mainnet
  const f=await wallet(statusOf(137),{chainId:137,balanceWei:'5'});
  const text=f.target.textContent;
  assert.match(f.target.querySelector('.wallet-network').textContent,/Polygon · chain 137/);
- assert.match(f.target.querySelector('.wallet-unit').textContent,/POL（Polygon）/);
+ assert.match(f.target.querySelector('.wallet-unit').textContent,/^POL$/);
  assert.match(f.target.querySelector('.wallet-send-network').textContent,/Polygon（chain ID 137）の POL/);
  assert.ok(f.target.querySelector('.wallet-send-panel .wallet-mainnet-warning'));
  assert.match(text,/数量（POL）/);
  assert.match(text,/受取ネットワークは Polygon（chain ID 137）/);
  assert.equal(f.target.querySelector('.wallet-send-panel .wallet-mainnet-warning').textContent.includes('本物のお金が動きます'),true);
 });
-test('the send warning stays inside the flow until 送金する is pressed',async()=>{
+test('the send warning stays inside the flow until 送る is pressed',async()=>{
  const f=await wallet(statusOf(137),{chainId:137,balanceWei:'5'});
  const panel=f.target.querySelector('.wallet-send-panel');
  assert.equal(panel.hidden,true);
- const send=[...f.target.querySelectorAll('.wallet-actions button')].find(button=>button.textContent==='送金する');
+ const send=[...f.target.querySelectorAll('.wallet-actions button')].find(button=>button.textContent==='送る');
  assert.equal(send.disabled,false);
  send.click();
  assert.equal(panel.hidden,false);
@@ -225,7 +227,7 @@ test('a balance answered for another network is never shown as the selected netw
  const f=await wallet(statusOf(43114),{chainId:137,balanceWei:'999'});
  assert.equal(f.target.querySelector('.wallet-balance').textContent,'残高を確認できません');
  assert.ok(!f.target.textContent.includes('999'));
- const send=[...f.target.querySelectorAll('.wallet-actions button')].find(button=>button.textContent==='送金する');
+ const send=[...f.target.querySelectorAll('.wallet-actions button')].find(button=>button.textContent==='送る');
  assert.equal(send.disabled,true,'send stays disabled when the balance cannot be tied to this network');
 });
 test('the send call carries the displayed chain id so a stale view is refused natively',async()=>{
@@ -239,13 +241,13 @@ test('paid AI commands are refused before Rust and never raise a network-switch 
  for(const name of PAID_AI_COMMANDS)await assert.rejects(guarded(name,{}),{message:'ai_paid_execution_disabled'},name);
  assert.deepEqual(calls,[],'nothing reaches the native side');
  assert.equal(asked,0,'no switch prompt for an AI payment');
- assert.equal(AI_PAID_EXECUTION,false,'the flag defaults off');
+ assert.equal(JKAMMA_AI_WORKER_SALES,false,'the flag defaults off');
  assert.equal(isPaidAiCommand('wallet_send_native'),false,'ordinary wallet sends are unaffected');
 });
 
 test('with the flag explicitly on the paid AI path (guarded x402 switch) still works',async()=>{
  const calls=[];let asked=0,first=true;
- const guarded=guardWalletChain(async(name)=>{calls.push(name);if(first){first=false;throw 'wallet_chain_switch_required:43114';}return{status:'ok'};},async(id)=>{asked+=id===43114?1:0;return true;},{paidAiExecution:true});
+ const guarded=guardWalletChain(async(name)=>{calls.push(name);if(first){first=false;throw 'wallet_chain_switch_required:43114';}return{status:'ok'};},async(id)=>{asked+=id===43114?1:0;return true;},{aiWorkerSales:true});
  assert.deepEqual(await guarded('ai_pay_and_call',{}),{status:'ok'});
  assert.deepEqual(calls,['ai_pay_and_call','ai_pay_and_call']);
  assert.equal(asked,1);
@@ -254,8 +256,8 @@ test('with the flag explicitly on the paid AI path (guarded x402 switch) still w
 test('the AI tools card is hidden and its handlers are inert while the flag is off',()=>{
  const html=readFileSync(new URL('./index.html',import.meta.url),'utf8');
  assert.match(html,/<div class="card" id="ai-tools" hidden>/);
- assert.match(source,/const invoke = guardWalletChain\(rawInvoke, [^\n]*\{ paidAiExecution: AI_PAID_EXECUTION \}\);/);
- assert.match(source,/if \(AI_PAID_EXECUTION\) document\.querySelector\("#ai-tools"\)\.hidden = false;/);
+ assert.match(source,/const invoke = guardWalletChain\(rawInvoke, [^\n]*\{ aiWorkerSales: JKAMMA_AI_WORKER_SALES \}\);/);
+ assert.match(source,/if \(JKAMMA_AI_WORKER_SALES\) document\.querySelector\("#ai-tools"\)\.hidden = false;/);
  for(const head of ['document.querySelector("#ai-catalog-load").onclick = async () => {','aiRunButton.onclick = async () => {','async function aiPay(entry, display, params, description) {'])
-  assert.ok(source.includes(head+'\n  if (!AI_PAID_EXECUTION) return;'),head);
+  assert.ok(source.includes(head+'\n  if (!JKAMMA_AI_WORKER_SALES) return;'),head);
 });

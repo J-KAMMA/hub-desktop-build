@@ -50,7 +50,7 @@ test("the market has a ゲーム tab and panel; games stay on the existing read;
   assert.match(html, /id="market-games"[\s\S]*id="market-games-main"/);
   assert.ok(app.includes('tab.dataset.shopTab === "games") marketBrowse?.setCategory("game")'));
   assert.match(app, /resource: "games_store"/);
-  assert.match(app, /\/v2\/market\/games\/\$\{encodeURIComponent\(entry\.slug\)\}/);
+  assert.match(app, /`\/market\/games\/\$\{encodeURIComponent\(entry\.slug\)\}`/);
   assert.doesNotMatch(app, /\/v2\/games\//);
   const rust = read("../src-tauri/src/hub_client.rs");
   assert.match(rust, /"games_store" => Some\("\/api\/games\/store"\)/);

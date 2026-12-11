@@ -176,8 +176,7 @@ fn require_main(window: &tauri::Webview) -> Result<(), String> {
 }
 
 fn client(seconds: u64) -> Result<reqwest::Client, String> {
-    reqwest::Client::builder().timeout(std::time::Duration::from_secs(seconds)).redirect(reqwest::redirect::Policy::none())
-        .build().map_err(|_| "native_video_unavailable".to_owned())
+    crate::anon_http::shared_client(crate::tor_net::Dest::Video, std::time::Duration::from_secs(seconds), true).map_err(|_| "native_video_unavailable".to_owned())
 }
 
 async fn read_json(response: reqwest::Response) -> Result<Value, String> {

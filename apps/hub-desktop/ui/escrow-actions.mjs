@@ -1,10 +1,12 @@
+// HubGoodsEscrowV1 (arbiter-free). goods_* are wallet-side names; Commerce knows them as confirm/release/refund_unshipped/withdraw.
 const actions = {
-  buyer: ['confirm', 'release', 'refund_unshipped', 'dispute', 'propose_resolution', 'accept_resolution', 'finalize_expired_dispute'],
-  seller: ['ship', 'release', 'refund_by_seller', 'dispute', 'propose_resolution', 'accept_resolution', 'finalize_expired_dispute'],
+  buyer: ['goods_confirm', 'goods_release', 'goods_reclaim', 'goods_withdraw'],
+  seller: ['ship', 'goods_release', 'refund_by_seller', 'goods_withdraw'],
 };
-const selectors = { confirm: '34539694', release: 'a42f2b0c', refund_unshipped: '9006b145', dispute: 'f08ef6cb', propose_resolution: '878d683d', accept_resolution: '2739489e', finalize_expired_dispute: '9d63a591', ship: '93ef8d21', refund_by_seller: '6c5be2a8' };
+const commerceNames = { goods_confirm: 'confirm', goods_release: 'release', goods_reclaim: 'refund_unshipped', goods_withdraw: 'withdraw', ship: 'ship', refund_by_seller: 'refund_by_seller' };
+const selectors = { goods_confirm: '797af627', goods_release: '67d42a8b', goods_reclaim: '96afb365', goods_withdraw: '3ccfd60b', ship: '93ef8d21', refund_by_seller: '6c5be2a8' };
 const presign = new Set(['wallet_user_rejected', 'wallet_confirm_busy', 'wallet_confirm_unavailable', 'wallet_fee_unavailable', 'wallet_fee_expired', 'wallet_fee_stale']);
-const states = new Set(['funded', 'shipped', 'released', 'refunded', 'disputed']);
+const states = new Set(['funded', 'shipped', 'released', 'refunded']);
 const fail = (code) => new Error(code);
 const code = (cause) => typeof cause === 'string' ? cause : cause instanceof Error ? cause.message : null;
 const object = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -20,13 +22,8 @@ function atomic(value) {
   return BigInt(value);
 }
 function extraFor(name, extra) {
-  const keys = name === 'propose_resolution' ? ['buyerAmountAtomic', 'sellerAmountAtomic'] : [];
-  if (!closed(extra, keys)) throw fail('escrow_action_invalid');
-  if (keys.length) {
-    const sum = atomic(extra.buyerAmountAtomic) + atomic(extra.sellerAmountAtomic);
-    if (sum === 0n || sum > MAX) throw fail('escrow_action_invalid');
-  }
-  return Object.freeze(keys.length ? { buyerAmountAtomic: extra.buyerAmountAtomic, sellerAmountAtomic: extra.sellerAmountAtomic } : {});
+  if (!closed(extra, [])) throw fail('escrow_action_invalid');
+  return Object.freeze({});
 }
 function identity(input, keys = ['orderId', 'role']) {
   if (!closed(input, keys, false) || !id(input.orderId) || !role(input.role)) throw fail('escrow_action_invalid');
@@ -43,23 +40,13 @@ function pending(body, orderId) {
   if (!closed(body, ['orderId', 'operations']) || body.orderId !== orderId || !Array.isArray(body.operations) || body.operations.length > 1) throw fail('escrow_action_status_mismatch');
   return body.operations.length ? operation(body.operations[0]) : null;
 }
-function prepared(body, expected, extra, actor) {
+function prepared(body, expected) {
   const call = body?.action;
-  if (!closed(body, ['action', 'proposal'], false) || !closed(call, ['action', 'chainId', 'to', 'data', 'value']) || call.action !== expected || !Number.isSafeInteger(call.chainId) || call.chainId <= 0 || !hex(call.to, 20) || !['0', '0x0'].includes(call.value) ||
+  if (!closed(body, ['action']) || !closed(call, ['action', 'chainId', 'to', 'data', 'value']) || call.action !== commerceNames[expected] || !Number.isSafeInteger(call.chainId) || call.chainId <= 0 || !hex(call.to, 20) || !['0', '0x0'].includes(call.value) ||
       typeof call.data !== 'string' || !call.data.startsWith('0x') || call.data.length > 65538 || call.data.length % 2 || /[^\da-f]/i.test(call.data.slice(2))) throw fail('escrow_action_invalid');
-  const count = expected === 'propose_resolution' ? 3 : expected === 'accept_resolution' ? 5 : 1;
+  const count = expected === 'goods_withdraw' ? 0 : 1;
   if (call.data.length !== 10 + count * 64 || call.data.slice(2, 10).toLowerCase() !== selectors[expected]) throw fail('escrow_action_invalid');
-  const words = Array.from({ length: count }, (_, i) => call.data.slice(10 + i * 64, 74 + i * 64));
-  if (count > 1) {
-    if (BigInt(`0x${words[1]}`) > MAX || BigInt(`0x${words[2]}`) > MAX) throw fail('escrow_action_invalid');
-    if (expected === 'propose_resolution' && (BigInt(`0x${words[1]}`).toString() !== extra.buyerAmountAtomic || BigInt(`0x${words[2]}`).toString() !== extra.sellerAmountAtomic)) throw fail('escrow_action_invalid');
-    if (expected === 'accept_resolution' && BigInt(`0x${words[3]}`) > (1n << 64n) - 1n) throw fail('escrow_action_invalid');
-  }
-  if (body.proposal !== undefined) {
-    const proposal = body.proposal;
-    if (expected !== 'accept_resolution' || !closed(proposal, ['proposedBy', 'buyerAmountAtomic', 'sellerAmountAtomic']) || !role(proposal.proposedBy) || proposal.proposedBy === actor || atomic(proposal.buyerAmountAtomic).toString() !== BigInt(`0x${words[1]}`).toString() || atomic(proposal.sellerAmountAtomic).toString() !== BigInt(`0x${words[2]}`).toString()) throw fail('escrow_action_invalid');
-  }
-  return Object.freeze({ ...call, allocation: expected === 'accept_resolution' ? `購入者へ ${BigInt(`0x${words[1]}`)}・店舗へ ${BigInt(`0x${words[2]}`)}（最小単位）` : null });
+  return Object.freeze({ ...call, allocation: null });
 }
 const sameOperation = (a, b) => a.phase === b.phase && a.role === b.role && a.action === b.action && a.chainId === b.chainId && a.transactionHash.toLowerCase() === b.transactionHash.toLowerCase() && JSON.stringify(a.extra) === JSON.stringify(b.extra);
 const copyHistory = (list) => Object.freeze(list.map((op) => Object.freeze({ ...op, extra: Object.freeze({ ...op.extra }) })));
@@ -81,8 +68,8 @@ export function createEscrowActions(options) {
     return { pending: state.pending, unknown: state.unknown, transactionHash: state.operation?.transactionHash ?? null, action: state.operation?.action ?? null, busy: state.busy, verifiedReverted: copyHistory(state.verifiedReverted) };
   };
   const commerce = (orderId, actor, name, extra, transactionHash) => actor === 'buyer'
-    ? invoke(transactionHash ? 'commerce_escrow_submit' : 'commerce_escrow_prepare', { orderId, accessToken: '', params: { action: name, ...extra, ...(transactionHash ? { transactionHash } : {}) } })
-    : invoke('commerce_seller_escrow', { orderId, submit: !!transactionHash, params: { action: name, ...extra, ...(transactionHash ? { transactionHash } : {}) } });
+    ? invoke(transactionHash ? 'commerce_escrow_submit' : 'commerce_escrow_prepare', { orderId, accessToken: '', params: { action: commerceNames[name], ...extra, ...(transactionHash ? { transactionHash } : {}) } })
+    : invoke('commerce_seller_escrow', { orderId, submit: !!transactionHash, params: { action: commerceNames[name], ...extra, ...(transactionHash ? { transactionHash } : {}) } });
   const finish = async (orderId, state, submitAllowed = true) => {
     const op = state.operation;
     const check = (result) => {
@@ -127,7 +114,7 @@ export function createEscrowActions(options) {
         if (existing) { state.operation = existing; state.pending = true; throw fail('escrow_action_pending'); }
         state.unknown = false; state.operation = null;
         confirm();
-        const call = prepared(await commerce(orderId, actor, name, extra), name, extra, actor);
+        const call = prepared(await commerce(orderId, actor, name, extra), name);
         const reviewedSummary = call.allocation ? `${summary}\n${call.allocation}` : summary;
         if (Array.from(reviewedSummary).length > 200) throw fail('escrow_action_invalid');
         confirm();
@@ -202,3 +189,27 @@ export function createEscrowActions(options) {
     },
   };
 }
+
+// Which goods-escrow buttons a party sees (wallet-side action names). Mirrors the contract:
+// ship before shipBy, reclaim from shipBy, release from releaseAt; withdraw only for a goods escrow with a credit.
+export function goodsEscrowButtons(actor, escrow, now = Date.now()) {
+  if (!role(actor) || !object(escrow)) return [];
+  const time = (value) => typeof value === 'string' && !Number.isNaN(Date.parse(value)) ? Date.parse(value) : null;
+  const shipBy = time(escrow.shipBy), releaseAt = time(escrow.releaseAt);
+  const out = [];
+  if (actor === 'buyer') {
+    if (escrow.state === 'shipped') out.push('goods_confirm');
+    if (escrow.state === 'shipped' && releaseAt !== null && now >= releaseAt) out.push('goods_release');
+    if (escrow.state === 'funded' && shipBy !== null && now >= shipBy) out.push('goods_reclaim');
+    if (escrow.goods === true && escrow.state === 'refunded' && !escrow.withdrawn?.buyer) out.push('goods_withdraw');
+    return out;
+  }
+  if (escrow.state === 'funded' && shipBy !== null && now < shipBy) out.push('ship');
+  if (escrow.state === 'shipped' && releaseAt !== null && now >= releaseAt) out.push('goods_release');
+  if (escrow.state === 'funded' || escrow.state === 'shipped') out.push('refund_by_seller');
+  if (escrow.goods === true && escrow.state === 'released' && !escrow.withdrawn?.seller) out.push('goods_withdraw');
+  return out;
+}
+
+// Commerce's name for a wallet-side action (rows in escrowSubmissions use these).
+export const commerceEscrowAction = (name) => commerceNames[name] ?? null;

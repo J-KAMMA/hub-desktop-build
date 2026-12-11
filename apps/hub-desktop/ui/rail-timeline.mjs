@@ -5,7 +5,7 @@
 //   グループ おすすめ / 参加中 / 人気
 // 読み出し：投稿は hub_feed（scope = recommended / following / popular）。スレッドとグループは接続中ならサーバーの順位
 // （hub_client の thread_rankings_* / community_rankings_*、docs/hub-groups/DESIGN.md「2. 順位」）をそのまま使う。
-// 非公開グループ（グループDM）は hub_client の conversations から「参加中」にだけ足す。
+// 非公開グループは端末どうしのグループ（dm_group_list）から「参加中」にだけ足す。サーバーの conversations は 410 dm_moved_to_device なので読まない。
 // 未接続のときの おすすめ・人気 だけ、公開の一覧（hub_resource）を端末で並べ替える（rankThreads / rankGroups）。
 // おすすめの材料は Hub の中で本人がしたこと（フォロー中の投稿の札・参加しているグループ）だけ。閲覧の履歴や他のサービスの情報は使わない。
 // 非公開のグループは おすすめ にも 人気 にも出さない（参加中にだけ出る）。
@@ -73,7 +73,7 @@ export function rankThreads(threads, sort, { terms = [], viewerId = null, now = 
 }
 
 // 公開グループ（コミュニティ）と非公開グループ（グループDM）を同じ形にする。
-export function groupModels({ communities = [], memberships = [], conversations = null } = {}) {
+export function groupModels({ communities = [], memberships = [], deviceGroups = null } = {}) {
   const joinedIds = new Set((Array.isArray(memberships) ? memberships : []).filter((m) => m && ["active", "muted"].includes(m.status)).map((m) => m.communityId));
   const publics = (Array.isArray(communities) ? communities : []).filter((item) => item?.id).map((item) => ({
     key: `public:${item.id}`, kind: "public", id: item.id, title: item.name || "グループ", text: item.description || "",
@@ -82,21 +82,12 @@ export function groupModels({ communities = [], memberships = [], conversations 
     category: item.category ?? "", imageUrl: item.imageUrl ?? null, joined: joinedIds.has(item.id), visibility: item.visibility ?? "",
     unread: 0, raw: item,
   }));
-  const privates = [];
-  if (conversations && Array.isArray(conversations.conversations)) {
-    const profiles = new Map((Array.isArray(conversations.profiles) ? conversations.profiles : []).map((p) => [p.id, p]));
-    const self = conversations.currentProfileId;
-    for (const conversation of conversations.conversations) {
-      if (!conversation?.id || !Array.isArray(conversation.participantIds) || conversation.participantIds.length <= 2) continue;
-      const others = conversation.participantIds.filter((id) => id !== self).map((id) => profiles.get(id)?.displayName || profiles.get(id)?.handle || "メンバー");
-      const title = others.length > 3 ? `${others.slice(0, 3).join("、")} ほか${others.length - 3}人` : others.join("、") || "グループ";
-      privates.push({
-        key: `private:${conversation.id}`, kind: "private", id: conversation.id, title, text: "", at: conversation.lastMessageAt ?? "",
-        count: conversation.participantIds.length, activity: null, category: "", imageUrl: null, joined: true, visibility: "private",
-        unread: conversation.unreadCountByProfileId?.[self] ?? 0, raw: conversation,
-      });
-    }
-  }
+  const privates = (Array.isArray(deviceGroups) ? deviceGroups : []).filter((group) => group && typeof group.gref === "string" && !group.leaving).map((group) => ({
+    key: `private:${group.gref}`, kind: "private", id: group.gref, title: group.name || "グループ", text: "",
+    at: Number.isFinite(Number(group.lastAt)) && Number(group.lastAt) > 0 ? new Date(Number(group.lastAt)).toISOString() : "",
+    count: Number.isSafeInteger(group.people) ? group.people : null, activity: null, category: "", imageUrl: null, joined: true, visibility: "private",
+    channel: group.kind === "channel", owner: group.owner === true, admin: group.admin === true, unread: Number(group.unread) || 0, raw: group,
+  }));
   return [...publics, ...privates];
 }
 
@@ -289,22 +280,22 @@ export function createRailTimeline({ document, invoke, deps, now = () => Date.no
   }
 
   async function fetchGroups() {
-    const [communities, conversations] = await Promise.allSettled([
+    const [communities, deviceGroups] = await Promise.allSettled([
       invoke("hub_resource", { resource: "communities", query: "" }),
-      signedIn() ? invoke("hub_client", { name: "conversations" }) : Promise.resolve(null),
+      invoke("dm_group_list"),
     ]);
-    if (communities.status === "rejected" && conversations.status === "rejected") throw communities.reason;
+    if (communities.status === "rejected" && deviceGroups.status === "rejected") throw communities.reason;
     groupSource = groupModels({
       communities: communities.status === "fulfilled" ? communities.value?.communities : [],
       memberships: communities.status === "fulfilled" ? communities.value?.memberships : [],
-      conversations: conversations.status === "fulfilled" ? conversations.value : null,
+      deviceGroups: deviceGroups.status === "fulfilled" ? deviceGroups.value : null,
     });
   }
 
   async function fetchPrivateGroups() {
     try {
-      const data = await invoke("hub_client", { name: "conversations" });
-      return groupModels({ conversations: data }).filter((item) => item.kind === "private");
+      const data = await invoke("dm_group_list");
+      return groupModels({ deviceGroups: data }).filter((item) => item.kind === "private");
     } catch { return []; }
   }
 

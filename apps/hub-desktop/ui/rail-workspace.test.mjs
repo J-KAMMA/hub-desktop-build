@@ -12,7 +12,7 @@ function actual(signature){const start=app.indexOf(signature),end=app.indexOf('\
 function fixture(t){
  const dom=new JSDOM(readFileSync(new URL('index.html',root),'utf8'),{url:'https://synthetic-shell.invalid/'}),document=dom.window.document,calls=[],selections=[];
  const shell=document.querySelector('.app-shell');shell.classList.add('rail-open');
- const ctx=vm.createContext({document,desktopShell:shell,railChat:{sync(){}},startupTool:null,currentView:'feed',railPreferredView:'search',railView:'search',RAIL_VIEW_KEY:'hub.desktop.railView.v2',RAIL_VIEWS:['browser','posts','search','notifications','messages','music','video','wallet','ai'],MAIN_RAIL_VIEWS:{feed:'posts'},railVideo:{show(){},release(){}},RAIL_VIEW_NAMES:{browser:'ブラウザ',posts:'タイムライン',search:'資料・検索',notifications:'通知',messages:'メッセージ',music:'音楽',video:'動画',wallet:'ウォレット',ai:'AI'},railMessagesTab:'dm',railPostsTab:'posts',RAIL_POSTS_TAB_KEY:'rail-posts-tab',loadRail:name=>calls.push(['load',name]),
+ const ctx=vm.createContext({document,desktopShell:shell,railChat:{sync(){}},startupTool:null,refreshPiWorkConnection(){},currentView:'feed',railPreferredView:'search',railView:'search',RAIL_VIEW_KEY:'hub.desktop.railView.v2',RAIL_VIEWS:['browser','posts','search','notifications','messages','music','video','wallet','ai'],MAIN_RAIL_VIEWS:{feed:'posts'},railVideo:{show(){},release(){}},RAIL_VIEW_NAMES:{browser:'ブラウザ',posts:'タイムライン',search:'資料・検索',notifications:'通知',messages:'メッセージ',music:'音楽',video:'動画',wallet:'ウォレット',ai:'AI'},railMessagesTab:'dm',railPostsTab:'posts',RAIL_POSTS_TAB_KEY:'rail-posts-tab',loadRail:name=>calls.push(['load',name]),
   localStorage:{setItem:(...args)=>calls.push(['save',...args])},saveRailChoice:open=>calls.push(['openChoice',open]),setDesktopRailOpen:open=>{shell.classList.toggle('rail-open',open);ctx.syncRailView();},
   requestAnimationFrame:fn=>fn(),railSearchQuery:document.querySelector('#rail-search-query'),refreshRailActivity:()=>calls.push(['read']),
   updatePiWorkEmptyState(){},paintRailNav(){},syncRailMarkAll(){},legacyPiWorkController:false,matchMedia:()=>({matches:false}),
@@ -20,13 +20,13 @@ function fixture(t){
   railReader:{show:(...args)=>selections.push(args)},openDetail:(...args)=>calls.push(['central',...args]),playMusicTrack:(...args)=>calls.push(['play',...args]),railMusicEmpty:()=>document.createElement('p'),
   relTime:()=>'',railPanels,
  });
- ctx.musicQueue={adjacentMusicQueueTrack:(queue,id,step)=>queue[queue.findIndex(item=>item.id===id)+step]??null};ctx.toggleMusicPlayback=()=>calls.push(['toggle']);ctx.railMusicTracks=[];
+ ctx.musicQueue={adjacentMusicQueueTrack:(queue,id,step)=>queue[queue.findIndex(item=>item.id===id)+step]??null};ctx.musicHasStep=step=>Boolean(ctx.musicQueue.adjacentMusicQueueTrack(ctx.musicPlayer.queue,ctx.musicPlayer.currentId,step));ctx.musicStep=step=>{const t=ctx.musicQueue.adjacentMusicQueueTrack(ctx.musicPlayer.queue,ctx.musicPlayer.currentId,step);if(t)ctx.playMusicTrack(t);return Boolean(t);};ctx.toggleMusicPlayback=()=>calls.push(['toggle']);ctx.railMusicTracks=[];
  ctx.railMusic=createRailMusic({document,host:document.querySelector('#rail-music'),ytHost:document.querySelector('#rail-music-yt'),deps:{getTracks:()=>ctx.railMusicTracks,getWorks:()=>ctx.railMusicWorks,isHubOriginalWork:work=>ctx.isHubOriginalWork(work),empty:()=>document.createElement('p'),loadCatalog:async()=>({tracks:[],works:[]}),playTrack:(...args)=>calls.push(['play',...args]),enqueue:()=>{},youtube:{play:()=>true,stop(){},isPlaying:()=>false,subscribe:()=>()=>{}},nav:{visit:()=>{}},collection:()=>null,library:()=>null,playlists:()=>null}});
  ctx.isHubOriginalWork=work=>typeof work?.id==='string'&&work.id.startsWith('music:');
  // The strip buttons are bound by this exact loop in app.js (not re-implemented here).
  const binding=app.slice(app.lastIndexOf('for (const button of document.querySelectorAll(".rail-view-button")) {'),app.indexOf('\n}',app.indexOf('button.onclick = () => onRailViewButton(')) +2);
  assert.ok(binding.includes('onRailViewButton(button.dataset.railView)'),'strip binding block found');
- vm.runInContext(['function paintRailMessagesTabs() {','function placeRailAiWorkspace() {','function syncRailView() {','function selectRailView(name) {','function onRailViewButton(name) {','function renderRailNowPlaying() {','function railMusicRow(item, onOpen) {','function renderRailMusic() {','function railRow(title, text, at, onOpen) {','function railLoadError(text, retry, showPublicPosts = false) {'].map(actual).join('\n')+'\n'+binding,ctx);
+ vm.runInContext(['function placeRailAiWorkspace() {','function syncRailView() {','function selectRailView(name) {','function onRailViewButton(name) {','function renderRailNowPlaying() {','function railMusicRow(item, onOpen) {','function renderRailMusic() {','function railRow(title, text, at, onOpen) {','function railLoadError(text, retry, showPublicPosts = false) {'].map(actual).join('\n')+'\n'+binding,ctx);
  t.after(()=>dom.window.close());return{dom,document,ctx,calls,selections};
 }
 test('the far-right strip is the only switcher: toggle first, then every destination with a name tooltip',t=>{
@@ -87,7 +87,7 @@ test('the stored rail view is validated and the default is 音楽',t=>{
   vm.runInContext(source.replace(/^let /gm,'var '),c);return c.railView+'/'+c.railPreferredView;};
  assert.equal(run(null),'music/music');assert.equal(run('evil'),'music/music');assert.equal(run('browser'),'browser/browser');assert.equal(run('community'),'music/music');
 });
-test('the right music panel lists now playing, the queue, Hub Music, then YouTube Music',t=>{
+test('the right music panel lists now playing, the queue and Hub Music only (no YouTube Music list)',t=>{
  const {document,ctx,calls}=fixture(t);
  ctx.musicPlayer.queue=[{id:'a',title:'Now',artist:'X'},{id:'b',title:'Next one',artist:'Y'},{id:'c',title:'After',artist:'Z'}];ctx.musicPlayer.currentId='a';
  ctx.railMusicTracks=[{id:'t1',title:'Hub track',artist:'H'}];
@@ -97,7 +97,7 @@ test('the right music panel lists now playing, the queue, Hub Music, then YouTub
  assert.deepEqual(playing,['Now','再生待ち · 2曲','Next one','After']);
  [...document.querySelectorAll('#rail-playing .rail-item')][0].click();assert.equal(calls.at(-1)[0],'play');assert.equal(calls.at(-1)[1].id,'b');
  const list=[...document.querySelectorAll('#rail-music h3, #rail-music .rail-item-head strong')].map(n=>n.textContent);
- assert.deepEqual(list,['Hub Music','Hub track','Hub work','YouTube Music','Outside']);
+ assert.deepEqual(list,['Hub Music','Hub track','Hub work']);
 });
 test('switching central pages and side tools preserves side query and the same AI draft DOM',t=>{
  const {document,ctx}=fixture(t);const workspace=document.querySelector('#ai-workspace');
@@ -144,11 +144,6 @@ test('right playback buttons drive the shared engine directly and never touch th
  buttons[0].click();buttons[1].click();
  assert.deepEqual(calls.map(c=>c[0]),['play','toggle']);assert.equal(calls[0][1].id,'a');
  assert.ok(!calls.some(c=>c[0]==='central-control'||c[0]==='central'));assert.equal(ctx.currentView,'feed');
-});
-test('a work row in the right music panel drills down inside the rail instead of opening a central preview',t=>{
- const {document,ctx,calls}=fixture(t);ctx.railMusicWorks=[{id:'work',title:'Work',artist:'Author',description:'Description'}];
- ctx.renderRailMusic();document.querySelector('#rail-music .rail-item').click();
- assert.ok(document.querySelector('#rail-music .rail-music-work'));assert.deepEqual(calls.filter(c=>c[0]==='central'),[]);assert.equal(ctx.currentView,'feed');
 });
 test('the wallet strip button selects the wallet section, which holds the compact wallet host',t=>{
  const {document,ctx}=fixture(t);

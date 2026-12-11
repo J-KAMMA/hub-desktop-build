@@ -1,5 +1,6 @@
 // 投稿と同じ見た目の「行」（スレッドの投稿・コミュニティの発言・レビュー・コメント）を組み立てる共通の部品。
 // 投稿カード（app.js の postCard）と同じクラスで描くので、同じ CSS が効く。サーバーの操作は呼び出し側が渡した関数だけ——ここでは何も作らない。
+import { adBadgeFor, markSponsoredLinks } from "./referral-ad.mjs";
 const make = (document, tag, className, text) => {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -101,6 +102,9 @@ export function createPostRow(document, spec) {
     line.append(link); content.append(line);
   }
   const bodyNode = typeof body === "string" ? make(document, "p", "post-body", body) : body;
+  // 紹介リンクを含む投稿には「広告」の印（本文に「広告」の字があってもなくても）。リンクには広告向けの rel。
+  const adMark = bodyNode && !bodyNode.querySelector?.(".hub-ad-badge") ? adBadgeFor(document, typeof body === "string" ? body : bodyNode.textContent) : null;
+  if (adMark) { content.append(adMark); if (typeof body !== "string") markSponsoredLinks(bodyNode); }
   if (bodyNode) content.append(bodyNode);
   if (bodyNode) addBaitRow(document, bodyNode, typeof body === "string" ? body : bodyNode.textContent);
   if (images.length && hubAsset) {

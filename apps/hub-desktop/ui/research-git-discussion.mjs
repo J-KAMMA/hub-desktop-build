@@ -1,3 +1,4 @@
+import {withoutV2Prefix} from './hub-legacy-path.mjs';
 const kinds={question:'質問',issue:'不具合報告',discussion:'議題整理'};
 const projectId=value=>typeof value==='string'&&/^rp_[a-f0-9]{32}$/.test(value);
 const oid=value=>typeof value==='string'&&/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(value);
@@ -12,7 +13,7 @@ function preparation(value,reference) {
   const raw=value?.source;
   if(!raw||Array.isArray(raw)||raw.projectId!==reference.projectId||raw.oid!==reference.oid
     ||!metadata(raw.projectTitle)||!metadata(raw.subject)
-    ||raw.href!==`/v2/research/${reference.projectId}?commit=${reference.oid}#git`
+    ||withoutV2Prefix(raw.href)!==`/research/${reference.projectId}?commit=${reference.oid}#git`
     ||!Array.isArray(value.boards)||typeof value.canLink!=='boolean'
     ||value.boards.some(board=>!board||typeof board.key!=='string'||!/^[A-Za-z0-9_-]{1,64}$/.test(board.key)||!metadata(board.title))
     ||new Set(value.boards.map(board=>board.key)).size!==value.boards.length)throw new Error('公開されたGit変更を確認できません。');

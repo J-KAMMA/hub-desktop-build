@@ -150,3 +150,17 @@
 #ai-more #subscription-usage-list .agent-card :is(p, strong) { margin: 0; }
 #ai-more #subscription-usage-title { margin: 0; font-size: var(--type-subhead); font-weight: var(--weight-bold); }
 #ai-more #workspace-path { font-family: inherit; }
+
+/* 設定「AI」の今月の使用量 */
+.ai-usage-table { width: 100%; border-collapse: collapse; font-size: var(--type-caption); font-variant-numeric: tabular-nums; }
+.ai-usage-table th, .ai-usage-table td { padding: var(--space-1) var(--space-2); border-bottom: 1px solid var(--line); text-align: right; }
+.ai-usage-table th:first-child, .ai-usage-table td:first-child { text-align: left; overflow-wrap: anywhere; }
+.ai-usage-table th { color: var(--muted); font-weight: normal; }
+.ai-usage-links { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-top: var(--space-2); }
+
+/* マーケット：AI 以外の窓口を1回呼ぶ */
+.amv-call { display: grid; gap: var(--space-2); margin-top: var(--space-2); }
+.amv-call-row { display: flex; gap: var(--space-2); }
+.amv-call-path { flex: 1; min-width: 0; }
+.amv-call-out { max-height: 240px; overflow: auto; padding: var(--space-2); background: var(--surface-sunken); border-radius: var(--radius-sm); font-size: var(--type-caption); white-space: pre-wrap; overflow-wrap: anywhere; }
+

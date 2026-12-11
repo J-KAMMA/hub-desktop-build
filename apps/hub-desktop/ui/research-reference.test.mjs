@@ -48,3 +48,27 @@ test('native fixed commit navigation stays inside the application',async()=>{
   await open(href);assert.equal(calls.length,1);assert.deepEqual(calls[0].slice(0,2),['research_git_commit',[p,oid]]);assert.equal(calls[0][2].title,'コードの変更');assert.equal(typeof calls[0][2].isCurrent,'function');assert.equal(calls[0][2].isCurrent(),true);
   for(const invalid of [href+'\n',href+'&other=x',href.replace('#git','#other'),href.replace(oid,oid.toUpperCase()),'https://evil.test'+href]){calls.length=0;await open(invalid);assert.equal(calls.length,0);}
 });
+
+test('discussion references are recognized with and without the legacy /v2 prefix',()=>{
+  const plain='/research/rp_1?document=doc_1&version=1';
+  assert.deepEqual(reference(suffix(plain)),{href:plain,version:1});
+  assert.equal(reference(suffix('/x/research/rp_1?document=doc_1&version=1')),null);
+  const oid='a'.repeat(40),project=`rp_${'1'.repeat(32)}`,body=path=>`参照Git: P / S\n${oid}\n${path}`;
+  for(const path of [`/v2/research/${project}?commit=${oid}#git`,`/research/${project}?commit=${oid}#git`])assert.deepEqual(gitReference(body(path)),{href:path,oid});
+  assert.equal(gitReference(body(`/x/research/${project}?commit=${oid}#git`)),null);
+});
+
+test('native fixed navigation accepts Git and music hrefs with and without the legacy /v2 prefix',async()=>{
+  const source=readFileSync(new URL('./app.js',import.meta.url),'utf8');
+  const start=source.indexOf('async function openHubPath('),end=source.indexOf('\n}',start)+2;
+  const detailStart=source.indexOf('function detailForHubPath(path) {'),detailEnd=source.indexOf('\n}',detailStart)+2;
+  const detail=new Function(`return (${source.slice(detailStart,detailEnd)});`)(),calls=[];
+  const open=new Function('invoke','openDetail','detailForHubPath','navigateFrom','showNotice','friendlyError',`return (${source.slice(start,end)});`)(async()=>assert.fail('No external browser'),(...args)=>calls.push(args),detail,()=>{},()=>{},String);
+  const p='rp_'+'a'.repeat(32),oid='b'.repeat(40),base='c'.repeat(40),proposal='11111111-1111-4111-8111-111111111111';
+  for(const prefix of ['/v2','']){
+    calls.length=0;
+    await open(`${prefix}/research/${p}?commit=${oid}#git`);await open(`${prefix}/research/${p}?commit=${oid}&base=${base}#git`);await open(`${prefix}/research/${p}?gitProposal=${proposal}#git`);await open(`${prefix}/music/works/song-1`);
+    assert.deepEqual(calls.map(call=>[call[0],call[1]]),[['research_git_commit',[p,oid]],['research_git_compare',[p,oid,base]],['research_git_proposal',[p,proposal]],['music_work',['song-1']]],prefix);
+  }
+  calls.length=0;await open(`/x/research/${p}?commit=${oid}#git`);assert.equal(calls.length,0);
+});

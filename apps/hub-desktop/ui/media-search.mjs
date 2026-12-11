@@ -39,9 +39,15 @@ export function createMediaSearch({ fetchPage, changed, delay = 250, key = item 
     emit();
   }
   function search(query, filters = {}, immediate = false, scope = null) {
+    const previousScope = boundScope;
     boundScope = scope === null ? null : mediaScope(scope);
+    const nextScope = boundScope;
     clearTimeout(timer); const version = ++generation;
-    state = { query: query.trim(), filters: { ...filters }, items: [], total: 0, categories: [], offset: 0, hasMore: false, loading: true, error: null };
+    // 同じ検索語・絞り込み・範囲の開き直しは、前の結果を見せたまま取り直す（2026-11-22：動画が毎回 2〜3 秒骨組みだった）。
+    const same = state.query === query.trim() && JSON.stringify(state.filters) === JSON.stringify({ ...filters }) && sameScope(previousScope, nextScope) && !state.error;
+    state = same && state.items.length
+      ? { ...state, offset: 0, hasMore: false, loading: true, error: null }
+      : { query: query.trim(), filters: { ...filters }, items: [], total: 0, categories: [], offset: 0, hasMore: false, loading: true, error: null };
     if (state.query.length > 100 || state.query.split(/\s+/u).length > 8) {
       state.loading = false; state.error = new Error("検索語は100文字・8語以内で指定してください。"); emit(); return;
     }

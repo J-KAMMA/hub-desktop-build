@@ -24,14 +24,15 @@ test('the market view no longer reaches the removed affiliate and external-produ
 test('the market keeps the Commerce catalog and the Web-only market surfaces', () => {
   assert.match(app, /invoke\("commerce_catalog"/);
   assert.match(hubClient, /"market_tickets" => Some\("\/api\/market\/tickets"\)/);
-  for (const path of ['/v2/market/digital', '/v2/market/digital?view=articles', '/v2/market/tickets', '/v2/work']) assert.ok(html.includes(`data-market-web="${path}"`), path);
+  assert.equal(html.includes('data-market-web'), false);
+  assert.equal(html.includes('market-web-links'), false);
   const rail = [...html.matchAll(/<button class="nav-item icon-nav-item[^"]*" data-view="([a-z]+)"/g)].map((match) => match[1]);
-  assert.ok(rail.indexOf('market') > rail.indexOf('articles') && rail.indexOf('market') < rail.indexOf('browser') && rail.indexOf('browser') < rail.indexOf('ai'));
+  assert.deepEqual(rail.slice(0, 8), ['feed', 'search', 'notifications', 'messages', 'videos', 'music', 'market', 'browser']);
 });
 
 test('ticket cards show the venue, the date and the lowest yen price, and open the Web market', async () => {
   const start = app.indexOf('let marketTicketsBusy = false;');
-  const end = app.indexOf('for (const button of document.querySelectorAll("[data-market-web]"))', start);
+  const end = app.indexOf('// マーケットの下の「ほかの売り場（Webで開く）」は無い', start);
   assert.ok(start >= 0 && end > start);
   const {window} = new JSDOM('<p id="market-tickets-state"></p><div id="market-tickets"></div>');
   const opened = [], calls = [];
@@ -50,11 +51,11 @@ test('ticket cards show the venue, the date and the lowest yen price, and open t
   assert.equal(cards.length, 1);
   assert.match(cards[0].textContent, /夜の部\|概要\|会場\|.*\|¥3,000〜/u);
   cards[0].onclick();
-  assert.equal(JSON.stringify(opened), JSON.stringify(['/v2/market/tickets']));
+  assert.equal(JSON.stringify(opened), JSON.stringify(['/market/tickets']));
   assert.equal(window.document.querySelector('#market-tickets-state').textContent, '');
 });
 
 test('Commerce digital and pickup products are listed read-only and open the Web market', () => {
   assert.match(app, /filter\(\(p\) => \["digital", "pickup"\]\.includes\(p\.fulfillmentType\)\)/);
-  assert.match(app, /openHubWebPath\(p\.fulfillmentType === "digital" \? "\/v2\/market\/digital" : "\/v2\/market\/products"\)/);
+  assert.match(app, /openHubWebPath\(p\.fulfillmentType === "digital" \? "\/market\/digital" : "\/market\/products"\)/);
 });

@@ -16,23 +16,39 @@ function mount(t, options = {}, route = { page: 'home' }, extra = {}) {
 }
 const labels = host => [...host.querySelectorAll('.sidebar-context-item')].map(node => node.textContent);
 
-test('roots are ホーム, ショート, フォロー中 (the followed profiles) and ライブラリ (後で見る, 再生リスト, 履歴, 自分の動画)', t => {
+test('signed in: ホーム, ショート, フォロー中 (followed profiles under it), then the non-clickable 自分 label and its four rows; no ライブラリ', t => {
   const f = mount(t, { channels, signedIn: true });
-  assert.deepEqual([...f.host.querySelectorAll('.sidebar-tree-root')].map(node => node.textContent), ['ホーム', 'ショート', 'フォロー中', 'ライブラリ']);
-  assert.deepEqual(labels(f.host), ['ホーム', 'ショート', 'フォロー中', '朝のテック', 'まんぷく食堂', '宇宙のはなし', 'ライブラリ', 'あとで見る', '再生リスト', '履歴', '自分の動画']);
+  assert.deepEqual([...f.host.querySelectorAll('.sidebar-tree-root')].map(node => node.textContent), ['ホーム', 'ショート', 'フォロー中']);
+  assert.deepEqual(labels(f.host), ['ホーム', 'ショート', 'フォロー中', '朝のテック', 'まんぷく食堂', '宇宙のはなし', 'あとで見る', '再生リスト', '履歴', '自分の動画']);
+  const heads = [...f.host.querySelectorAll('.sidebar-tree-group-label')];
+  assert.deepEqual(heads.map(node => node.textContent), ['自分']);
+  assert.notEqual(heads[0].tagName, 'BUTTON');
+  assert.equal(heads[0].classList.contains('sidebar-context-item'), false, 'the label is not a row');
+  assert.equal(heads[0].onclick, null);
+  heads[0].click();
+  assert.deepEqual(f.gone, [], 'pressing 自分 reports nothing');
+  assert.equal(f.host.textContent.includes('ライブラリ'), false);
+  assert.deepEqual([...f.host.querySelectorAll('[data-route]')].map(node => node.dataset.route).filter(key => !key.startsWith('channel:')), ['home', 'shorts', 'subscriptions', 'later', 'playlists', 'history', 'studio']);
+  assert.equal(f.host.querySelectorAll('.sidebar-tree-children[aria-label="自分"] .sidebar-nav-row svg.sidebar-icon').length, 4);
 });
 
-test('without an account there is no フォロー中 root; without an upload path there is no 自分の動画', t => {
-  const f = mount(t, { channels, signedIn: false, canUpload: false });
-  assert.deepEqual(labels(f.host), ['ホーム', 'ショート', 'ライブラリ', 'あとで見る', '再生リスト', '履歴']);
+test('signed out: only ホーム and ショート; no フォロー中, no 自分 label or rows, no ライブラリ', t => {
+  const f = mount(t, { channels, signedIn: false });
+  assert.deepEqual(labels(f.host), ['ホーム', 'ショート']);
+  assert.equal(f.host.querySelectorAll('.sidebar-tree-group-label').length, 0);
+  assert.equal(f.host.textContent.includes('ライブラリ'), false);
 });
 
-test('an empty channel branch carries one quiet note, by status, and no invented channel', t => {
-  const read = status => mount(t, { channels: [], signedIn: true, channelsStatus: status }).host.querySelector('.sidebar-tree-note').textContent;
-  assert.equal(read('done'), 'まだフォローしていません');
+test('signed in without an upload path: 自分 has no 自分の動画', t => {
+  assert.deepEqual(labels(mount(t, { signedIn: true, canUpload: false }).host).slice(-3), ['あとで見る', '再生リスト', '履歴']);
+});
+
+test('an empty channel branch carries a quiet note only while loading or failed, and no invented channel', t => {
+  const read = status => mount(t, { channels: [], signedIn: true, channelsStatus: status }).host.querySelector('.sidebar-tree-note')?.textContent ?? null;
+  assert.equal(read('done'), null);
   assert.equal(read('loading'), '読み込み中…');
   assert.equal(read('failed'), '読み込めませんでした');
-  const note = mount(t, { channels: [], signedIn: true }).host.querySelector('.sidebar-tree-note');
+  const note = mount(t, { channels: [], signedIn: true, channelsStatus: 'loading' }).host.querySelector('.sidebar-tree-note');
   assert.ok(note.classList.contains('is-tree-first') && note.classList.contains('is-tree-last'), 'a lone note is both ends of its line');
   assert.equal(mount(t, { channels, signedIn: true }).host.querySelector('.sidebar-tree-note'), null);
 });
@@ -63,7 +79,7 @@ test('pressing a row only reports the route; the column is not rebuilt and only 
   assert.deepEqual([...f.host.querySelectorAll('.on')].map(node => node.textContent), ['ショート']);
 });
 
-test('selection follows the route on first paint, and the ライブラリ root and 後で見る never both light up', t => {
+test('selection follows the route on first paint; one row only', t => {
   assert.deepEqual([...mount(t, { channels, signedIn: true }, { page: 'history' }).host.querySelectorAll('.on')].map(node => node.textContent), ['履歴']);
   const later = mount(t, { channels, signedIn: true }, { page: 'later' });
   assert.deepEqual([...later.host.querySelectorAll('.on')].map(node => node.textContent), ['あとで見る']);

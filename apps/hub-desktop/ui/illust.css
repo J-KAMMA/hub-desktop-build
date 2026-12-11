@@ -1,0 +1,81 @@
+/* 作品ギャラリー・閲覧・投稿（docs/hub-illustration/DESIGN.md 5）。色と寸法は tokens.css の意味トークンだけ。字で説明せず、枚数・札・配置で伝える。 */
+
+#view-illust .illust-gallery{display:grid;gap:var(--space-3);min-width:0}
+.illust-head{display:flex;flex-wrap:wrap;align-items:center;gap:var(--space-2) var(--space-4);min-width:0}
+.illust-tabs{display:flex;gap:var(--space-1)}
+.illust-tab,.illust-back,.illust-more,.illust-choice-btn,.illust-act,.illust-viewer-mode,.illust-tag{border:1px solid var(--line);background:var(--panel);color:var(--text);border-radius:var(--radius-pill);padding:var(--space-1) var(--space-3);font-size:var(--type-footnote);cursor:pointer;min-height:32px}
+.illust-tab[aria-selected="true"],.illust-choice-btn[aria-checked="true"],.illust-act[aria-pressed="true"]{border-color:var(--emphasis);color:var(--emphasis);font-weight:var(--weight-bold)}
+.illust-heading{margin:0;font-size:var(--type-headline)}
+.illust-toggles{display:flex;flex-wrap:wrap;gap:var(--space-3);margin-inline-start:auto;font-size:var(--type-footnote);color:var(--muted)}
+.illust-toggle{display:inline-flex;align-items:center;gap:var(--space-1);cursor:pointer}
+.illust-head :is(.illust-toggle,.illust-back,.illust-heading,.illust-tabs)[hidden]{display:none}
+
+/* 固定の正方形の格子。列は 480 未満 2、768 未満 3、1200 未満 4、以上 6（幅は枠でなく窓に合わせ、JS が --illust-cols を入れる）。 */
+.illust-grid{display:grid;grid-template-columns:repeat(var(--illust-cols,2),minmax(0,1fr));gap:var(--space-3);min-width:0}
+.illust-cell{display:grid;gap:var(--space-1);min-width:0;padding:0;border:0;background:none;color:var(--text);text-align:start;cursor:pointer}
+.illust-thumb{position:relative;display:block;aspect-ratio:1/1;overflow:hidden;border-radius:var(--radius-md);background:var(--surface-sunken);border:1px solid var(--divider)}
+.illust-thumb-restricted{display:grid;place-items:center;background:var(--panel)}
+.illust-lock{font-size:var(--type-headline)}
+.illust-restricted-note{margin:0;color:var(--muted);font-size:var(--type-footnote)}
+.illust-choice-label{align-self:center;color:var(--muted);font-size:var(--type-footnote)}
+.illust-img{display:block;width:100%;height:100%;object-fit:cover}
+.illust-badges{position:absolute;inset:var(--space-1) var(--space-1) auto auto;display:flex;gap:var(--space-1)}
+.illust-badge{background:var(--panel);color:var(--text);border:1px solid var(--divider);border-radius:var(--radius-pill);padding:0 var(--space-2);font-size:var(--type-caption);line-height:20px;font-weight:var(--weight-bold)}
+.illust-badges-inline{position:static;display:inline-flex;margin-inline-start:var(--space-2)}
+.illust-title{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-subhead)}
+.illust-author{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:var(--type-caption);color:var(--muted)}
+.illust-note{color:var(--muted);font-size:var(--type-footnote);margin:0}
+
+/* 閲覧。縦に流す／1枚ずつ。 */
+.illust-viewer{position:fixed;inset:0;z-index:40;display:grid;grid-template-rows:auto minmax(0,1fr);background:var(--bg);color:var(--text);overflow:auto;outline:none}
+.illust-viewer[hidden]{display:none}
+.illust-viewer-bar{position:sticky;top:0;z-index:2;display:flex;align-items:center;gap:var(--space-3);padding:var(--space-2) var(--space-4);background:var(--panel);border-bottom:1px solid var(--divider)}
+.illust-viewer-close{border:0;background:none;color:var(--text);cursor:pointer;width:32px;height:32px}
+.illust-viewer-close svg{width:20px;height:20px}
+.illust-viewer-count{margin-inline-end:auto;color:var(--muted);font-size:var(--type-footnote)}
+.illust-stage{position:relative;display:grid;justify-items:center;gap:var(--space-2);padding:var(--space-3) 0;min-width:0}
+.illust-page{display:block;max-width:100%;height:auto}
+.illust-viewer[data-mode="single"] .illust-stage{min-height:70vh;align-content:center}
+.illust-viewer[data-mode="single"] .illust-page{max-height:80vh;width:auto;object-fit:contain}
+.illust-half{position:absolute;top:0;bottom:0;width:50%;border:0;background:none;cursor:pointer}
+.illust-half-prev{left:0}
+.illust-half-next{right:0}
+.illust-info{display:grid;gap:var(--space-2);padding:var(--space-4);max-width:720px;width:100%;margin-inline:auto;box-sizing:border-box;min-width:0}
+.illust-info-title{margin:0;font-size:var(--type-headline)}
+.illust-info-author{display:flex;flex-wrap:wrap;align-items:center}
+.illust-author-link{border:0;background:none;color:var(--text);font-weight:var(--weight-bold);cursor:pointer;padding:0}
+.illust-caption{margin:0;white-space:pre-wrap;overflow-wrap:anywhere}
+.illust-tags,.illust-actions{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.illust-more-by{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--space-2)}
+.illust-more-by[hidden]{display:none}
+.illust-mini{aspect-ratio:1/1;padding:0;border:1px solid var(--divider);border-radius:var(--radius-sm);overflow:hidden;background:var(--surface-sunken);cursor:pointer}
+
+/* 投稿の画面。 */
+.illust-composer{display:grid;gap:var(--space-3);min-width:0;padding:var(--space-4)}
+.illust-pages{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.illust-page-cell,.illust-add{position:relative;width:96px;height:96px;border:1px solid var(--divider);border-radius:var(--radius-sm);overflow:hidden;background:var(--surface-sunken);flex:none}
+.illust-add{display:grid;place-items:center;color:var(--text);cursor:pointer;border-style:dashed}
+.illust-add svg{width:24px;height:24px}
+.illust-page-cell[data-state="uploading"]{opacity:.55}
+.illust-page-preview{display:block;width:100%;height:100%;object-fit:cover}
+.illust-page-tools{position:absolute;inset:auto 0 0 0;display:flex;justify-content:space-between;background:var(--panel);border-top:1px solid var(--divider)}
+.illust-page-btn{border:0;background:none;color:var(--text);cursor:pointer;width:28px;height:28px;padding:0}
+.illust-page-btn:disabled{color:var(--muted);cursor:default}
+.illust-page-btn svg{width:14px;height:14px}
+.illust-title-input,.illust-caption-input,.illust-tags-input,.illust-cover{width:100%;box-sizing:border-box;border:1px solid var(--line);border-radius:var(--radius-control);background:var(--panel);color:var(--text);padding:var(--space-2) var(--space-3);font:inherit}
+.illust-choices{display:grid;gap:var(--space-2)}
+.illust-choice{display:flex;flex-wrap:wrap;gap:var(--space-2)}
+.illust-ack{display:inline-flex;align-items:center;gap:var(--space-2)}
+.illust-ack[hidden]{display:none}
+.illust-details{display:grid;gap:var(--space-2)}
+.illust-details>summary{cursor:pointer;color:var(--muted)}
+.illust-details[open]>summary{margin-bottom:var(--space-2)}
+.illust-cover-row{display:flex;align-items:center;gap:var(--space-2)}
+.illust-cover{width:auto}
+.illust-composer-foot{display:flex;align-items:center;justify-content:flex-end;gap:var(--space-3)}
+.illust-composer-note{color:var(--muted);font-size:var(--type-footnote);margin-inline-end:auto}
+.illust-publish:disabled{opacity:.45;cursor:default}
+#illust-compose-dialog{width:min(560px,calc(100vw - 24px));max-height:calc(100vh - 24px);padding:0;border:1px solid var(--divider);border-radius:var(--radius-lg);background:var(--bg);color:var(--text)}
+
+/* 設定の年齢確認。 */
+.illust-age{display:flex;align-items:center;gap:var(--space-2)}

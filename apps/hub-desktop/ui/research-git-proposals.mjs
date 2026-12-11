@@ -20,7 +20,7 @@ export function researchGitProposals(target,{projectId,proposalId},options={}){
  const valid=()=>active&&storage.gitProposals===memory;
  const notice=value=>{const n=node(d,'p',value,'meta');n.setAttribute('role','status');return n;};
  const button=(label,run,disabled=false)=>{const n=node(d,'button',label,'head-action');n.type='button';n.disabled=disabled;n.onclick=()=>{if(valid()&&!n.disabled)void run();};return n;};
- const link=(label,proposal)=>{const n=node(d,'a',label),path=`/v2/research/${encodeURIComponent(projectId)}?gitProposal=${proposal}#git`;n.href=path;n.onclick=e=>{if(options.openWeb){e.preventDefault();if(valid())options.openWeb(path);}};return n;};
+ const link=(label,proposal)=>{const n=node(d,'a',label),path=`/research/${encodeURIComponent(projectId)}?gitProposal=${proposal}#git`;n.href=path;n.onclick=e=>{if(options.openWeb){e.preventDefault();if(valid())options.openWeb(path);}};return n;};
  const subscribe=entry=>{entry.syncs??=new Set();entry.syncs.add(render);subscriptions.add(entry);};
  function entryFor(map,key){const entry=map.get(key)??{};map.set(key,entry);subscribe(entry);return entry;}
  function sync(entry){for(const update of entry.syncs??[])update();}

@@ -1,3 +1,12 @@
+// ../../hub/lib/hub-legacy-path.mjs
+function withoutV2Prefix(path) {
+  if (typeof path !== "string") return path;
+  const match = /^\/v2(\/[^]*|[?#][^]*)?$/.exec(path);
+  if (!match) return path;
+  const rest = match[1] ?? "";
+  return rest.startsWith("/") ? rest : `/${rest}`;
+}
+
 // ../../hub/lib/hub-network-client.ts
 function normalizeHubOrigin(value) {
   if (typeof value !== "string" || value.length > 512) throw Error("Hub\u306EURL\u3092\u78BA\u8A8D\u3057\u3066\u304F\u3060\u3055\u3044\u3002");
@@ -27,7 +36,7 @@ async function parseResearchForkPackage(input, origin, id) {
   origin = normalizeHubOrigin(origin);
   researchForkPackagePath(id);
   const raw = record(input, ["protocol", "project", "href", "snapshotHash", "documents"]);
-  if (raw.protocol !== "hub.research-fork.v1" || raw.href !== `${origin}/v2/research/${id}` || !Array.isArray(raw.documents) || raw.documents.length > 20) return invalid();
+  if (raw.protocol !== "hub.research-fork.v1" || typeof raw.href !== "string" || !raw.href.startsWith(origin) || withoutV2Prefix(raw.href.slice(origin.length)) !== `/research/${id}` || !Array.isArray(raw.documents) || raw.documents.length > 20) return invalid();
   const p = record(raw.project, ["id", "title", "description", "license", "status", "updatedAt"]);
   if (p.id !== id || !["draft", "active", "paused", "completed"].includes(String(p.status))) return invalid();
   const project = { id, title: text(p.title, 240, 3), description: text(p.description, 5e3), license: p.license === null ? null : text(p.license, 200, 1), status: p.status, updatedAt: text(p.updatedAt, 64, 1) };

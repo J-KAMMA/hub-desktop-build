@@ -5,7 +5,8 @@ use super::*;
 use std::{cell::Cell, future::ready};
 
 const RECIPIENT: &str = "0x1111111111111111111111111111111111111111";
-const MAINNETS: [u64; 6] = [43_114, 137, 1, 8_453, 42_161, 10];
+// The last nine are the RealDEX swap chains added 2026-12-03, HyperEVM (2026-12-07) and the tier-1 EVM chains (2026-12-07); order follows CHAINS.
+const MAINNETS: [u64; 21] = [43_114, 137, 1, 8_453, 42_161, 10, 130, 480, 42_220, 7_777_777, 143, 59_144, 57_073, 100, 999, 56, 146, 5_000, 534_352, 80_094, 1_329];
 const TESTNETS: [u64; 4] = [43_113, 1_001, 80_002, 84_532];
 
 fn throwaway_key() -> SigningKey {
@@ -70,7 +71,7 @@ fn allowlist_has_the_requested_mainnets_with_avalanche_as_default() {
     assert_eq!(ids.len(), CHAINS.len());
     assert_eq!(chain_info(43_114).unwrap().symbol, "AVAX");
     assert_eq!(chain_info(137).unwrap().symbol, "POL");
-    assert!(chain_info(56).is_none());
+    assert!(chain_info(250).is_none());
     assert!(chain_info(0).is_none());
 }
 
@@ -92,12 +93,12 @@ fn only_mainnets_are_selectable_until_the_developer_setting_is_on() {
 fn selection_is_validated_against_the_allowlist() {
     let settings = WalletSettings::DEFAULT;
     for id in MAINNETS { assert_eq!(settings.select(id).unwrap().chain_id, id); }
-    for id in [0u64, 56, 999, 80_002, 43_113, u64::MAX] {
+    for id in [0u64, 251, 250, 80_002, 43_113, u64::MAX] {
         assert_eq!(settings.select(id).unwrap_err(), "wallet_chain_unsupported", "{id}");
     }
     let developer = settings.with_developer(true);
     for id in TESTNETS { assert_eq!(developer.select(id).unwrap().chain_id, id); }
-    assert_eq!(developer.select(999).unwrap_err(), "wallet_chain_unsupported");
+    assert_eq!(developer.select(250).unwrap_err(), "wallet_chain_unsupported");
     // Turning the developer setting off cannot leave a testnet selected.
     let on_testnet = developer.select(80_002).unwrap();
     assert_eq!(on_testnet.with_developer(false), WalletSettings::DEFAULT);
@@ -109,7 +110,7 @@ fn stored_settings_are_normalized_when_read() {
     assert_eq!(WalletSettings::parse(r#"{"chainId":137,"developer":false}"#).chain_id, 137);
     assert_eq!(WalletSettings::parse(r#"{"chainId":80002,"developer":true}"#).chain_id, 80_002);
     // A testnet without the developer setting, an unknown chain, junk and extra fields all fall back.
-    for text in [r#"{"chainId":80002,"developer":false}"#, r#"{"chainId":56,"developer":true}"#, "not json", "", "{}",
+    for text in [r#"{"chainId":80002,"developer":false}"#, r#"{"chainId":251,"developer":true}"#, "not json", "", "{}",
         r#"{"chainId":137,"developer":false,"rpc":"https://evil.invalid"}"#, r#"{"chainId":"137","developer":false}"#] {
         assert_eq!(WalletSettings::parse(text).chain_id, DEFAULT_CHAIN, "{text}");
     }
@@ -141,7 +142,7 @@ fn in_memory_selection_follows_update_and_failure_does_not_change_it() {
     assert_eq!(current_chain(), DEFAULT_CHAIN);
     assert_eq!(select_chain(137).unwrap()["chainId"], 137);
     assert_eq!(current_chain(), 137);
-    assert_eq!(select_chain(56).unwrap_err(), "wallet_chain_unsupported");
+    assert_eq!(select_chain(250).unwrap_err(), "wallet_chain_unsupported");
     assert_eq!(current_chain(), 137);
     assert_eq!(set_developer(true).unwrap()["developer"], true);
     assert_eq!(select_chain(80_002).unwrap()["chainId"], 80_002);
@@ -154,7 +155,7 @@ fn a_request_for_another_chain_is_never_switched_silently() {
     assert!(require_chain_selected(43_114, 43_114).is_ok());
     assert_eq!(require_chain_selected(43_114, 137).unwrap_err(), "wallet_chain_switch_required:137");
     assert_eq!(require_chain_selected(137, 43_114).unwrap_err(), "wallet_chain_switch_required:43114");
-    assert_eq!(require_chain_selected(43_114, 56).unwrap_err(), "wallet_chain_unsupported");
+    assert_eq!(require_chain_selected(43_114, 250).unwrap_err(), "wallet_chain_unsupported");
     assert_eq!(require_chain_selected(43_114, 0).unwrap_err(), "wallet_chain_unsupported");
 }
 
@@ -167,16 +168,115 @@ fn typed_data_domain_chain_must_match_the_selected_chain() {
     assert_eq!(typed_data_chain(&json!({"domain": {"name": "x"}})).unwrap(), None);
     assert!(typed_data_chain(&typed(json!("not a number"))).is_err());
     assert_eq!(typed_data_chain(&typed(json!("0x010000000000000000"))).unwrap_err(), "wallet_chain_unsupported");
-    assert_eq!(ensure_typed_data_chain(&typed(json!(56))).unwrap_err(), "wallet_chain_unsupported");
+    assert_eq!(ensure_typed_data_chain(&typed(json!(250))).unwrap_err(), "wallet_chain_unsupported");
 }
 
 #[test]
 fn rpc_candidates_are_ordered_and_the_environment_override_is_exclusive() {
     let avalanche = chain_rpcs(43_114).unwrap();
-    assert_eq!(avalanche.len(), 2);
+    assert_eq!(avalanche.len(), 4);
     assert!(avalanche[0].contains("api.avax.network"));
+    assert!(avalanche.iter().all(|url| url.starts_with("https://")));
     assert_eq!(chain_rpcs(137).unwrap().len(), 1);
-    assert_eq!(chain_rpcs(56).unwrap_err(), "wallet_chain_unsupported");
+    assert_eq!(chain_rpcs(250).unwrap_err(), "wallet_chain_unsupported");
+}
+
+#[test]
+fn rate_limit_answers_are_recognised_and_other_errors_are_not() {
+    assert!(is_rate_limited("rpc_rate_limited"));
+    assert!(is_rate_limited("rpc:You reached Public endpoint rate limit, please upgrade to a paid plan"));
+    assert!(is_rate_limited("rpc:Too Many Requests"));
+    assert!(!is_rate_limited("rpc_unreachable"));
+    assert!(!is_rate_limited("rpc:execution reverted"));
+    assert!(!is_rate_limited("wallet_chain_mismatch"));
+    // The message text only counts when it came from a JSON-RPC error.
+    assert!(!is_rate_limited("something about a rate limit"));
+}
+
+#[test]
+fn cooled_endpoints_move_to_the_back_for_a_while_and_are_never_dropped() {
+    let now = Instant::now();
+    let list = || vec!["a".to_owned(), "b".to_owned(), "c".to_owned()];
+    let mut cooldowns = Cooldowns::default();
+    assert_eq!(cooldowns.order(list(), now), ["a", "b", "c"]);
+    cooldowns.mark("a", now);
+    assert_eq!(cooldowns.order(list(), now + Duration::from_secs(1)), ["b", "c", "a"]);
+    cooldowns.mark("b", now);
+    assert_eq!(cooldowns.order(list(), now + Duration::from_secs(1)), ["c", "a", "b"]);
+    cooldowns.mark("c", now);
+    assert_eq!(cooldowns.order(list(), now + Duration::from_secs(1)), ["a", "b", "c"], "all cooled: still all tried");
+    assert_eq!(cooldowns.order(list(), now + RATE_LIMIT_BACKOFF + Duration::from_secs(1)), ["a", "b", "c"]);
+    assert!(cooldowns.0.is_empty());
+}
+
+type Fake = std::collections::HashMap<&'static str, Result<(&'static str, &'static str), &'static str>>;
+
+/// Fake providers: each maps to Ok((chainId, answer)) or Err(error text).
+async fn fake_read(chain_id: u64, providers: &Fake, order: &[&'static str]) -> (Result<Value, String>, Vec<(String, String)>, Vec<String>) {
+    let log = std::cell::RefCell::new(Vec::new());
+    let failed = std::cell::RefCell::new(Vec::new());
+    let result = read_rpc_from(chain_id, order.iter().map(|name| (*name).to_owned()).collect(), "eth_getBalance", json!(["0x1", "latest"]), |endpoint, method, _| {
+        log.borrow_mut().push((endpoint.clone(), method.clone()));
+        ready(match providers[endpoint.as_str()] {
+            Ok((chain, answer)) => Ok(json!(if method == "eth_chainId" { chain } else { answer })),
+            Err(error) => Err(error.to_owned()),
+        })
+    }, |endpoint, error| if is_rate_limited(error) { failed.borrow_mut().push(endpoint.to_owned()) }).await;
+    (result, log.into_inner(), failed.into_inner())
+}
+
+#[tokio::test]
+async fn a_rate_limited_provider_does_not_fail_a_read_when_another_answers() {
+    for limited in ["rpc_rate_limited", "rpc:You reached Public endpoint rate limit, please upgrade"] {
+        let providers: Fake = [("a", Err(limited)), ("b", Ok(("0xa86a", "0x10")))].into();
+        let (result, log, failed) = fake_read(43_114, &providers, &["a", "b"]).await;
+        assert_eq!(result.unwrap(), json!("0x10"), "{limited}");
+        assert_eq!(failed, ["a"]);
+        assert_eq!(log.last().unwrap(), &("b".to_owned(), "eth_getBalance".to_owned()));
+    }
+    // The limit may hit on the second call, after the chainId check passed.
+    let providers: Fake = [("a", Ok(("0xa86a", "0x10"))), ("b", Ok(("0xa86a", "0x20")))].into();
+    let (result, _, _) = fake_read(43_114, &providers, &["a", "b"]).await;
+    assert_eq!(result.unwrap(), json!("0x10"));
+}
+
+#[tokio::test]
+async fn a_provider_that_fails_after_the_chain_check_falls_through_to_the_next() {
+    let calls = std::cell::RefCell::new(Vec::new());
+    let result = read_rpc_from(43_114, vec!["a".into(), "b".into()], "eth_getBalance", json!([]), |endpoint, method, _| {
+        calls.borrow_mut().push((endpoint.clone(), method.clone()));
+        ready(match (endpoint.as_str(), method.as_str()) {
+            (_, "eth_chainId") => Ok(json!("0xa86a")),
+            ("a", _) => Err("rpc:You reached Public endpoint rate limit".to_owned()),
+            _ => Ok(json!("0x7")),
+        })
+    }, |_, _| {}).await;
+    assert_eq!(result.unwrap(), json!("0x7"));
+    assert_eq!(calls.borrow().len(), 4);
+}
+
+#[tokio::test]
+async fn a_read_fails_closed_when_every_provider_fails_or_has_the_wrong_chain_id() {
+    let providers: Fake = [("a", Err("rpc_rate_limited")), ("b", Err("rpc:You reached Public endpoint rate limit"))].into();
+    let (result, _, failed) = fake_read(43_114, &providers, &["a", "b"]).await;
+    assert_eq!(result.unwrap_err(), "rpc:You reached Public endpoint rate limit");
+    assert_eq!(failed, ["a", "b"]);
+
+    let providers: Fake = [("a", Ok(("0x1", "0x99"))), ("b", Ok(("0x89", "0x99")))].into();
+    let (result, log, _) = fake_read(43_114, &providers, &["a", "b"]).await;
+    assert_eq!(result.unwrap_err(), "wallet_chain_mismatch");
+    assert!(log.iter().all(|(_, method)| method == "eth_chainId"), "no balance is read from a wrong-chain provider");
+
+    let (result, _, _) = fake_read(43_114, &Fake::new(), &[]).await;
+    assert_eq!(result.unwrap_err(), "rpc_unreachable");
+}
+
+#[tokio::test]
+async fn a_wrong_chain_id_provider_is_ignored_when_a_correct_one_answers() {
+    let providers: Fake = [("a", Ok(("0x1", "0xdead"))), ("b", Ok(("0xa86a", "0x5")))].into();
+    let (result, log, _) = fake_read(43_114, &providers, &["a", "b"]).await;
+    assert_eq!(result.unwrap(), json!("0x5"));
+    assert!(!log.contains(&("a".to_owned(), "eth_getBalance".to_owned())));
 }
 
 #[tokio::test]
@@ -289,4 +389,118 @@ fn known_tokens_are_only_on_allowlisted_mainnets_with_well_formed_addresses() {
     assert_eq!(on(137), ["JPYC"]);
     assert_eq!(on(1), ["JPYC"]);
     assert!(on(8_453).is_empty());
+}
+
+// ---- all-networks portfolio (read-only)
+
+const PORTFOLIO_ADDRESS: &str = "0x1111111111111111111111111111111111111111";
+
+fn mainnet_chains() -> Vec<&'static ChainInfo> {
+    selectable_chains(WalletSettings::DEFAULT).collect()
+}
+
+#[tokio::test]
+async fn a_dead_chain_is_one_error_entry_and_the_others_still_answer() {
+    let cache = Mutex::new(None);
+    let result = portfolio_with(PORTFOLIO_ADDRESS, mainnet_chains(), &cache, Duration::from_secs(5), |chain_id, method, _| ready(match (chain_id, method) {
+        (137, _) => Err("rpc_unreachable".to_owned()),
+        (_, "eth_getBalance") => Ok(json!("0xde0b6b3a7640000")),
+        (_, _) => Ok(json!(format!("0x{:064x}", 7u8))),
+    })).await.unwrap();
+    let chains = result["chains"].as_array().unwrap();
+    let ids: Vec<u64> = chains.iter().map(|chain| chain["chainId"].as_u64().unwrap()).collect();
+    assert_eq!(ids, MAINNETS, "allowlist order, testnets absent");
+    let polygon = &chains[1];
+    assert_eq!(polygon["native"]["error"], "rpc_unreachable");
+    assert_eq!(polygon["tokens"][0]["error"], "rpc_unreachable", "tokens of a dead chain are not read separately");
+    let avalanche = &chains[0];
+    assert_eq!(avalanche["native"]["balanceWei"], "1000000000000000000");
+    assert_eq!(avalanche["tokens"][0]["balanceRaw"], "7");
+    assert!(chains[3]["tokens"].as_array().unwrap().is_empty(), "Base has no known token");
+    assert_eq!(chains.iter().filter(|chain| chain["native"].get("error").is_some()).count(), 1);
+}
+
+#[tokio::test]
+async fn a_token_failure_stays_on_its_own_row() {
+    let cache = Mutex::new(None);
+    let result = portfolio_with(PORTFOLIO_ADDRESS, vec![chain_info(137).unwrap()], &cache, Duration::from_secs(5), |_, method, _| ready(match method {
+        "eth_getBalance" => Ok(json!("0x1")),
+        _ => Err("rpc_bad_response".to_owned()),
+    })).await.unwrap();
+    let chain = &result["chains"][0];
+    assert_eq!(chain["native"]["balanceWei"], "1");
+    assert_eq!(chain["tokens"][0]["error"], "rpc_bad_response");
+    assert!(chain["tokens"][0].get("balanceRaw").is_none());
+}
+
+#[tokio::test]
+async fn complete_chains_are_cached_for_the_ttl_and_failed_ones_are_read_again() {
+    let cache = Mutex::new(None);
+    let calls = Cell::new(0u32);
+    let fail_polygon = Cell::new(true);
+    let chains = || vec![chain_info(43_114).unwrap(), chain_info(137).unwrap()];
+    let read = |chain_id: u64, method: &'static str, _: Value| {
+        calls.set(calls.get() + 1);
+        ready(match (chain_id, method) {
+            (137, _) if fail_polygon.get() => Err("rpc_unreachable".to_owned()),
+            (_, "eth_getBalance") => Ok(json!("0x5")),
+            _ => Ok(json!(format!("0x{:064x}", 1u8))),
+        })
+    };
+    portfolio_with(PORTFOLIO_ADDRESS, chains(), &cache, Duration::from_secs(5), &read).await.unwrap();
+    let first = calls.get();
+    assert_eq!(first, 2 + 1, "Avalanche: balance + JPYC; Polygon: balance only (it failed)");
+    fail_polygon.set(false);
+    let second = portfolio_with(PORTFOLIO_ADDRESS, chains(), &cache, Duration::from_secs(5), &read).await.unwrap();
+    assert_eq!(calls.get() - first, 2, "Avalanche came from the cache; Polygon was read again");
+    assert_eq!(second["chains"][1]["native"]["balanceWei"], "5");
+    portfolio_with(&PORTFOLIO_ADDRESS.to_uppercase().replace("0X", "0x"), chains(), &cache, Duration::from_secs(5), &read).await.unwrap();
+    assert_eq!(calls.get() - first, 2, "the address key is case-insensitive; everything is cached now");
+    let mut store = PortfolioCache::default();
+    let now = Instant::now();
+    store.put(PORTFOLIO_ADDRESS, 1, now, json!({}));
+    assert!(store.get(PORTFOLIO_ADDRESS, 1, now + PORTFOLIO_CACHE_TTL - Duration::from_secs(1)).is_some());
+    assert!(store.get(PORTFOLIO_ADDRESS, 1, now + PORTFOLIO_CACHE_TTL + Duration::from_secs(1)).is_none());
+    assert!(store.get("0x2222222222222222222222222222222222222222", 1, now).is_none());
+}
+
+#[tokio::test]
+async fn at_most_four_chains_are_read_at_once_and_a_slow_chain_times_out_alone() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    let cache = Mutex::new(None);
+    let (active, peak) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let result = portfolio_with(PORTFOLIO_ADDRESS, mainnet_chains(), &cache, Duration::from_millis(200), |chain_id, method, _| {
+        let (active, peak) = (&active, &peak);
+        async move {
+            if method == "eth_getBalance" {
+                struct Guard<'a>(&'a AtomicUsize);
+                impl Drop for Guard<'_> {
+                    fn drop(&mut self) {
+                        self.0.fetch_sub(1, Ordering::SeqCst);
+                    }
+                }
+                let now = active.fetch_add(1, Ordering::SeqCst) + 1;
+                let _guard = Guard(active);
+                peak.fetch_max(now, Ordering::SeqCst);
+                tokio::time::sleep(Duration::from_millis(if chain_id == 10 { 2_000 } else { 20 })).await;
+                return Ok(json!("0x1"));
+            }
+            Ok(json!(format!("0x{:064x}", 2u8)))
+        }
+    }).await.unwrap();
+    assert!(peak.load(Ordering::SeqCst) <= PORTFOLIO_CONCURRENCY, "peak {}", peak.load(Ordering::SeqCst));
+    assert!(peak.load(Ordering::SeqCst) > 1, "chains are read in parallel");
+    let chains = result["chains"].as_array().unwrap();
+    assert_eq!(chains.len(), MAINNETS.len());
+    let timed_out: Vec<u64> = chains.iter().filter(|chain| chain["native"]["error"] == "rpc_timeout").map(|chain| chain["chainId"].as_u64().unwrap()).collect();
+    assert_eq!(timed_out, [10]);
+}
+
+#[test]
+fn the_portfolio_entry_point_only_reads_and_never_switches_the_chain() {
+    let source = include_str!("desktop_wallet.rs");
+    let start = source.find("pub async fn portfolio(").unwrap();
+    let end = start + source[start..].find("\n}\n").unwrap();
+    let body = &source[start..end];
+    assert!(!body.contains("update_settings") && !body.contains("select_chain"), "{body}");
 }

@@ -1,3 +1,5 @@
+use std::{env, fs, path::{Path, PathBuf}};
+
 fn main() {
     for source in ["../scripts/build-content-share.mjs", "../../hub/lib/content-share.ts", "../../hub/lib/social-post-limits.ts", "../../hub/lib/research-workspace.ts"] { println!("cargo:rerun-if-changed={source}"); }
     assert!(std::process::Command::new("node").arg("../scripts/build-content-share.mjs").status().expect("bundle public share reference").success(), "public share reference bundle failed");
@@ -43,6 +45,7 @@ fn main() {
         .arg("../scripts/build-research-public-package.mjs")
         .status().expect("bundle the shared public research package contract");
     assert!(public_package.success(), "shared public research package contract bundle failed");
+    stage_ui_without_dex();
     tauri_build::build();
     if std::env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("windows")
         && std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc")
@@ -55,4 +58,55 @@ fn main() {
         // manifest tauri-build embeds via resource.lib and ignore the file.
         println!("cargo:rustc-link-arg=/MANIFESTDEPENDENCY:type='win32' name='Microsoft.Windows.Common-Controls' version='6.0.0.0' processorArchitecture='*' publicKeyToken='6595b64144ccf1df' language='*'");
     }
+}
+
+/// File names that exist only for DEX (RealDEX swap and bridge). Keep in step with `scripts/dex-files.mjs`.
+const DEX_FILE_PREFIXES: [&str; 4] = ["realdex", "rail-swap", "swap-view", "swap-nav"];
+
+fn copy_without_dex(from: &Path, to: &Path) -> std::io::Result<()> {
+    fs::create_dir_all(to)?;
+    for entry in fs::read_dir(from)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        if DEX_FILE_PREFIXES.iter().any(|prefix| name.to_string_lossy().starts_with(prefix)) {
+            continue;
+        }
+        let target = to.join(&name);
+        if entry.file_type()?.is_dir() {
+            copy_without_dex(&entry.path(), &target)?;
+        } else {
+            fs::copy(entry.path(), &target)?;
+        }
+    }
+    Ok(())
+}
+
+/// DEX is development-only (2026-12-12, owner decision). Without the Cargo feature `dex` the window assets are embedded from a
+/// copy of `ui/` that has no DEX file (realdex*.mjs, realdex-hosts.json, rail-swap*, swap-view*): a public binary does not
+/// carry the swap code at all, instead of hiding it. The copy replaces `build.frontendDist` for both tauri-build and the
+/// `generate_context!` macro (which only sees `TAURI_CONFIG` through `cargo:rustc-env`), merged over any config the CLI passed.
+fn stage_ui_without_dex() {
+    println!("cargo:rerun-if-env-changed=CARGO_FEATURE_DEX");
+    if env::var_os("CARGO_FEATURE_DEX").is_some() {
+        return;
+    }
+    println!("cargo:rerun-if-changed=../ui");
+    let staged = PathBuf::from(env::var("OUT_DIR").expect("OUT_DIR")).join("ui-without-dex");
+    let _ = fs::remove_dir_all(&staged);
+    copy_without_dex(Path::new("../ui"), &staged).expect("stage the window assets without DEX");
+    let mut config: serde_json::Value = match env::var("TAURI_CONFIG") {
+        Ok(text) => serde_json::from_str(&text).expect("TAURI_CONFIG is JSON"),
+        Err(_) => serde_json::json!({}),
+    };
+    if !config.is_object() {
+        config = serde_json::json!({});
+    }
+    let build = config.as_object_mut().expect("object").entry("build").or_insert_with(|| serde_json::json!({}));
+    if !build.is_object() {
+        *build = serde_json::json!({});
+    }
+    build["frontendDist"] = serde_json::Value::String(staged.to_string_lossy().into_owned());
+    let text = config.to_string();
+    env::set_var("TAURI_CONFIG", &text);
+    println!("cargo:rustc-env=TAURI_CONFIG={text}");
 }

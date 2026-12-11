@@ -176,23 +176,48 @@ pub async fn run<T: Transport, S: Sink>(transport: &T, sink: &S, topics: Topics,
 
 pub struct HubTransport { pub base: String }
 
-pub struct WsSocket(tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>);
+/// 普通の接続か、匿名モードの Tor の上の接続か（段階「UI over Tor」、2026-12-05）。
+pub enum WsSocket {
+    Clear(tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>),
+    Tor(crate::tor_net::TorWebSocket),
+}
+
+fn frame_of(message: Option<Result<tokio_tungstenite::tungstenite::Message, tokio_tungstenite::tungstenite::Error>>) -> Frame {
+    match message {
+        Some(Ok(tokio_tungstenite::tungstenite::Message::Text(text))) => Frame::Text(text.as_str().to_owned()),
+        Some(Ok(tokio_tungstenite::tungstenite::Message::Close(_))) | Some(Err(_)) | None => Frame::Closed,
+        Some(Ok(_)) => Frame::Other,
+    }
+}
 
 impl Socket for WsSocket {
     fn recv(&mut self) -> impl Future<Output = Frame> + Send {
         use futures_util::StreamExt;
         async move {
-            match self.0.next().await {
-                Some(Ok(tokio_tungstenite::tungstenite::Message::Text(text))) => Frame::Text(text.as_str().to_owned()),
-                Some(Ok(tokio_tungstenite::tungstenite::Message::Close(_))) | Some(Err(_)) | None => Frame::Closed,
-                Some(Ok(_)) => Frame::Other,
+            match self {
+                WsSocket::Clear(stream) => frame_of(stream.next().await),
+                WsSocket::Tor(stream) => frame_of(stream.next().await),
             }
         }
     }
     fn ping(&mut self) -> impl Future<Output = bool> + Send {
         use futures_util::SinkExt;
-        async move { self.0.send(tokio_tungstenite::tungstenite::Message::Text("ping".into())).await.is_ok() }
+        async move {
+            let ping = tokio_tungstenite::tungstenite::Message::Text("ping".into());
+            match self {
+                WsSocket::Clear(stream) => stream.send(ping).await.is_ok(),
+                WsSocket::Tor(stream) => stream.send(ping).await.is_ok(),
+            }
+        }
     }
+}
+
+/// 匿名モードの間、ループバック（開発の Hub）以外への WebSocket は Tor だけ。普通の接続へは落ちない。
+pub fn live_route(url: &str, route: crate::tor_net::Route) -> crate::tor_net::Route {
+    let loopback = reqwest::Url::parse(&url.replacen("wss://", "https://", 1).replacen("ws://", "http://", 1))
+        .map(|u| crate::anon_http::is_loopback(&u))
+        .unwrap_or(false);
+    if loopback { crate::tor_net::Route::Clear } else { route }
 }
 
 /// http→ws、https→wss。パスは固定、チケットだけが問い合わせに載る。
@@ -213,8 +238,7 @@ impl Transport for HubTransport {
                 Err(_) => return Err(TicketError::Retry),
             };
             let url = format!("{}{}", self.base.trim_end_matches('/'), TICKET_PATH);
-            let client = reqwest::Client::builder().timeout(Duration::from_secs(12)).redirect(reqwest::redirect::Policy::none())
-                .build().map_err(|_| TicketError::Retry)?;
+            let client = crate::anon_http::shared_client(crate::tor_net::Dest::Hub, Duration::from_secs(12), true).map_err(|_| TicketError::Retry)?;
             let response = client.post(url).bearer_auth(assertion)
                 .json(&serde_json::json!({ "communities": topics.communities, "dm": topics.dm }))
                 .send().await.map_err(|_| TicketError::Retry)?;
@@ -233,9 +257,12 @@ impl Transport for HubTransport {
             let url = url?;
             let config = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default()
                 .max_message_size(Some(MAX_FRAME_BYTES)).max_frame_size(Some(MAX_FRAME_BYTES));
+            if live_route(&url, crate::tor_net::current_route()) == crate::tor_net::Route::Tor {
+                return crate::tor_net::ws_connect_tor(&url, crate::tor_net::Dest::Hub, config).await.map(WsSocket::Tor).map_err(|_| ());
+            }
             let connecting = tokio_tungstenite::connect_async_with_config(url, Some(config), false);
             match tokio::time::timeout(Duration::from_secs(15), connecting).await {
-                Ok(Ok((stream, _))) => Ok(WsSocket(stream)),
+                Ok(Ok((stream, _))) => Ok(WsSocket::Clear(stream)),
                 _ => Err(()),
             }
         }
@@ -312,6 +339,21 @@ mod tests {
         let secs: Vec<u64> = (1..=8).map(|n| backoff(n, &t).as_secs()).collect();
         assert_eq!(secs, vec![1, 2, 4, 8, 16, 32, 60, 60]);
         assert_eq!(backoff(u32::MAX, &t).as_secs(), 60);
+    }
+
+    #[test]
+    fn anonymous_live_socket_goes_over_tor_except_for_a_loopback_dev_hub() {
+        use crate::tor_net::Route;
+        assert_eq!(live_route("wss://hub.jkamma.com/api/client/realtime/live?ticket=t", Route::Tor), Route::Tor);
+        assert_eq!(live_route("ws://hub.example/api/client/realtime/live?ticket=t", Route::Tor), Route::Tor, "plain ws to the outside stays Tor and then fails (wss only)");
+        assert_eq!(live_route("ws://localhost:3020/api/client/realtime/live?ticket=t", Route::Tor), Route::Clear);
+        assert_eq!(live_route("wss://hub.jkamma.com/api/client/realtime/live?ticket=t", Route::Clear), Route::Clear);
+    }
+
+    #[tokio::test]
+    async fn tor_websocket_refuses_plain_ws() {
+        let config = tokio_tungstenite::tungstenite::protocol::WebSocketConfig::default();
+        assert_eq!(crate::tor_net::ws_connect_tor("ws://hub.example/x", crate::tor_net::Dest::Hub, config).await.err(), Some("anon_scheme"));
     }
 
     #[test]

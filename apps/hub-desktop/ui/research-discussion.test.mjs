@@ -100,3 +100,13 @@ test('a rejection delivered after rerender still requires a fresh source read',a
   f.target.replaceChildren();const latest=researchDiscussion(f.target,reference,f.options);await latest.ready;
   assert.equal(reads,1);assert.equal(latest.state.needsPreparation,false);assert.equal(f.target.querySelector('textarea').value,body);f.dom.window.close();
 });
+
+test('the prepared source href is accepted with and without the legacy /v2 prefix and kept as received',async()=>{
+  for(const href of ['/v2/research/rp?document=doc&version=2','/research/rp?document=doc&version=2']) {
+    const f=await fixture({prepared:{...prepared,source:{...source,href}}});assert.ok(f.target.querySelector('form'),href);
+    fill(f.target,'title',title);fill(f.target,'body',body);preview(f.target);assert.ok(f.ui.state.preview.finalBody.endsWith('\n'+href),href);f.dom.window.close();
+  }
+  for(const href of ['/research/other?document=doc&version=2','/v2beta/research/rp?document=doc&version=2','/research/rp?document=doc&version=3']) {
+    const f=await fixture({prepared:{...prepared,source:{...source,href}}});assert.equal(f.target.querySelector('form'),null,href);f.dom.window.close();
+  }
+});

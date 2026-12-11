@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
-import { renderPiWorkHistory } from './pi-work-history.mjs';
+import { renderPiWorkHistory, shortWorkTitle, relativeAge, statusSectionOf } from './pi-work-history.mjs';
 const { JSDOM } = createRequire(process.env.HUB_TEST_PACKAGE ?? new URL('../../../package.json',import.meta.url))('jsdom');
 const entry = (id, workspace, extra = {}, kind = 'hub') => ({ kind, run: { id, workspace, prompt: `依頼 ${id}`, model: 'local/model', status: 'done', startedAtMs: 1000, ...extra } });
 function render(entries, options = {}) {
@@ -147,4 +147,66 @@ test('groupBy date lists 今日 / 過去7日 / それ以前 in that order, whate
   assert.equal(f.groups[2].querySelectorAll('.piw-history-item').length, 2);
   assert.match(f.groups[0].querySelector('.piw-history-item').title, /proj/);
   f.dom.window.close();
+});
+
+// ---- 状態で区切る一覧（2026-11-21） ----
+const status = (entries, options = {}) => render(entries, { groupBy: 'status', now: new Date(2026, 10, 21, 12, 0, 0), ...options });
+test('groupBy status gives 確認待ち / 動いている / 終わった sections, newest first, empty sections omitted, no counts', () => {
+  const at = (minutes) => new Date(2026, 10, 21, 12, 0, 0).getTime() - minutes * 6e4;
+  const f = status([entry('old', '/p', { startedAtMs: at(500) }), entry('live', '/p', { status: 'running', startedAtMs: at(5) }), entry('wait', '/p', { status: 'running', pendingActions: [{}], startedAtMs: at(9) }), entry('new', '/q', { startedAtMs: at(50) })]);
+  assert.deepEqual([...f.root.querySelectorAll('.piw-history-section')].map(node => [node.dataset.section, node.querySelector('h3').textContent, [...node.querySelectorAll('.piw-history-item')].map(row => row.dataset.runId)]), [['waiting', '確認待ち', ['wait']], ['running', '動いている', ['live']], ['done', '終わった', ['new', 'old']]]);
+  assert.equal(f.root.querySelectorAll('details, .piw-history-count').length, 0);
+  assert.deepEqual([...status([entry('x', '/p')]).root.querySelectorAll('h3')].map(node => node.textContent), ['終わった']); f.dom.window.close();
+});
+test('status mode rows: short title, relative time, dot only for waiting / running / failed, folder kept in the tooltip', () => {
+  const now = new Date(2026, 10, 21, 12, 0, 0).getTime();
+  const f = status([entry('a', '/work/proj', { prompt: '作業フォルダに README を直して', startedAtMs: now - 5 * 6e4 }), entry('b', '/p', { status: 'failed', startedAtMs: now - 3 * 36e5 }), entry('c', '/p', { status: 'running', startedAtMs: now - 3e4 })]);
+  const row = (id) => f.root.querySelector(`.piw-history-item[data-run-id="${id}"]`);
+  assert.equal(row('a').querySelector('.piw-history-title').textContent, 'README を直して'); assert.equal(row('a').querySelector('.piw-history-time').textContent, '5分');
+  assert.equal(row('b').querySelector('.piw-history-time').textContent, '3時間'); assert.equal(row('c').querySelector('.piw-history-time').textContent, '今');
+  assert.deepEqual(['a', 'b', 'c'].map(id => row(id).querySelector('.piw-history-dot').dataset.tone), ['none', 'failed', 'running']);
+  assert.match(row('a').title, /作業フォルダに README を直して/); assert.match(row('a').title, /\/work\/proj/);
+  assert.equal(row('a').querySelector('.piw-history-dot').getAttribute('aria-hidden'), 'true'); f.dom.window.close();
+});
+test('status mode: a given titleOf wins, selection and search work, and the ⋯ menu deletes only after a second press', () => {
+  const deleted = [], f = status([entry('a', '/p', { prompt: '依頼 a' }), entry('b', '/p', { status: 'running' }), entry('c', '/p', { pendingActions: [{}] })], { titleOf: run => `題 ${run.id}`, onDelete: value => deleted.push(value.run.id), selectedId: 'a' });
+  assert.deepEqual(f.rows.map(row => row.querySelector('.piw-history-title').textContent), ['題 c', '題 b', '題 a']);
+  assert.equal(f.root.querySelector('.piw-history-item[aria-current="true"]').dataset.runId, 'a');
+  assert.equal(f.root.querySelectorAll('.piw-history-menu').length, 1);
+  const menu = f.root.querySelector('.piw-history-menu'); menu.click(); assert.deepEqual(deleted, []); assert.equal(menu.textContent, '削除'); menu.click(); assert.deepEqual(deleted, ['a']);
+  f.rows[2].click(); assert.equal(f.selected.length, 1);
+  assert.deepEqual(status([entry('a', '/p', { prompt: '別の話' }), entry('b', '/p')], { query: '題' }).rows.length, 0);
+  assert.equal(status([entry('a', '/p', { prompt: 'abc' }), entry('b', '/p', { prompt: 'xyz' })], { query: 'XY' }).rows.length, 1); f.dom.window.close();
+});
+test('status mode: a finished CLI run can be deleted too; a running CLI run cannot', () => {
+  const deleted = [], f = status([entry('k1', '/p', { agent: 'codex' }, 'cli'), entry('k2', '/p', { agent: 'pi', status: 'running' }, 'cli')], { onDelete: value => deleted.push([value.kind, value.run.id]) });
+  assert.equal(f.root.querySelectorAll('.piw-history-menu').length, 1);
+  const menu = f.root.querySelector('.piw-history-menu'); menu.click(); menu.click();
+  assert.deepEqual(deleted, [['cli', 'k1']]); f.dom.window.close();
+});
+test('status mode keeps the older finished runs behind 残り n 件を表示 and CLI runs in the same sections', () => {
+  const many = Array.from({ length: 15 }, (_, i) => entry(`d${i}`, '/p', { startedAtMs: 1000 + i }));
+  const f = status([...many, entry('c1', '/p', { agent: 'codex', status: 'running', startedAtMs: 5 }, 'cli')]);
+  assert.equal(f.root.querySelectorAll('[data-section="done"] .piw-history-row:not([hidden])').length, 12);
+  assert.match(f.root.querySelector('.piw-history-more').textContent, /残り 3 件/);
+  assert.equal(f.root.querySelector('[data-section="running"] .piw-history-item').dataset.kind, 'cli'); f.dom.window.close();
+});
+test('shortWorkTitle strips boilerplate, stops at the first sentence and caps the length', () => {
+  assert.equal(shortWorkTitle('作業フォルダに README.md を作って'), 'README.md を作って');
+  assert.equal(shortWorkTitle('この作業フォルダの中のsrcを整理して。あとテストも'), 'srcを整理して');
+  assert.equal(shortWorkTitle('以下の作業をお願いします: ログイン画面を直す'), 'ログイン画面を直す');
+  assert.equal(shortWorkTitle('  \n\nテストを回す\n詳細は次の行'), 'テストを回す');
+  assert.equal(shortWorkTitle('作業フォルダに'), '作業フォルダに'); assert.equal(shortWorkTitle(''), '無題の作業'); assert.equal(shortWorkTitle(null), '無題の作業');
+  const long = shortWorkTitle('あ'.repeat(200)); assert.equal([...long].length, 40); assert.ok(long.endsWith('…'));
+  assert.equal(shortWorkTitle('<img src=x onerror=bad()>'), '<img src=x onerror=bad()>');
+});
+test('relativeAge reads 今 / 分 / 時間 / 昨日 / 日 / 月日', () => {
+  const now = new Date(2026, 10, 21, 12, 0, 0), ago = ms => now.getTime() - ms;
+  assert.deepEqual([1e3, 5 * 6e4, 59 * 6e4, 3 * 36e5, 11 * 36e5].map(ms => relativeAge(ago(ms), now)), ['今', '5分', '59分', '3時間', '11時間']);
+  assert.equal(relativeAge(new Date(2026, 10, 20, 23, 0, 0).getTime(), now), '昨日'); assert.equal(relativeAge(new Date(2026, 10, 18, 9, 0, 0).getTime(), now), '3日');
+  assert.equal(relativeAge(new Date(2026, 10, 2, 9, 0, 0).getTime(), now), '11/2'); assert.equal(relativeAge(NaN, now), '');
+});
+test('statusSectionOf: a pending approval beats running, anything not running is 終わった', () => {
+  assert.equal(statusSectionOf(entry('a', '/p', { status: 'running', pendingActions: [{}] })), 'waiting'); assert.equal(statusSectionOf(entry('a', '/p', { status: 'running' })), 'running');
+  assert.equal(statusSectionOf(entry('a', '/p', { status: 'failed' })), 'done'); assert.equal(statusSectionOf(entry('a', '/p', { status: 'running', pendingActions: [{}] }, 'cli')), 'running');
 });

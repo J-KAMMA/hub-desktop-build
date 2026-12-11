@@ -2,6 +2,7 @@ import { HUB_SOCIAL_POST_MAX_CHARACTERS } from './social-post-limits';
 import { researchDocumentHref } from './research-workspace';
 import {gitCommitOid} from './research-git-browse';
 import {parseGitHubRepositoryInput} from './github-repository';
+import { withoutV2Prefix } from './hub-legacy-path.mjs';
 
 export type ContentShareReference = ({ kind: 'article' | 'video' | 'music' | 'post' | 'project'; href: string } | { kind: 'research'; href: string; version: number } | {kind:'git';href:string;commit:string;base?:string}
   | {kind:'github';href:string;origin:'https://github.com';resource:'repository'|'issue'|'pull_request'|'commit';commit?:string;number?:number}) & {origin?:string};
@@ -33,11 +34,12 @@ export function contentShareReference(raw: unknown): ContentShareReference | nul
       return reference&&reference.kind!=='github'?{...reference,href:raw,origin:url.origin}:null;
     }catch{return null;}
   }
-  const catalog=raw.match(/^\/v2\/(posts|research)\/([A-Za-z0-9_-]{1,128})$/);
+  const path=withoutV2Prefix(raw);
+  const catalog=path.match(/^\/(posts|research)\/([A-Za-z0-9_-]{1,128})$/);
   if(catalog)return{kind:catalog[1]==='posts'?'post':'project',href:raw};
-  const work = raw.match(/^\/v2\/(articles|videos)\/([A-Za-z0-9_-]{1,128})$/);
+  const work = path.match(/^\/(articles|videos)\/([A-Za-z0-9_-]{1,128})$/);
   if (work) return { kind: work[1] === 'articles' ? 'article' : 'video', href: raw };
-  const music = raw.match(/^\/v2\/music\/works\/([^/?#]+)$/) ?? raw.match(/^\/v2\/music\?work=([^&#=]+)$/);
+  const music = path.match(/^\/music\/works\/([^/?#]+)$/) ?? path.match(/^\/music\?work=([^&#=]+)$/);
   if (music) {
     try {
       const id=decodeURIComponent(music[1]);
@@ -45,34 +47,42 @@ export function contentShareReference(raw: unknown): ContentShareReference | nul
         && encodeURIComponent(id)===music[1]?{kind:'music',href:raw}:null;
     } catch {return null;}
   }
-  const git=raw.match(/^\/v2\/research\/(rp_[a-f0-9]{32})\?commit=([a-f0-9]+)(?:&base=([a-f0-9]+))?#git$/);
+  const git=path.match(/^\/research\/(rp_[a-f0-9]{32})\?commit=([a-f0-9]+)(?:&base=([a-f0-9]+))?#git$/);
   if(git){
     const commit=git[2],base=git[3];
     return gitCommitOid(commit)&&(base===undefined||gitCommitOid(base)&&base.length===commit.length)
       ?{kind:'git',href:raw,commit,...(base===undefined?{}:{base})}:null;
   }
-  const research = raw.match(/^\/v2\/research\/([^/?#]+)\?document=([^&#]+)&version=([1-9][0-9]*)$/);
+  const research = path.match(/^\/research\/([^/?#]+)\?document=([^&#]+)&version=([1-9][0-9]*)$/);
   if (!research) return null;
   try {
     const project = decodeURIComponent(research[1]), document = decodeURIComponent(research[2]), version = Number(research[3]);
     return segment(project) && segment(document) && Number.isSafeInteger(version)
-      && researchDocumentHref(project, document, version) === raw ? { kind: 'research', href: raw, version } : null;
+      && withoutV2Prefix(researchDocumentHref(project, document, version)) === path ? { kind: 'research', href: raw, version } : null;
   } catch { return null; }
 }
 
 export function contentShareHref(raw: unknown): string | null {
   const reference = contentShareReference(raw);
-  return reference ? `/v2?social=post&feed=latest&share=${encodeURIComponent(reference.href)}#compose` : null;
+  return reference ? `/?social=post&feed=latest&share=${encodeURIComponent(reference.href)}#compose` : null;
 }
 
 export function appendContentShare(body: string, raw: unknown, origin: string): string {
   const reference = contentShareReference(raw), base = new URL(origin);
   if (!reference || !['http:', 'https:'].includes(base.protocol) || base.origin !== origin) throw Error('content_share_invalid');
   if (body.length > HUB_SOCIAL_POST_MAX_CHARACTERS) throw Error('content_share_full');
-  const target = new URL(reference.href, base), href=target.href;
-  const display=href;
-  if (body.split(/\r?\n/).some(line => [href, display, reference.href].includes(line.trim()))) return body;
-  const next = body + (body.length ? '\n\n' : '') + display;
+  /* 本文に書く共有の URL は /v2 なし。古い版が書いた /v2 つきの同じ行も、既にある行として重複とみなす。 */
+  const href = new URL(reference.href, base).href;
+  const sameLine = (line: string) => {
+    const text = line.trim();
+    if (text === href || text === reference.href) return true;
+    try {
+      const url = new URL(text);
+      return url.origin === base.origin && new URL(withoutV2Prefix(url.pathname) + url.search + url.hash, base).href === href;
+    } catch { return false; }
+  };
+  if (body.split(/\r?\n/).some(sameLine)) return body;
+  const next = body + (body.length ? '\n\n' : '') + href;
   if (next.length > HUB_SOCIAL_POST_MAX_CHARACTERS) throw Error('content_share_full');
   return next;
 }

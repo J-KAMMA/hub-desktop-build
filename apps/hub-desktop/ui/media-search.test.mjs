@@ -85,3 +85,14 @@ test('UTF8 memory budget, scalar bounds and non-enumerable metadata fail closed 
   assert.equal(target.restore(oversized, scope), false);
   for (const mutate of [value => value.snapshot.offset = Number.MAX_SAFE_INTEGER + 1, value => value.snapshot.filters.category = 'x'.repeat(101), value => value.snapshot.items = [{ id: 'x', text: '\ud800' }], value => Object.defineProperty(value.snapshot, 'secret', { value: true })]) { const value = structuredClone(empty); mutate(value); assert.equal(target.restore(value, scope), false); }
 });
+test('reopening the same search keeps the previous list visible while it refreshes; a different search clears it', async () => {
+  const requests=[]; const seen=[];
+  const search=createMediaSearch({fetchPage:args=>new Promise(resolve=>requests.push({args,resolve})),changed:next=>seen.push(next)});
+  const first=search.search('',{order:'recent'},true,{...scope}); requests[0].resolve(page('v1')); await first;
+  search.invalidate();
+  const again=search.search('',{order:'recent'},true,{...scope});
+  const loading=seen.at(-1); assert.equal(loading.loading,true); assert.deepEqual(loading.items.map(i=>i.id),['v1']);
+  requests[1].resolve(page('v2')); await again; assert.deepEqual(seen.at(-1).items.map(i=>i.id),['v2']);
+  const other=search.search('x',{order:'recent'},true,{...scope}); assert.equal(seen.at(-1).items.length,0); requests[2].resolve(page('x')); await other;
+  search.search('x',{order:'recent'},true,{...scope,viewerId:'viewer2'}); assert.equal(seen.at(-1).items.length,0,'another account starts empty');
+});

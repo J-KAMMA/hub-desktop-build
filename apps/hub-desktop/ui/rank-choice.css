@@ -1,0 +1,10 @@
+/* 並べ方の選択。色は tokens.css の意味トークンだけ。 */
+.rank-choice:not(#_):not(#_) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2) var(--space-4); }
+.rank-choice:not(#_):not(#_)[hidden] { display: none; }
+.rank-choice-select:not(#_):not(#_) { min-height: 32px; padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--ds-radius-input); background: var(--bg); color: var(--text); font: inherit; }
+.rank-choice-weights:not(#_):not(#_) { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: var(--space-1) var(--space-4); flex: 1 1 100%; }
+.rank-choice-weights:not(#_):not(#_)[hidden] { display: none; }
+.rank-choice-weight:not(#_):not(#_) { display: grid; grid-template-columns: 4.5em 1fr 1.5em; align-items: center; gap: var(--space-2); }
+.rank-choice-weight:not(#_):not(#_) input[type="range"] { min-width: 0; accent-color: var(--emphasis); }
+.rank-choice-weight:not(#_):not(#_) output { font-variant-numeric: tabular-nums; text-align: end; }
+#view-feed .rank-choice:not(#_):not(#_) { padding: var(--space-2) var(--space-4); }

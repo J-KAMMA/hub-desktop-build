@@ -87,3 +87,7 @@
 #hub-shell .rb-row > .rb-form { order: 9; flex: 1 0 100%; margin: 0; }
 /* 2) 戻る・進むは、戻る先も進む先も無いあいだは出さない。空いた幅を題に使う（AI の題が「新..」に切れていた）。 */
 #hub-shell .rail-history-nav:not(:has(button:not(:disabled))) { display: none; }
+/* 3) 操作列の左右の余白を右列の見出し（--space-2）にそろえる。アドレス欄が右列の縁に付いていた（12/05 実測：左 4px・右 5px）。 */
+#hub-shell .rb-bar { padding-inline: var(--space-2); }
+/* 4) 共通の入力欄の規則（shadcn-base.css の :is(.rail …) input:not(#_)×3）が角丸 8px・左右 8px で上書きしていた（12/07 実測）。中央のアドレス欄と同じ丸い欄に戻す。 */
+#hub-shell .rail .rb-form .rb-address:not(#_):not(#_):not(#_) { padding: 0 var(--space-3); border-radius: var(--radius-pill); }

@@ -6,6 +6,7 @@ import {JSDOM} from 'jsdom';
 import {appendContentShare,contentShareReference} from './content-share-contract.mjs';
 import {renderContentReferenceLinks} from './content-reference-links.mjs';
 import { addBaitRow, confirmLeave } from './outbound-link.mjs';
+import { adBadgeFor, markSponsoredLinks } from './referral-ad.mjs';
 import { detectBait } from './bait-warning.mjs';
 
 const source=readFileSync(new URL('./app.js',import.meta.url),'utf8');
@@ -20,14 +21,14 @@ function fixture(t){
  const dom=new JSDOM('<main></main>',{url:'https://fixture.invalid/'}),calls=[],details=[],notices=[];
  const f={dom,calls,details,notices,origin,originRead:null,editedBody:null,browsers:[]};
  const ctx=vm.createContext({document:dom.window.document,URL,URLSearchParams,Event:dom.window.Event,setTimeout:()=>0,
-  contentShareReference,renderContentReferenceLinks,addBaitRow,confirmLeave,detectBait,attachTranslateAction(){},localTranslator:{},
+  contentShareReference,renderContentReferenceLinks,addBaitRow,confirmLeave,detectBait,adBadgeFor,markSponsoredLinks,openReferralLink:()=>false,attachTranslateAction(){},localTranslator:{},
   desktopAccountLoaded:true,desktopAccount:{state:'registered',deviceId:'device-a',keyThumbprint:'synthetic-a'},homeAccountEpoch:{},selfProfileId:'viewer',
   paintAvatar(){},relTime:()=> 'now',icon:()=> '<svg></svg>',friendlyError:String,
   showNotice:message=>notices.push(message),openDetail:(name,ids,options)=>details.push({name,ids:Array.from(ids),title:options.title}),
   enterBrowser:async url=>f.browsers.push(url),
   navigateFrom:()=>assert.fail('Media references use existing details'),openVideoWatch:()=>assert.fail('Video reference uses existing detail'),
   invoke:async(name,args)=>{calls.push({name,args:args===undefined?undefined:structuredClone(args)});if(name==='hub_origin')return f.originRead?await f.originRead.promise:f.origin;
-   if(name==='open_external')return;if(name==='hub_client_action'&&args.action==='edit_post')return{post:{body:f.editedBody??args.text}};
+   if(name==='open_external'||name==='browser_open_hub')return;if(name==='hub_client_action'&&args.action==='edit_post')return{post:{body:f.editedBody??args.text}};
    assert.fail('Unexpected invoke '+name);},
  });
  vm.runInContext(functions,ctx);f.ctx=ctx;
@@ -96,15 +97,15 @@ test('actual normal post links open article, video, music and exact research ver
   assert.equal(f.details[0].name,name);assert.deepEqual(f.details[0].ids,ids);assert.deepEqual(f.calls.map(call=>call.name),['hub_origin']);assert.deepEqual(f.notices,[]);
  }
 });
-test('same content ID on a different Hub opens only the exact external reference',async t=>{
+test('same content ID on a different Hub opens only the exact reference, in a Hub tab',async t=>{
  const f=fixture(t),url='https://other.synthetic.invalid/v2/articles/same',card=f.render('/v2/articles/same','Discussion\n\n'+url);
  f.event(card.querySelector('.post-body a'));await tick();assert.deepEqual(f.details,[]);
- assert.deepEqual(f.calls,[{name:'hub_origin',args:undefined},{name:'open_external',args:{url}}]);
+ assert.deepEqual(f.calls,[{name:'hub_origin',args:undefined},{name:'browser_open_hub',args:{url}}]);
 });
-test('reference clicks are separate from parent post opening; Ctrl, Meta, Shift and middle click use exact external URL',async t=>{
+test('reference clicks are separate from parent post opening; Ctrl, Meta, Shift and middle click open the exact URL in a Hub tab',async t=>{
  for(const [type,options]of [['click',{ctrlKey:true}],['click',{metaKey:true}],['click',{shiftKey:true}],['auxclick',{button:1}]]){
   const f=fixture(t),path='/v2/videos/video-a',card=f.render(path),event=f.event(card.querySelector('.post-body a'),type,options);await tick();
-  assert.equal(event.defaultPrevented,true);assert.deepEqual(f.details,[]);assert.deepEqual(f.calls.map(call=>call.name),['hub_origin','open_external']);assert.equal(f.calls[1].args.url,origin+path);
+  assert.equal(event.defaultPrevented,true);assert.deepEqual(f.details,[]);assert.deepEqual(f.calls.map(call=>call.name),['hub_origin','browser_open_hub']);assert.equal(f.calls[1].args.url,origin+path);
  }
  const f=fixture(t),card=f.render('/v2/articles/a');f.event(card.querySelector('.post-body'));assert.equal(f.details.length,1);assert.equal(f.details[0].name,'post');assert.deepEqual(f.details[0].ids,['shared-post']);assert.deepEqual(f.calls,[]);
 });
@@ -150,6 +151,6 @@ test('shared Git references return to the exact Native commit or comparison and 
   const card=f.render(path);f.event(card.querySelector('.post-body a'));await tick();
   assert.deepEqual(f.notices,[]);assert.equal(f.details.length,1);assert.equal(f.details[0].name,compare?'research_git_compare':'research_git_commit');assert.deepEqual(f.details[0].ids,compare?[project,commit,base]:[project,commit]);
   const remote=fixture(t),href='https://other.synthetic.invalid'+path,otherCard=remote.render(path,'Discussion\n\n'+href);
-  remote.event(otherCard.querySelector('.post-body a'));await tick();assert.deepEqual(remote.details,[]);assert.deepEqual(remote.calls.at(-1),{name:'open_external',args:{url:href}});
+  remote.event(otherCard.querySelector('.post-body a'));await tick();assert.deepEqual(remote.details,[]);assert.deepEqual(remote.calls.at(-1),{name:'browser_open_hub',args:{url:href}});
  }
 });

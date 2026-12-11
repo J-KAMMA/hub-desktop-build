@@ -1,4 +1,5 @@
 import { TAG_MAX_PER_ITEM, normalizeTag } from "@jkamma/content-tags";
+import { cleanArtistName } from "@/lib/music-artist-name";
 export type MusicProvider = "spotify" | "youtube" | "soundcloud" | "apple" | "amazon" | "bandcamp";
 
 export interface MusicServiceLink {
@@ -17,7 +18,11 @@ export interface MusicWork {
   genre: string;
   tags?: string[];
   tagSignals?: import("@/lib/music-tagging").MusicTagSignal[];
+  /** Release year. 0 means unknown: the catalogue never substitutes the ingest date, and the UI shows none. */
   year: number;
+  /** YouTube view count (API data, refreshed within 30 days) and a coarse language/region hint. */
+  views?: number;
+  region?: "ja" | "ko" | "en" | "other";
   accent: string;
   symbol: string;
   artworkUrl?: string;
@@ -26,6 +31,11 @@ export interface MusicWork {
   submittedBy?: string;
   createdAt?: string;
   services: MusicServiceLink[];
+}
+
+/** The year to show, or "" when it is unknown (year 0). The catalogue never shows the ingest date. */
+export function musicYearLabel(work: Pick<MusicWork, "year">): string {
+  return Number.isInteger(work.year) && work.year >= 1000 ? String(work.year) : "";
 }
 
 export function musicAlbumLabel(work: Pick<MusicWork, "album" | "title">): string {
@@ -249,7 +259,9 @@ export function musicGenreCategoryLabel(genre: string): string {
   if (/(?:メタル|metal)/iu.test(normalized)) return "メタル";
   if (/(?:ロック|グランジ|パンク|ニュー・ウェイヴ|rock|grunge|punk|new wave)/iu.test(normalized)) return "ロック";
   if (/(?:ポップ|pop)/iu.test(normalized)) return "ポップ";
-  if (/(?:edm|エレクトロ|ハウス|ダンス|ディスコ|ダブステップ|ガラージ|house|dance|electro|disco|dubstep|garage)/iu.test(normalized)) return "EDM・ダンス";
+  if (/(?:アニメ・ボカロ|アニメソング|ボカロ)/u.test(label)) return "アニメ・ボカロ";
+  if (/(?:歌謡曲|演歌)/u.test(label)) return "歌謡曲・演歌";
+  if (/(?:edm|エレクトロ|ハウス|ダンス|ディスコ|ダブステップ|ガラージ|テクノ|トランス|ドラムンベース|house|dance|electro|disco|dubstep|garage|techno|trance)/iu.test(normalized)) return "EDM・ダンス";
   if (/(?:レゲエ|ダンスホール|ダブ|スカ|reggae|dancehall|dub|ska)/iu.test(normalized)) return "レゲエ";
   if (/(?:ラテン|レゲトン|バチャータ|マリアッチ|フラメンコ|サンバ|セルタネージョ|アホーシャ)/iu.test(normalized)) return "ラテン";
   if (/(?:カントリー|country)/iu.test(normalized)) return "カントリー";
@@ -289,19 +301,23 @@ export function canonicalizeMusicWork(work: MusicWork): MusicWork {
   }])).values()];
   const genre = musicGenreLabel(work.genre);
   const category = musicGenreCategoryLabel(genre);
-  const decade = Number.isFinite(work.year) ? `${Math.floor(work.year / 10) * 10}年代` : "";
+  /* A year below 1000 means "unknown" (the catalogue never invents one from the ingest date): no era tag. */
+  const decadeLabel = Number.isFinite(work.year) && work.year >= 1000 ? `${Math.floor(work.year / 10) * 10}年代` : "";
   // One normaliser for every surface: 8 tags of 32 characters, deduplicated by key (display form kept).
   const seenTagKeys = new Set<string>();
   const tags: string[] = [];
-  for (const raw of [...(work.tags ?? []), category, genre, decade]) {
+  for (const raw of [...(work.tags ?? []), category, genre, decadeLabel]) {
     const tag = normalizeTag(raw);
     if (!tag || seenTagKeys.has(tag.key)) continue;
     seenTagKeys.add(tag.key);
     tags.push(tag.display);
     if (tags.length >= TAG_MAX_PER_ITEM) break;
   }
+  /* Channel decorations ("- Topic", "VEVO", "Official") are not part of an artist's name. Hub originals are shown as their creator wrote them. */
+  const artist = isHubOriginalWork(work) ? work.artist : cleanArtistName(work.artist) || work.artist;
   const normalized = {
     ...work,
+    artist,
     genre,
     tags,
     accent: work.accent || fallback.accent,
@@ -353,7 +369,11 @@ export const FEATURED_MUSIC_PLAYLIST: MusicPlaylist = {
   ],
 };
 
-export const MUSIC_WORKS: MusicWork[] = ([
+/*
+ * 同梱の見本の曲（YouTube の公式動画を「モック登録」したもの）。手元の開発とテストでだけ使う。
+ * 本番では空にする（2026-11-19 所有者「モックまみれで運営できなくね」→「はい」）。本物の曲は D1 の登録とアップロードから出る。
+ */
+const DEVELOPMENT_MUSIC_WORKS: MusicWork[] = ([
   {
     id: "never-gonna-give-you-up",
     title: "Never Gonna Give You Up",
@@ -489,3 +509,5 @@ export const MUSIC_WORKS: MusicWork[] = ([
     ],
   },
 ] satisfies MusicWork[]).filter((work) => work.id !== "removed-soundcloud-example");
+
+export const MUSIC_WORKS: MusicWork[] = process.env.NODE_ENV === "production" ? [] : DEVELOPMENT_MUSIC_WORKS;

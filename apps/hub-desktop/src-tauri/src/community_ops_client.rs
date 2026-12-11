@@ -257,10 +257,7 @@ pub(super) async fn send(
         .await
         .map_err(|code| crate::desktop_account::scoped_auth_error(&code))?;
     scope.check(base).map_err(mapped)?;
-    let client = reqwest::Client::builder()
-        .redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(12))
-        .build()
+    let client = crate::anon_http::shared_client(crate::tor_net::Dest::Hub, Duration::from_secs(12), true)
         .map_err(|_| UNKNOWN)?;
     let mut response = client
         .request(method, format!("{}{path}", scope.origin))

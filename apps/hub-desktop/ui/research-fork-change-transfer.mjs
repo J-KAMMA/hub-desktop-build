@@ -5,7 +5,7 @@ const id=value=>typeof value==='string'&&value.length>=1&&value.length<=128&&!/[
 const validBody=value=>typeof value==='string'&&value.trim()&&value.length<=100000&&!/\p{Surrogate}/u.test(value);
 const sha=value=>typeof value==='string'&&value.length===71&&/^sha256:[a-f0-9]{64}$/u.test(value);
 const equal=(left,right)=>JSON.stringify(left)===JSON.stringify(right);
-const safeUrl=target=>`${target.origin}/v2/research/${target.projectId}?document=${encodeURIComponent(target.documentId)}&version=${target.baseVersion}`;
+const safeUrl=target=>`${target.origin}/research/${target.projectId}?document=${encodeURIComponent(target.documentId)}&version=${target.baseVersion}`;
 function checkedScope(value){
   if(value===null)return null;if(!exact(value,['key','generation'])||typeof value.key!=='string'||value.key.length>4096||!Number.isSafeInteger(value.generation)||value.generation<0)throw Error('research_change_scope_invalid');
   const pair=JSON.parse(value.key);if(!Array.isArray(pair)||pair.length!==2||JSON.stringify(pair)!==value.key||normalizeResearchHubOrigin(pair[0])!==pair[0]||!id(pair[1]))throw Error('research_change_scope_invalid');return{...value,origin:pair[0],deviceId:pair[1]};

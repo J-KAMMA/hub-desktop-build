@@ -1,69 +1,53 @@
-/* APIの窓口（api-market-view.mjs）。Web の /v2/market/ai と同じ配置：左に絞り込みの列、右に並べ替えと比べられる行、詳細は本文と「使う」の列。
-   配置だけ OpenRouter の models 一覧を写し、見た目は黒金/白黒の意味トークンだけ。生の色は書かない。
-   金（--emphasis）は線・下線・焦点の輪・小さな字だけ。面・札・点には使わない。ボタンは平ら（影・段差・塗りなし）。
-   class はすべて amv- で始め、#hub-shell の中だけに効かせる。幅は器（container）で切り替え、左の列の位置は変えない。 */
+/* APIの窓口（api-market-view.mjs）。一覧は docs/api-market-fuji/DISCOVERY.md の形：検索・種類のチップ・絞り込みのチップ・件数と並べ替え・カードの格子。
+   見た目は黒金/白黒の意味トークンだけ。生の色は書かない。
+   金（--emphasis）は線・下線・焦点の輪・小さな字だけ。面・札・点には使わない。ボタンは平ら（影・段差なし）。
+   class はすべて amv- で始め、#hub-shell の中だけに効かせる。幅は器（container）で切り替える。 */
 
 #hub-shell .amv { container-type: inline-size; min-width: 0; color: var(--text); font-size: var(--ds-type-body-size); line-height: var(--ds-type-body-leading); }
 #hub-shell .amv button { font: inherit; }
 #hub-shell .amv ul { margin: 0; padding: 0; list-style: none; }
 #hub-shell .amv .amv-num { font-variant-numeric: tabular-nums; }
-#hub-shell .amv-lead { margin: 0; padding: var(--ds-space-3) var(--ds-page-inset); border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--ds-type-meta-size); line-height: var(--ds-type-meta-leading); }
 
 /* ---- 一覧 ---- */
-#hub-shell .amv-layout { --amv-filter-w: 240px; display: grid; grid-template-columns: var(--amv-filter-w) minmax(0, 1fr); align-items: start; }
-#hub-shell .amv-filters { display: grid; min-width: 0; border-right: 1px solid var(--line); padding-bottom: var(--ds-space-6); }
-#hub-shell .amv-search-wrap { padding: var(--ds-space-3) var(--ds-page-inset); border-bottom: 1px solid var(--line); }
+#hub-shell .amv-find { display: grid; gap: var(--ds-space-3); padding: var(--ds-space-3) var(--ds-page-inset) var(--ds-space-4); }
 #hub-shell .amv-search { box-sizing: border-box; width: 100%; height: var(--ds-search-h); padding: 0 var(--ds-space-4); border: 1px solid transparent; border-radius: var(--radius-pill); background: var(--interactive); color: var(--text); font: inherit; }
 #hub-shell .amv-search::placeholder { color: var(--muted); }
 #hub-shell .amv-search:focus-visible { outline: 2px solid var(--emphasis); outline-offset: 0; }
-#hub-shell .amv-group { padding: var(--ds-space-3) 0; border-bottom: 1px solid var(--line); }
-#hub-shell .amv-group-title { margin: 0; padding: 0 var(--ds-page-inset) var(--ds-space-2); color: var(--muted); font-size: var(--ds-type-meta-size); line-height: var(--ds-type-meta-leading); font-weight: var(--ds-weight-strong); }
-#hub-shell .amv-options { display: grid; }
-#hub-shell .amv-option { display: flex; align-items: center; gap: var(--ds-space-2); width: 100%; min-height: var(--ds-btn-h-compact); padding: 0 var(--ds-page-inset); border: 0; border-left: 2px solid transparent; background: transparent; color: var(--muted); text-align: left; cursor: pointer; }
-#hub-shell .amv-option:hover { background: var(--interactive); color: var(--text); }
-#hub-shell .amv-option:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-#hub-shell .amv-option[aria-pressed="true"] { border-left-color: var(--emphasis); color: var(--text); font-weight: var(--ds-weight-strong); }
-#hub-shell .amv-check { position: relative; flex: none; box-sizing: border-box; width: var(--ds-space-4); height: var(--ds-space-4); border: 1px solid var(--line-strong); border-radius: var(--ds-radius-badge); }
-#hub-shell .amv-option[aria-pressed="true"] .amv-check { border-color: var(--emphasis); }
-#hub-shell .amv-option[aria-pressed="true"] .amv-check::after { content: ""; position: absolute; inset: 3px; border: 1px solid var(--emphasis); border-radius: var(--radius-xs); }
-#hub-shell .amv-help { margin: var(--ds-space-1) 0 0; padding: 0 var(--ds-page-inset); color: var(--muted); font-size: var(--ds-type-meta-size); line-height: var(--ds-type-meta-leading); }
+#hub-shell .amv-rails { display: grid; gap: var(--ds-space-2); min-width: 0; }
+#hub-shell .amv-rail { display: flex; align-items: center; gap: var(--ds-chip-gap); min-width: 0; overflow-x: auto; scrollbar-width: none; }
+#hub-shell .amv-rail::-webkit-scrollbar { display: none; }
+#hub-shell .amv-pick { flex: none; display: inline-flex; align-items: center; gap: 0; height: var(--ds-chip-h); padding: 0 var(--ds-chip-px); border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: transparent; color: var(--muted); white-space: nowrap; cursor: pointer; }
+#hub-shell .amv-pick:hover { background: var(--interactive); color: var(--text); }
+#hub-shell .amv-pick:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+#hub-shell .amv-pick[aria-pressed="true"] { background: var(--ds-btn-primary-bg); border-color: var(--ds-btn-primary-line); color: var(--ds-btn-primary-fg); font-weight: var(--ds-weight-strong); }
+#hub-shell .amv-pick-n { margin-left: var(--ds-space-1); color: inherit; opacity: .7; }
+#hub-shell .amv-clear { flex: none; white-space: nowrap; }
+
+#hub-shell .amv-bar { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-3); }
+#hub-shell .amv-count { margin: 0; color: var(--muted); font-size: var(--ds-type-meta-size); font-variant-numeric: tabular-nums; }
+#hub-shell .amv-sort-select { height: var(--ds-btn-h-compact); padding: 0 var(--ds-space-3); border: 1px solid var(--line-strong); border-radius: var(--radius-pill); background: transparent; color: var(--text); font: inherit; cursor: pointer; }
+#hub-shell .amv-sort-select:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
 #hub-shell .amv-results { min-width: 0; }
-#hub-shell .amv-toolbar { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-3); min-height: var(--ds-tabs-h); padding: 0 var(--ds-page-inset); border-bottom: 1px solid var(--line); }
-#hub-shell .amv-count { margin: 0; color: var(--muted); font-size: var(--ds-type-meta-size); font-variant-numeric: tabular-nums; }
-#hub-shell .amv-sorts { display: flex; gap: var(--ds-space-5); min-width: 0; overflow-x: auto; scrollbar-width: none; }
-#hub-shell .amv-sort { box-sizing: border-box; height: var(--ds-tabs-h); padding: 0; border: 0; border-bottom: 4px solid transparent; background: transparent; color: var(--muted); white-space: nowrap; cursor: pointer; }
-#hub-shell .amv-sort:hover { color: var(--text); }
-#hub-shell .amv-sort[aria-pressed="true"] { border-bottom-color: var(--emphasis); color: var(--text); font-weight: var(--ds-weight-strong); }
-#hub-shell .amv-sort:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-
-#hub-shell .amv-head, #hub-shell .amv-row { display: grid; grid-template-columns: minmax(0, 1fr) 84px 84px 80px 112px 40px; column-gap: var(--ds-space-3); padding: var(--ds-space-3) var(--ds-page-inset); }
-#hub-shell .amv-head { padding-block: var(--ds-space-2); border-bottom: 1px solid var(--line); color: var(--muted); font-size: var(--ds-type-meta-size); line-height: var(--ds-type-meta-leading); font-weight: var(--ds-weight-strong); }
-#hub-shell .amv-row { box-sizing: border-box; width: 100%; align-items: start; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--text); text-align: left; cursor: pointer; }
-#hub-shell .amv-row:hover { background: var(--interactive); }
-#hub-shell .amv-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-#hub-shell .amv-name { display: grid; gap: var(--ds-space-1); min-width: 0; }
-#hub-shell .amv-title { display: flex; align-items: center; gap: var(--ds-space-2); min-width: 0; }
-#hub-shell .amv-title strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--ds-weight-strong); }
+#hub-shell .amv-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--ds-space-3); }
+#hub-shell .amv-grid-item { display: flex; min-width: 0; }
+#hub-shell .amv-card { box-sizing: border-box; display: flex; flex-direction: column; align-items: flex-start; gap: var(--ds-space-2); width: 100%; min-width: 0; padding: var(--ds-space-4); border: 1px solid var(--line); border-radius: var(--ds-radius-card); background: var(--surface-raised); color: var(--text); text-align: left; cursor: pointer; }
+#hub-shell .amv-card:hover { border-color: var(--line-strong); }
+#hub-shell .amv-card:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+#hub-shell .amv-card-head { display: flex; align-items: center; gap: var(--ds-space-2); max-width: 100%; min-width: 0; }
+#hub-shell .amv-card-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--ds-weight-strong); }
 #hub-shell .amv-kind { flex: none; display: inline-flex; align-items: center; height: var(--ds-badge-h); padding: 0 var(--ds-badge-status-px); border: 1px solid var(--ds-badge-status-line); border-radius: var(--ds-radius-badge); color: var(--ds-badge-status-fg); font-size: var(--ds-type-meta-size); line-height: 1; font-weight: var(--ds-weight-text); }
-#hub-shell .amv-meta { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--ds-type-meta-size); line-height: var(--ds-type-meta-leading); }
-#hub-shell .amv-cell { min-width: 0; overflow-wrap: anywhere; }
-#hub-shell .amv-sub { display: block; color: var(--muted); font-size: var(--ds-type-meta-size); line-height: var(--ds-type-meta-leading); }
-#hub-shell .amv-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
-#hub-shell .amv-empty { padding: var(--ds-space-4) var(--ds-page-inset); }
-#hub-shell .amv-empty-title { margin: 0; font-size: var(--ds-type-title-size); line-height: var(--ds-type-title-leading); font-weight: var(--ds-weight-heavy); }
+#hub-shell .amv-card-purpose { display: block; max-width: 100%; min-height: var(--ds-type-meta-leading); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); font-size: var(--ds-type-meta-size); line-height: var(--ds-type-meta-leading); }
+#hub-shell .amv-card-price { display: flex; align-items: baseline; gap: var(--ds-space-1); }
+#hub-shell .amv-card-amount { font-size: calc(var(--ds-type-title-size) * 1.6); line-height: 1.1; font-weight: var(--ds-weight-heavy); }
+#hub-shell .amv-card-unit { color: var(--muted); font-size: var(--ds-type-meta-size); }
+#hub-shell .amv-card-tags { display: flex; flex-wrap: wrap; gap: var(--ds-space-1); }
+#hub-shell .amv-tag { padding: 0 var(--ds-space-2); border-radius: var(--ds-radius-pill); background: var(--surface-sunken); color: var(--text); font-size: var(--ds-type-meta-size); line-height: var(--ds-type-meta-leading); white-space: nowrap; }
+#hub-shell .amv-tag-ok { background: var(--positive-bg); color: var(--positive-text); }
 
-@container (max-width: 719px) {
-  #hub-shell .amv-layout { grid-template-columns: minmax(0, 1fr); }
-  #hub-shell .amv-filters { border-right: 0; border-bottom: 1px solid var(--line); padding-bottom: 0; }
-  #hub-shell .amv-options { display: flex; flex-wrap: wrap; gap: var(--ds-chip-gap); padding: 0 var(--ds-page-inset); }
-  #hub-shell .amv-option { width: auto; padding: 0 var(--ds-chip-px); border: 1px solid var(--line-strong); border-radius: var(--radius-pill); }
-  #hub-shell .amv-option[aria-pressed="true"] { border-color: var(--emphasis); }
-  #hub-shell .amv-head { display: none; }
-  #hub-shell .amv-row { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: var(--ds-space-1); }
-  #hub-shell .amv-name { grid-column: 1 / -1; }
-  #hub-shell .amv-label { position: static; width: auto; height: auto; overflow: visible; clip: auto; color: var(--muted); font-size: var(--ds-type-meta-size); }
-}
+#hub-shell .amv-empty { display: grid; justify-items: center; gap: var(--ds-space-3); padding: var(--ds-space-6) var(--ds-page-inset); color: var(--muted); }
+#hub-shell .amv-empty .sidebar-icon { width: var(--ds-space-6); height: var(--ds-space-6); fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+#hub-shell .amv-empty-title { margin: 0; color: var(--text); font-size: var(--ds-type-title-size); line-height: var(--ds-type-title-leading); font-weight: var(--ds-weight-heavy); }
 
 /* ---- 詳細 ---- */
 #hub-shell .amv-detail-head { display: flex; align-items: center; gap: var(--ds-space-3); min-height: var(--ds-header-h); padding: 0 var(--ds-page-inset); border-bottom: 1px solid var(--line); }
@@ -104,3 +88,78 @@
 @container (max-width: 479px) {
   #hub-shell .amv-facts > div { grid-template-columns: minmax(0, 1fr); }
 }
+
+/* ---- 詳細 v2（2026-11-22）：料金のカード・試す・折りたたみ。色と大きさはトークンだけ。 */
+#hub-shell .amv-detail-v2 { display: grid; gap: var(--ds-space-4); padding: var(--ds-space-3) var(--ds-page-inset) var(--ds-space-4); max-width: 1040px; }
+#hub-shell .amv-hero { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: var(--ds-space-3); row-gap: var(--ds-space-1); align-items: center; }
+#hub-shell .amv-hero-title { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); min-width: 0; }
+#hub-shell .amv-hero-sub { grid-column: 2; margin: 0; color: var(--muted); font-size: var(--ds-type-body-size); line-height: var(--ds-type-body-leading); }
+#hub-shell .amv-chip { display: inline-flex; align-items: center; padding: 0 var(--ds-space-2); border: 1px solid var(--line); border-radius: var(--ds-radius-pill); color: var(--muted); font-size: var(--ds-type-meta-size); line-height: var(--ds-type-meta-leading); white-space: nowrap; }
+#hub-shell .amv-chip-net { color: var(--text); }
+
+#hub-shell .amv-plan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--ds-space-3); }
+#hub-shell .amv-plan-card { display: flex; flex-direction: column; gap: var(--ds-space-2); padding: var(--ds-space-4); border: 1px solid var(--line); border-radius: var(--ds-radius-card); background: var(--surface-raised); min-width: 0; }
+#hub-shell .amv-plan-featured { border-color: var(--emphasis); border-width: 2px; padding: calc(var(--ds-space-4) - 1px); }
+#hub-shell .amv-plan-name { margin: 0; color: var(--muted); font-size: var(--ds-type-meta-size); line-height: var(--ds-type-meta-leading); font-weight: var(--ds-weight-strong); letter-spacing: .04em; }
+#hub-shell .amv-plan-price { display: flex; justify-content: flex-start; align-items: baseline; gap: var(--ds-space-1); margin: 0; }
+#hub-shell .amv-plan-amount { font-size: calc(var(--ds-type-title-size) * 1.6); line-height: 1.1; font-weight: var(--ds-weight-heavy); font-variant-numeric: tabular-nums; color: var(--text); }
+#hub-shell .amv-plan-unit { color: var(--muted); font-size: var(--ds-type-meta-size); }
+#hub-shell .amv-plan-points { display: grid; gap: var(--ds-space-1); margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: var(--ds-type-meta-size); line-height: var(--ds-type-meta-leading); flex: 1; }
+#hub-shell .amv-plan-points li::before { content: "✓"; margin-right: var(--ds-space-1); color: var(--positive-text); }
+#hub-shell .amv-plan-action { display: grid; gap: var(--ds-space-2); }
+#hub-shell .amv-plan-row { display: flex; align-items: center; gap: var(--ds-space-2); }
+#hub-shell .amv-plan-amount-input { width: 6.5em; }
+#hub-shell .amv-plan-cta { justify-self: stretch; justify-content: center; max-width: none; width: 100%; }
+#hub-shell .amv-plan-row .amv-plan-cta { width: auto; flex: 1; }
+#hub-shell .amv-plan-status { margin: calc(-1 * var(--ds-space-2)) 0 0; color: var(--muted); font-size: var(--ds-type-meta-size); min-height: 1em; }
+#hub-shell .amv-badge { justify-self: start; padding: 0 var(--ds-space-2); border-radius: var(--ds-radius-pill); background: var(--surface-sunken); color: var(--text); font-size: var(--ds-type-meta-size); line-height: var(--ds-type-meta-leading); }
+#hub-shell .amv-badge-on { background: var(--positive-bg); color: var(--positive-text); }
+#hub-shell .amv-detail-v2 .amv-btn-primary { background: var(--ds-btn-primary-bg); border-color: var(--ds-btn-primary-line); color: var(--ds-btn-primary-fg); }
+#hub-shell .amv-detail-v2 .amv-btn-primary:hover:not(:disabled) { opacity: .86; }
+
+#hub-shell .amv-play { display: grid; gap: var(--ds-space-2); padding: var(--ds-space-4); border: 1px solid var(--line); border-radius: var(--ds-radius-card); margin-bottom: var(--ds-space-3); }
+#hub-shell .amv-play-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--ds-space-2); }
+#hub-shell .amv-play-title { margin: 0; font-size: var(--ds-type-name-size); line-height: var(--ds-type-name-leading); font-weight: var(--ds-weight-heavy); }
+#hub-shell .amv-play-host { color: var(--muted); font-size: var(--ds-type-meta-size); font-family: ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#hub-shell .amv-play .amv-call-row { display: flex; gap: var(--ds-space-2); }
+#hub-shell .amv-play .amv-call-path { flex: 1; min-width: 0; font-family: ui-monospace, monospace; }
+#hub-shell .amv-play .amv-call-query, #hub-shell .amv-play .amv-call-body { font-family: ui-monospace, monospace; }
+#hub-shell .amv-send { flex: none; }
+#hub-shell .amv-result { display: grid; gap: var(--ds-space-1); }
+#hub-shell .amv-result-head { display: flex; align-items: center; gap: var(--ds-space-2); font-size: var(--ds-type-meta-size); color: var(--muted); }
+#hub-shell .amv-pill { padding: 0 var(--ds-space-2); border-radius: var(--ds-radius-pill); font-weight: var(--ds-weight-strong); font-variant-numeric: tabular-nums; }
+#hub-shell .amv-pill[data-tone="ok"] { background: var(--positive-bg); color: var(--positive-text); }
+#hub-shell .amv-pill[data-tone="bad"] { background: var(--danger-bg); color: var(--danger-text); }
+#hub-shell .amv-play .amv-call-out { margin: 0; max-height: 260px; overflow: auto; padding: var(--ds-space-3); border-radius: var(--ds-radius-input); background: var(--surface-sunken); font-size: var(--ds-type-meta-size); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+#hub-shell .amv-fold { border-top: 1px solid var(--line); }
+#hub-shell .amv-fold:last-of-type { border-bottom: 1px solid var(--line); }
+#hub-shell .amv-fold-title { padding: var(--ds-space-3) 0; cursor: pointer; font-weight: var(--ds-weight-strong); list-style: none; }
+#hub-shell .amv-fold-title::-webkit-details-marker { display: none; }
+#hub-shell .amv-fold-title::after { content: "＋"; float: right; color: var(--muted); }
+#hub-shell .amv-fold[open] > .amv-fold-title::after { content: "−"; }
+#hub-shell .amv-fold > .amv-facts, #hub-shell .amv-fold > .amv-note { margin: 0 0 var(--ds-space-3); }
+#hub-shell .amv-foot { margin: var(--ds-space-2) 0 0; color: var(--muted); font-size: var(--ds-type-meta-size); line-height: var(--ds-type-meta-leading); }
+
+/* ---- マイ API（買ったもの・提供しているもの）。色と大きさはトークンだけ。 */
+#hub-shell .amv-mine-body { display: grid; gap: var(--ds-space-4); padding: var(--ds-space-3) var(--ds-page-inset) var(--ds-space-4); max-width: 1040px; }
+#hub-shell .amv-mine-head-row { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-3); }
+#hub-shell .amv-mine-section { display: grid; gap: var(--ds-space-2); }
+#hub-shell .amv-mine-title { display: flex; align-items: baseline; gap: var(--ds-space-2); margin: 0; font-size: var(--ds-type-title-size); line-height: var(--ds-type-title-leading); font-weight: var(--ds-weight-heavy); }
+#hub-shell .amv-mine-count { color: var(--muted); font-size: var(--ds-type-meta-size); }
+#hub-shell .amv-mine-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: var(--ds-space-3); }
+#hub-shell .amv-mine-card { display: flex; flex-direction: column; align-items: flex-start; gap: var(--ds-space-2); min-width: 0; padding: var(--ds-space-4); border: 1px solid var(--line); border-radius: var(--ds-radius-card); background: var(--surface-raised); }
+#hub-shell .amv-mine-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: var(--ds-weight-strong); }
+#hub-shell .amv-mine-badges { display: flex; flex-wrap: wrap; gap: var(--ds-space-1); }
+#hub-shell .amv-mine-facts { display: grid; gap: var(--ds-space-1); flex: 1; margin: 0; color: var(--muted); font-size: var(--ds-type-meta-size); line-height: var(--ds-type-meta-leading); }
+#hub-shell .amv-mine-figure { color: var(--text); font-size: var(--ds-type-name-size); line-height: var(--ds-type-name-leading); font-weight: var(--ds-weight-heavy); }
+#hub-shell .amv-mine-empty { display: flex; align-items: center; gap: var(--ds-space-2); padding: var(--ds-space-3) 0; color: var(--muted); }
+#hub-shell .amv-mine-empty .sidebar-icon { width: var(--ds-space-5); height: var(--ds-space-5); fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+#hub-shell .amv-mine .amv-btn:disabled { opacity: .5; cursor: default; }
+#hub-shell .amv-mine .amv-btn-primary { background: var(--ds-btn-primary-bg); border-color: var(--ds-btn-primary-line); color: var(--ds-btn-primary-fg); }
+
+/* 払う通貨の選び（2つ以上載っている出品だけ）。 */
+#hub-shell .amv-asset-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--ds-space-2); }
+#hub-shell .amv-asset-chip { background: transparent; cursor: pointer; }
+#hub-shell .amv-asset-chip[aria-pressed="true"] { color: var(--text); border-color: var(--text); }
+#hub-shell .amv-asset-move { padding: 0 var(--ds-space-1); }

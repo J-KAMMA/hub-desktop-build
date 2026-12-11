@@ -182,3 +182,43 @@ test('a hidden window pauses a playing embed', () => {
   assert.equal(JSON.parse(m.sent.at(-1)[0]).func, 'pauseVideo');
   f.dom.window.close();
 });
+
+// ラジオ（2026-11-29）。列の再生は埋め込みの「終わり」で次へ進み、「次の曲」はそのときだけ出る。
+test('an ended embed calls onEnded once, playing again re-arms it, and the skip button only shows with onNext', () => {
+  const f = fixture(); let ended = 0, skipped = 0;
+  f.dock.play({ key: 'music:a', id: 'jNQXAC9IVRw', slot: f.slot, onEnded: () => ended++, onNext: () => skipped++ });
+  const skip = f.dock.element.querySelector('.yt-dock-skip');
+  assert.equal(skip.hidden, false);
+  assert.equal(skip.getAttribute('aria-label'), '次の曲');
+  fromFrame(f, JSON.stringify({ event: 'onStateChange', info: 1 })).fire();
+  assert.equal(ended, 0);
+  fromFrame(f, JSON.stringify({ event: 'onStateChange', info: 0 }), { origin: 'https://evil.example' }).fire();
+  fromFrame(f, JSON.stringify({ event: 'onStateChange', info: 0 }), { source: {} }).fire();
+  assert.equal(ended, 0, 'only the dock iframe, only from YouTube');
+  fromFrame(f, JSON.stringify({ event: 'onStateChange', info: 0 })).fire();
+  fromFrame(f, JSON.stringify({ event: 'infoDelivery', info: { playerState: 0 } })).fire();
+  assert.equal(ended, 1, 'the same end arrives twice and counts once');
+  fromFrame(f, JSON.stringify({ event: 'onStateChange', info: 1 })).fire();
+  fromFrame(f, JSON.stringify({ event: 'onStateChange', info: 0 })).fire();
+  assert.equal(ended, 2);
+  skip.click();
+  assert.equal(skipped, 1);
+  f.dock.play({ key: 'music:b', id: 'dQw4w9WgXcQ', slot: f.slot });
+  assert.equal(f.dock.element.querySelector('.yt-dock-skip').hidden, true);
+  fromFrame(f, JSON.stringify({ event: 'onStateChange', info: 0 })).fire();
+  assert.equal(ended, 2, 'a play without onEnded is not a radio');
+  f.dock.element.querySelector('.yt-dock-close').click();
+  f.dom.window.close();
+});
+
+test('onEnded may start the next track from inside the callback', () => {
+  const f = fixture(); const order = [];
+  const play = (key, id) => f.dock.play({ key, id, slot: f.slot, onEnded: () => { order.push(key); if (key === 'music:a') play('music:b', 'dQw4w9WgXcQ'); } });
+  play('music:a', 'jNQXAC9IVRw');
+  fromFrame(f, JSON.stringify({ event: 'onStateChange', info: 0 })).fire();
+  assert.deepEqual(order, ['music:a']);
+  assert.equal(f.dock.isPlaying('music:b'), true);
+  fromFrame(f, JSON.stringify({ event: 'onStateChange', info: 0 })).fire();
+  assert.deepEqual(order, ['music:a', 'music:b']);
+  f.dom.window.close();
+});

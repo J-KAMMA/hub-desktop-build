@@ -2,6 +2,7 @@
 // 種類は添付から導出して欄の上の札でその場で出す。置き場は開いた場所で決まり、選ばせない。
 // サーバーへ送るのは create_post_v2 だけ（hub_client.rs の閉じた表）。ここでは何も保存しない。
 import { derivePostKind, KIND_BADGE, PAPER_LICENCE_IDS } from "./post-kind.mjs";
+import { adBadge, applyAdMarker, isAd } from "./referral-ad.mjs";
 
 export const LICENCE_LABELS = Object.freeze({
   arr: "全権利留保", "cc-by-4.0": "CC BY", "cc-by-sa-4.0": "CC BY-SA", "cc-by-nc-4.0": "CC BY-NC", "cc-by-nc-sa-4.0": "CC BY-NC-SA",
@@ -222,6 +223,7 @@ export function createUnifiedComposer(document, deps) {
 
   function repaint() {
     state.title = title.value; state.body = body.value;
+    adMark.hidden = !isAd(body.value);
     const kind = kindOfState(state);
     const spec = KIND_BADGE[kind];
     badge.dataset.kind = kind;
@@ -273,6 +275,8 @@ export function createUnifiedComposer(document, deps) {
   // 添付の棒
   const imageInput = el(document, "input"); imageInput.type = "file"; imageInput.accept = "image/jpeg,image/png,image/webp"; imageInput.multiple = true; imageInput.hidden = true;
   addTool("image", "image", "画像", () => imageInput.click());
+  // 作品（イラスト）の投稿画面を開く。置き場がタイムラインの新規投稿のときだけ。
+  if (typeof deps.openIllust === "function") addTool("illust", "palette", "作品", () => deps.openIllust(), false);
   imageInput.onchange = async () => {
     const files = [...imageInput.files]; imageInput.value = "";
     for (const file of files) {
@@ -389,7 +393,8 @@ export function createUnifiedComposer(document, deps) {
   bar.append(moreWrap);
 
   const foot = el(document, "div", "uc-foot");
-  foot.append(bar, note, count, placeWrap, visibilityWrap, send);
+  const adMark = adBadge(document);
+  foot.append(bar, adMark, note, count, placeWrap, visibilityWrap, send);
   main.append(badge, top, title, body, chips, panel, foot, imageInput);
   root.append(avatar, main);
   root.addEventListener("click", (event) => {
@@ -400,7 +405,8 @@ export function createUnifiedComposer(document, deps) {
   body.addEventListener("focus", () => { expanded = true; repaint(); });
   // 空のまま外へ出たら1行へ戻る。中身があるうちは開いたまま。
   root.addEventListener("focusout", (event) => { if (variant === "inline" && !root.contains(event.relatedTarget) && event.relatedTarget !== null) { expanded = false; repaint(); } });
-  body.addEventListener("input", repaint); title.addEventListener("input", repaint);
+  body.addEventListener("input", () => { const marked = applyAdMarker(body.value, body.selectionStart ?? 0, body.selectionEnd ?? 0); if (marked.changed) { body.value = marked.text; try { body.setSelectionRange(marked.start, marked.end); } catch { /* 選択を持たない入力 */ } } repaint(); });
+  title.addEventListener("input", repaint);
   root.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) { event.preventDefault(); void submit(); }
     else if (event.key === "Escape" && (!menu.hidden || !visibilityMenu.hidden || !placeMenu.hidden || !panel.hidden)) {

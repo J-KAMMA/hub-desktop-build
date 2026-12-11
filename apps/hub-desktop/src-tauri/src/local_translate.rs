@@ -661,7 +661,7 @@ pub async fn fetch_cached(base: &str, target_type: &str, target_id: &str, locale
     if target_id.is_empty() || target_id.len() > 120 || target_id.chars().any(|c| c.is_control()) { return Err("translate_target_invalid".into()); }
     let locale = normalize_lang(locale).and_then(|l| hub_locale(&l).map(String::from)).ok_or("translate_lang_unsupported")?;
     let origin = crate::hub_network::origin(base).map_err(|_| "translate_hub_unreachable")?;
-    let client = reqwest::Client::builder().timeout(Duration::from_secs(10)).build().map_err(|_| "translate_hub_unreachable")?;
+    let client = crate::anon_http::shared_client(crate::tor_net::Dest::Hub, Duration::from_secs(10), false).map_err(|_| "translate_hub_unreachable")?;
     let body = serde_json::json!({ "targetType": target_type, "targetId": target_id, "targetLocale": locale, "cacheOnly": true });
     let response = client.post(format!("{origin}/api/translate")).json(&body).send().await.map_err(|_| "translate_hub_unreachable")?;
     if !response.status().is_success() { return Ok(None); }

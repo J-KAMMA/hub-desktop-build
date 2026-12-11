@@ -1,12 +1,19 @@
 import {paintRailAvatar} from './rail-avatar.mjs';
+import { mountRankChoice, rankChoiceOptions, normalizeRankChoice } from './rank-choice.mjs';
 import { dataImageToBlobUrl } from './blob-image.mjs';
 import {avatarTint, displayInitial, createState, bindEdgeFade} from './state-view.mjs';
 import {ownFirst} from './video-home.mjs';
 import {sidebarIcon, channelAvatar, isShortVideo, renderChipRow, createSidebarRemote} from './sidebar-media.mjs';
 import {createSidebarMine} from './sidebar-mine.mjs';
+import { createMeLibrary } from './me-library.mjs';
+import { tagTitleOnlyCard, tagTitleOnlyRows } from './tag-title-only.mjs';
 import {renderVideoStudio, createNativeVideoApi} from './video-studio.mjs';
+import {openMusicUploadDialog, createNativeMusicApi} from './music-upload.mjs';
 import {createPublicationUpdates} from './publication-updates.mjs';
 import {isRemoteProfile, remoteFollowForm} from './remote-follow.mjs';
+import {remoteCommunitiesPanel} from './remote-communities.mjs';
+import {remoteParticipationControl} from './remote-participation.mjs';
+import {remoteHeldList} from './remote-held.mjs';
 import {createProfileBody, renderProfileActions, renderProfileFacts, renderProfileShortcuts, renderProfileStats} from './profile-view.mjs';
 import {initNativeGitHub} from './research-github.mjs';
 import {renderContentReferenceLinks} from './content-reference-links.mjs';
@@ -17,7 +24,7 @@ import {articleReadingMinutes, articleReadingLabel} from './article-reading.mjs'
 import {openLicenseLabel} from './content-license.mjs';
 import {isOwnArticle, parseLikeState, parseCommentPage, renderLikeSummary, renderLikeButton, renderCommentForm, renderCommentList} from './article-engagement.mjs';
 import {parseDrafts, draftEditorPath, renderDraftList} from './article-drafts.mjs';
-import {createYouTubePlayer as createArticleYouTubePlayer} from './youtube-embed.mjs';
+import {createYouTubePlayer as createArticleYouTubePlayer, setYouTubeAnonymous, youtubeAnonymous} from './youtube-embed.mjs';
 import {contentShareReference} from './content-share-contract.mjs';
 import {createContentShare, attachContentShare} from './content-share.mjs';
 import {shareMusicWork} from './music-content-share.mjs';
@@ -30,7 +37,11 @@ import {createSocialStream} from './social-stream.mjs';
 import {createFeedComposer} from './feed-composer.mjs';
 import {createBrowserExternalOpen} from './browser-external-open.mjs';
 import { hubMusicQuery } from "./hub-music-link.mjs";
-import { createDmController } from "./dm-controller.mjs";
+import { createNativeDm } from "./dm-native.mjs";
+import * as dmView from "./dm-native-view.mjs";
+import { createCallController } from "./dm-call.mjs";
+import { createMessaging } from "./dm-messaging.mjs";
+import { qrSvg as walletQrSvg } from "./wallet-qr.mjs";
 import { createYouTubeDock } from './yt-dock.mjs';
 import { createMiniPlayer } from './mini-player.mjs';
 import { unplayable as ytUnplayable } from './yt-unplayable.mjs';
@@ -50,6 +61,7 @@ import { createOwnedEventListings } from "./owned-event-listings.mjs";
 import { createThreadPostControls } from "./thread-post-controls.mjs";
 import { createArticleComposer } from "./article-composer.mjs";
 import * as musicQueue from "./music-queue.mjs";
+import { createPlayMode, loadVolume, saveVolume, playModeView, paintModeButton } from "./music-play-mode.mjs";
 import { createHarnessComparison } from "./harness-comparison.mjs";
 import { createExternalMediaRegistration, createExternalMusicReport, validateExternalMediaCatalog } from './external-media-registration.mjs';
 import { createCommunityNotifications } from "./community-notifications.mjs";
@@ -65,6 +77,7 @@ import { createCommunityContentTabs, createCommunityPicker, createCommunityTalk,
 import { createMediaPlaylists } from './media-playlists.mjs';
 import { listRowsSkeleton as createListRowsSkeleton, listRowsError as createListRowsError, renderListsRows } from './lists-view.mjs';
 import { createVideoPosts, createContentPosts } from './video-posts.mjs';
+import { createVideoDanmaku, watchDanmakuSource } from './video-danmaku.mjs';
 // 動画の下は「コメント」（動画に返信するポスト）。旧来の動画コメント表は撤去した。
 function mountVideoPosts(options){
   const posts=createVideoPosts(document,options);
@@ -75,36 +88,47 @@ import { createOmnibox, omniboxAddress } from './omnibox.mjs';
 import { getWebSearchEngine, webSearchUrl, webSearchLabel } from './web-search.mjs';
 import { normalizeHubSearchFilters } from './hub-search-filters.mjs';
 import { installShortcuts } from './shortcuts.mjs';
+import { destinationOf, linksFor, railViewFor } from './destinations.mjs';
 import { installContextMenu } from './context-menu.mjs';
 import { attachContentSave, renderContentLibrary } from './content-library.mjs';
 import { attachMusicFavorite, renderMusicLibrary } from './music-library.mjs';
 import { isHubOriginalWork } from './music-originals-first.mjs';
 import { initMusicQueueView } from './music-queue-view.mjs';
 import { createMusicYoutubeSession, createArtwork as createMusicArtwork, youtubeSource } from './music-youtube.mjs';
+import { createMusicRadio, radioDetailIds, radioWorkKey, normalizeRadioSeed } from './music-radio.mjs';
 import { createItemResolver } from './media-item-resolver.mjs';
 import { renderMusicCollection } from './music-artist-album.mjs';
 import { createRailMusic } from './rail-music.mjs';
 import { musicDownloadAllowed, musicDownloadPageUrl } from './content-download.mjs';
-import { createMusicHome, createMusicHistory, planShelfPlayback } from './music-home.mjs';
-import { musicTreeModel, renderMusicTree } from './music-tree.mjs';
+import { createMusicHome, createMusicHistory, planShelfPlayback, loadVariedRecommended } from './music-home.mjs';
+import { createMusicDiscovery } from './music-discovery.mjs';
+import { musicTreeModel, renderMusicTree, sortMusicTracks } from './music-tree.mjs';
 import { videoTreeModel, renderVideoTree } from './video-tree.mjs';
 import { createVideoEmpty, emptyFor } from './video-tiles.mjs';
-import { articleTreeModel, renderArticleTree } from './article-tree.mjs';
+import { profileTreeModel } from './profile-tree.mjs';
+import { articleTreeModel, renderArticleTree, arrangeArticles } from './article-tree.mjs';
 import { renderArticleHome, renderArticleEmpty } from './article-rows.mjs';
 import { researchTreeModel, renderResearchTree } from './research-tree.mjs';
 import { renderMusicPlaylist, renderMusicArtists } from './music-pages.mjs';
 import { peerMusicEntries, peerYoutubeWork, createPeerAudio } from './peer-music.mjs';
 import { createHubTrackAudio } from './hub-track-audio.mjs';
 import { createMediaP2pSettings } from './media-p2p-settings.mjs';
+import { startMediaSwarmBridge } from './media-swarm-bridge.mjs';
+import { startObjectSwarmBridge } from './object-swarm-bridge.mjs';
+import { createPeerPosts, fillWhenOriginFails } from './peer-posts.mjs';
 import { createAppearanceSettings } from './appearance.mjs';
-import {createLocalTranslator, attachTranslateAction} from './local-translate.mjs';
+import {createLocalTranslator, attachTranslateAction, watchTranslateAvailability} from './local-translate.mjs';
 import {renderTranslateSettings} from './local-translate-settings.mjs';
+import { createToastGate, pollToastCounts, readToastEnabled, writeToastEnabled, toastTargetView, TOAST_POLL_MS } from './windows-toast.mjs';
 import { createSettingsNav, visibleSection,createIdentityPanel, createCachePanel, createBrowserPanel, createAboutPanel, createStoragePanel, settingRow } from './settings-view.mjs';
 import { createLocalDataPanel, createAiRecordsPanel } from './local-data-settings.mjs';
+import { createWalletLinkedList, validWalletLink } from './wallet-linked-list.mjs';
 import { createSettingsSearch } from './settings-search.mjs';
 import { createAiConnectionsPanel } from './byok-connections.mjs';
 import { createConnectionChat, createConnectionModels, parseRef } from './byok-chat.mjs';
 import { CONNECTION_NOTE, connectionChoices, renderConnectionPicker, syncConnectionModel } from './pi-work-connection.mjs';
+import { codexChoice, claudeChoice, renderEnginePicker } from './pi-work-engine.mjs';
+import { aiConnectionState, sendBlockReason } from './ai-connection-state.mjs';
 import { createPersonalNodeDashboard } from './personal-node-dashboard.mjs';
 import { createNodeSync } from "./node-sync.mjs";
 import { createNodeStartup } from "./node-startup.mjs";
@@ -112,16 +136,26 @@ import { createThreadStateControls } from './thread-state-controls.mjs';
 import { createThreadReplyTarget } from './thread-reply-target.mjs';
 import { createWalletHistory } from './wallet-tip-history.mjs';
 import { createRailWallet } from './rail-wallet.mjs';
+import { loadFeatures, applyFeatures } from './features.mjs';
 import * as railPanels from './rail-panels.mjs';
-import { createRailSubTabs } from './rail-subtabs.mjs';
 import { createRailTimeline, rankThreads, rankGroups, groupModels } from './rail-timeline.mjs';
 import { createRailChat } from './rail-chat.mjs';
 import { createRailVideo } from './rail-video.mjs';
-import { AI_PAID_EXECUTION } from './ai-paid-execution.mjs';
+import { JKAMMA_AI_WORKER_SALES } from './ai-paid-execution.mjs';
+import { canRaiseCap, createAutoApprovePanel, createCapPanel, createDoubtPanel, spendText } from './harness-market.mjs';
+import { createPaymentHistory } from './wallet-payment-history.mjs';
+import { createAiWalletPanel } from './ai-wallet-panel.mjs';
 import { guardWalletChain, confirmNetworkSwitch, createWalletNetwork, createWalletTokens, networkNotice } from './wallet-network.mjs';
-import { createMarketController, marketRef, normalizeListings, showDisclosure } from "./ai-market.mjs";
+import { writeAllNetworks } from './wallet-portfolio.mjs';
+import { createSolBtcCard } from "./wallet-sol-btc.mjs";
+import { createWalletBackupCard } from "./wallet-backup.mjs";
+import { createMarketController, marketRef, nativeListing, normalizeListings, showDisclosure } from "./ai-market.mjs";
 import { createApiMarketView } from "./api-market-view.mjs";
-import { createPiModelPicker } from './pi-model-picker.mjs';
+import { createP2pMarketView } from "./p2p-market-view.mjs";
+import { parseReferralLink } from "./referral-link.mjs";
+import { adBadgeFor, markSponsoredLinks } from "./referral-ad.mjs";
+import { resolveSellerProfileId } from "./p2p-seller-dm.mjs";
+import { advancedInUse, createPiModelPicker } from './pi-model-picker.mjs';
 import { createPiPermissionPresets } from './pi-permission-presets.mjs';
 import { initNativeSidebar, nativeSidebarId } from './native-sidebar.mjs';
 import { initShellControl } from './shell-control.mjs';
@@ -147,6 +181,9 @@ import { createPostRow, pointsBadge } from "./post-row.mjs";
 import { createUnifiedRow, firstLines, isUnifiedPost } from "./unified-row.mjs";
 import { renderUnifiedPostDetail, unwrapPost as unwrapUnifiedPost } from "./unified-detail.mjs";
 import { createUnifiedComposer, LICENCE_LABELS } from "./unified-composer.mjs";
+import { createIllustGallery } from "./illust-gallery.mjs";
+import { createIllustViewer } from "./illust-viewer.mjs";
+import { createIllustComposer } from "./illust-composer.mjs";
 import { threadKnowledgeControls } from "./thread-knowledge-controls.mjs";
 import { communityGuideCatalog, communityGuidePage, communityGuideRequest, communityGuideProposal } from "./community-guide-reader.mjs";
 import { initRailTooltips } from "./rail-tooltip.mjs";
@@ -154,22 +191,32 @@ import { createBrowserPageHoles } from "./browser-page-holes.mjs";
 import { createRailBrowser } from "./rail-browser.mjs";
 import { createHubSearch, searchSources } from "./hub-search.mjs";
 import { createHubSearchFilters } from "./hub-search-filter-panel.mjs";
-import { createSavedSearches } from "./saved-searches.mjs";
+import { clearDeviceSavedSearches, createSavedSearches, readDeviceSavedSearches } from "./saved-searches.mjs";
+import { createAccountSavedSearches, searchValueOf } from "./saved-searches-account.mjs";
 import { createPiChanges } from "./pi-changes.mjs";
 import { bindSearchInput, matchesSearch } from "./search-input.mjs";
 import { createMediaSearch } from "./media-search.mjs";
 import { createRailReader } from "./rail-reader.mjs";
 import { createRailNav } from "./rail-nav.mjs";
 
-import { bestOfEstimate, createPiWorkController, hubWorkHistoryEntries, pendingActionsOf, piWorkErrorText, piWorkIsTerminal, piWorkStatusLabel, toolCallsOf } from "./pi-work.mjs";
+import { bestOfEstimate, createPiWorkController, hubWorkHistoryEntries, pendingActionsOf, PI_WORK_MAX_PROMPT_CHARS, piWorkErrorText, piWorkIsTerminal, piWorkStatusLabel, toolCallsOf } from "./pi-work.mjs";
+import { createPlanStore, planProgress, renderPlan } from "./pi-work-plan.mjs";
+import { createChangeSummary } from "./pi-changes-summary.mjs";
+import { createAiDraftStore, renderDraftCards } from "./pi-work-ai-drafts.mjs";
+import { bindOtherMenu } from "./pi-other-menu.mjs";
 import { renderPiApproval } from "./pi-approval.mjs";
 import { renderPiWorkHistory } from "./pi-work-history.mjs";
+import * as piView from "./pi-work-view.mjs";
 import * as piInterrupted from "./pi-work-interrupted.mjs";
 import { createShopPayment, shopAtomicHex } from "./shop-payment.mjs";
-import { createEscrowActions } from "./escrow-actions.mjs";
+import { createEscrowActions, goodsEscrowButtons, commerceEscrowAction } from "./escrow-actions.mjs";
 import { createRefundActions } from "./refund-actions.mjs";
 import { createPiWorkDrafts, piWorkDraftLength } from "./pi-work-drafts.mjs";
+import { createMemoryStore, renderPiRail, withMemory, withoutMemory } from "./pi-rail.mjs";
+import * as piPages from "./pi-pages.mjs";
+import { GOAL_CONTINUE_PROMPT, GOAL_MAX_ROUNDS, buildGoalPrompt, createGoalStore, goalTextOf, nextGoalAction, parseGoalSteps } from "./pi-goal.mjs";
 import { initSubscriptionUsage } from "./subscription-usage.mjs";
+import { createAiUsagePanel } from "./ai-usage.mjs";
 import { researchDiscussion } from './research-discussion.mjs';
 import { researchGitBrowser } from './research-git-browser.mjs';
 import {researchGitProposals} from './research-git-proposals.mjs';
@@ -192,24 +239,38 @@ import { createDesktopControlMetrics } from "./desktop-control-metrics.mjs";
 import { normalizeStoreGames } from "./games-view.mjs";
 import { createMarketGames } from "./market-games.mjs";
 import { createPcGames } from "./pc-games.mjs";
-import { marketTreeModel, renderMarketTree } from "./market-tree.mjs";
+import { marketTreeModel, renderMarketTree, apiTreeRoute } from "./market-tree.mjs";
 import { createMarketBrowse } from "./market-browse.mjs";
+import { createMarketMerger, localFilter, validateRemoteItem } from "./market-network.mjs";
 import { installTextButtonIcons } from "./text-button-icons.mjs";
 import { createMarketProductPage } from "./market-product.mjs";
+import { createMarketLists, createSavedSync, parseShipsTo, readShipTo, writeShipTo } from "./market-saved.mjs";
+import { createMarketSubscription } from "./market-subscription.mjs";
+import { createDigitalCheckout, digitalErrorText } from "./digital-checkout.mjs";
+import { createRemoteCheckout, remoteErrorText } from "./remote-checkout.mjs";
+import { createPurchaseUnlock } from "./purchase-unlock.mjs";
+import { createV3Refund, v3RefundErrorText } from "./v3-refund.mjs";
 import { renderCart as renderCartRows, createLibrary, createOrdersList, renderWebRows, WEB_ROWS } from "./market-me.mjs";
 import { normalizeProduct } from "./market-model.mjs";
-import { installI18n, createLanguageSetting } from "./i18n.mjs";
-import * as localeEn from "./locales/en.mjs";
+import { installI18n } from "./i18n.mjs";
+import { escapeClosesLayoutOverlay } from "./layout-escape.mjs";
+import { keepHeadingSources } from "./i18n-headings.mjs";
+import { createLanguageRow } from "./language-chip.mjs";
+import { createHubSwitch } from "./hub-switch.mjs";
 // 画面の文言の言語（i18n.mjs）。元の文言は日本語のまま書き、表示のときに辞書で置き換える。画面の文字で判断する所は __hubI18n.source() で元の日本語を読む。
-const hubI18n = installI18n({ document, storage: (() => { try { return window.localStorage; } catch { return null; } })(), dictionaries: { en: { exact: localeEn.EXACT, patterns: localeEn.PATTERNS, scoped: localeEn.SCOPED } } });
+const hubI18n = installI18n({ document, storage: (() => { try { return window.localStorage; } catch { return null; } })(), loadDictionary: (id) => import(`./locales/${id}.mjs`).then((module) => module.default) });
 window.__hubI18n = hubI18n;
+keepHeadingSources({ document, i18n: hubI18n });
 const controlMetrics = createDesktopControlMetrics();
 controlMetrics.mark("moduleReady");
 
 const rawInvoke = (name, args) => window.__TAURI__.core.invoke(name === "hub_action" ? "hub_client_action" : name, args);
+// DEX is development-only (2026-12-12): ask Rust which features this build has, before anything is built or bound, and drop the swap entries when DEX is off.
+const buildFeatures = await loadFeatures(rawInvoke);
+applyFeatures(document, buildFeatures);
 // A command that names a different wallet network than the selected one is refused natively
 // (wallet_chain_switch_required:<id>). The user is asked once, explicitly; nothing switches silently.
-const invoke = guardWalletChain(rawInvoke, (chainId) => confirmWalletNetworkSwitch(chainId), { paidAiExecution: AI_PAID_EXECUTION });
+const invoke = guardWalletChain(rawInvoke, (chainId) => confirmWalletNetworkSwitch(chainId), { aiWorkerSales: JKAMMA_AI_WORKER_SALES });
 // 端末内翻訳（docs/hub-desktop-translate/DESIGN.md）。表示言語は日本語。共有は未接続（shareSink null）で、PLaMo の訳は表示が出来るまで共有しない。
 const localTranslator = createLocalTranslator({ invoke, getLocale: () => "ja", getHubBase: () => invoke("hub_origin"), isSharingEnabled: () => false, shareSink: null });
 async function confirmWalletNetworkSwitch(chainId) {
@@ -235,6 +296,17 @@ const writesNode = document.querySelector("#writes");
 const devApprovalsNode = document.querySelector("#dev-approvals");
 const isolationNode = document.querySelector("#isolation");
 const subscriptionUsageController = initSubscriptionUsage({ invoke, document });
+// ライブラリと注文は同じ view-purchased の2つの面。左の木の行が切り替え、見出しは1つ（タブも内側の副ナビも置かない）。
+let purchasedMode = "purchased";
+function showPurchasedMode(mode) {
+  purchasedMode = mode === "orders" ? "orders" : "purchased";
+  const panel = document.querySelector("#view-purchased");
+  if (!panel) return;
+  panel.dataset.mode = purchasedMode;
+  const title = panel.querySelector(".view-head h2");
+  if (title) title.textContent = purchasedMode === "orders" ? "注文" : "ライブラリ";
+  panel.scrollTop = 0;
+}
 const ISOLATION_EVERY_MS = 30_000;
 let isolationReady = false;
 let isolationCheckedAt = 0;
@@ -257,6 +329,13 @@ let selfProfileId = null;
 let selfProfileHandle = null;
 let contentSharePreview=null;
 let socialMode="legacy",socialFilter="post",socialScope="latest",socialVerifiedContext=null,socialStreamController=null,socialWantedScene=null,socialExternal=[];
+// フィードの並びと開いている一覧。起動中の await の間に届いた操作からも読まれるので、先頭で宣言する（12/05 TDZ）。
+// 既定は Web と同じ「おすすめ」——違う既定だと、同じハブを開いても違う投稿が並ぶ。
+let feedScope = "recommended";
+// 並べ方の選択の状態（使う関数は後ろにある。早く呼ばれても未初期化にならないよう、ここで宣言する）。
+const rankChoiceState = { choice: normalizeRankChoice(null), loaded: false, loading: false };
+const rankChoiceMounts = { feed: null, settings: null };
+let feedListId = null;
 // Initialized before the first account snapshot; helper declarations are hoisted.
 let savedSearchPanel = null, verifiedSavedSearchScope = null, savedSearchScopeRequest = {}, savedSearchViewEpoch = {};
 let feedComposer = null, feedComposerViewEpoch = {};
@@ -379,6 +458,7 @@ const ICONS = {
   userplus: '<path d="M10 12a4 4 0 1 0 0-8 4 4 0 0 0 0 8ZM3 21a7 7 0 0 1 14 0M19 8v6M16 11h6"/>',
   bubble: '<path d="M5 5h14v10H10l-4 4v-4H5V5Z"/>',
   compose: '<path d="M4 20h4L19 9l-4-4L4 16v4ZM13.5 6.5l4 4"/>',
+  palette: '<path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.8-.8 1.8-1.7 0-.5-.2-.9-.5-1.2-.3-.3-.5-.7-.5-1.1 0-.9.7-1.6 1.6-1.6H17a4 4 0 0 0 4-4C21 6.7 17 3 12 3Z"/><circle cx="7.5" cy="11.5" r="1"/><circle cx="10.5" cy="7.5" r="1"/><circle cx="15" cy="8" r="1"/>',
   back: '<path d="m15 5-7 7 7 7"/>',
   image: '<rect x="3.5" y="5" width="17" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m4 17 5-4.5 3.5 3 3-2.5 4.5 4"/>',
   external: '<path d="M14 4h6v6M20 4l-9 9M18 14v5a1 1 0 0 1-1 1H5a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1h5"/>',
@@ -408,6 +488,12 @@ const ICONS = {
   info: '<circle cx="12" cy="12" r="8.5"/><path d="M12 11v5.5"/><path d="M12 7.6v.2"/>',
   calendar: '<rect x="4" y="5.5" width="16" height="14" rx="2"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/>',
   pin: '<path d="M9 4h6l-1 6 3 3.5H7L10 10 9 4Z"/><path d="M12 13.5V20"/>',
+  // 代金ロック（HubGoodsEscrowV1）の操作。
+  truck: '<path d="M3 6h11v9H3zM14 9h4l3 3v3h-7"/><circle cx="7" cy="17" r="1.8"/><circle cx="17" cy="17" r="1.8"/>',
+  receipt: '<path d="M4 8l8-4 8 4v8l-8 4-8-4V8Z"/><path d="m8.5 12 2.5 2.5L15.5 10"/>',
+  timer: '<circle cx="12" cy="13" r="7.5"/><path d="M12 9v4l2.5 2M9.5 3h5"/>',
+  undo: '<path d="M9 7 4 12l5 5M4 12h10a6 6 0 0 1 6 6"/>',
+  coins: '<circle cx="9.5" cy="9.5" r="5.5"/><path d="M15 6.2A5.5 5.5 0 1 1 9 17.8M9.5 7.5v4"/>',
 };
 const icon = (name, filled = false) =>
   `<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"${filled ? ' fill="currentColor" stroke="none"' : ""}>${ICONS[name]}</svg>`;
@@ -467,12 +553,16 @@ function renderDesktopAccount(status) {
   for (const el of document.querySelectorAll('[data-account="state"]')) {
     // Keep this self-contained (tests evaluate this function in isolation); the
     // fault flag lives on <html> and is set by markAccountFault.
-    el.textContent = registered ? (document.documentElement.dataset.accountFault ? "接続済み（アカウントのサービスに接続できません）" : "接続済み") : pending ? "承認待ち" : expired ? "期限切れ" : "未接続";
+    el.textContent = registered ? (document.documentElement.dataset.accountFault ? "アカウントのサービスに接続できません" : "接続済み") : pending ? "承認待ち" : expired ? "期限切れ" : "未接続";
   }
   for (const button of document.querySelectorAll('[data-account="login"]')) {
     button.textContent = registered ? "接続を確認" : pending ? "承認画面へ戻る" : expired ? "新しい登録コードを作る" : "Desktopを接続";
     // 設定の接続カード：状態にかかわらず二番手のボタンにする（PLAN 段階3）。
     if (button.closest("#view-settings")) { button.classList.remove("approve", "head-action"); button.classList.add("btn", "btn-secondary"); }
+  }
+  // ログイン済みなら購入済みの「ログインが必要です」枠は出さない（説明だけの枠になるため）。
+  for (const card of document.querySelectorAll('.locked-card')) {
+    if (card.querySelector('[data-account="title"]')) card.hidden = registered;
   }
   for (const button of document.querySelectorAll('[data-account="logout"]')) {
     button.hidden = status.state === "signed_out";
@@ -536,8 +626,8 @@ async function connectDesktopAccount() {
   // 確認コードは、承認ページが同じPCのこのアプリから直接受け取る（承認URLの # の後ろに受け口の番号が付く）。
   // 4桁を写させる窓は出さない。受け取れなかったときのために、コードは接続の案内に出したままにする。
   // 承認はアプリの中の小さな窓で済ませる（外のブラウザへ出さない）。窓を開けなかったときだけ既定ブラウザへ。
-  try { await invoke("open_account_approval"); }
-  catch { void invoke("open_external", { url: status.approvalUrl }).catch(() => undefined); }
+  try { await invoke("open_account_approval", { theme: globalThis.document?.documentElement?.dataset?.theme === "light" ? "light" : "dark" }); }
+  catch { void invoke("browser_open_hub", { url: status.approvalUrl }).catch(() => undefined); }
   void watchDesktopApproval();
 }
 // 承認を開いたあと、接続が済むまで見張る。Account への登録と、Hub のプロフィールへの結び付きの両方が
@@ -619,72 +709,7 @@ await window.__TAURI__.event.listen("hub-open-harness", () => {
   else if (startupTool === "harness") openTool("harness");
 });
 if (!startupTool) await window.__TAURI__.event.listen("hub-exit-save-failed", () => showNotice("タブを保存できないため終了を中止しました。もう一度お試しください。"));
-// ウォレットへの署名・送金要求。ブラウザ内のHubページから来ても、
-// ネイティブ面の操作から来ても、ここのモーダルだけが承認口になる。
-// 応答は必ず返す（戻らないと要求側がタイムアウトまで待つ）。
-{
-  const dialog = document.querySelector("#wallet-confirm-dialog");
-  const summary = document.querySelector("#wallet-confirm-summary");
-  const detail = document.querySelector("#wallet-confirm-detail");
-  const approve = document.querySelector("#wallet-confirm-approve");
-  const deny = document.querySelector("#wallet-confirm-deny");
-  const answered = new Map();
-  const validId = (id) => typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id);
-  const validText = (text, limit) => typeof text === "string" && !/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(text) && new TextEncoder().encode(text).length <= limit;
-  let current = null;
-  const send = (id, approved) => {
-    if (answered.has(id)) return;
-    answered.set(id, Date.now() + 120000);
-    try { Promise.resolve(invoke("wallet_confirm_respond", { id, approved })).catch(() => undefined); }
-    catch { /* Native側の期限とclosed通知でも確認を終了する。 */ }
-  };
-  const close = (request) => {
-    if (current !== request) return;
-    current = null;
-    clearTimeout(request.timer);
-    approve.disabled = deny.disabled = true;
-    summary.textContent = detail.textContent = "";
-    if (dialog.open) dialog.close();
-  };
-  const respond = (request, approved) => {
-    if (!request || current !== request) return;
-    const allowed = approved && Date.now() < request.expiresAt;
-    close(request);
-    send(request.id, allowed);
-  };
-  approve.disabled = deny.disabled = true;
-  dialog.addEventListener("cancel", (event) => { event.preventDefault(); respond(current, false); });
-  dialog.addEventListener("close", () => { if (!dialog.open) respond(current, false); });
-  window.addEventListener("pagehide", () => respond(current, false));
-  await window.__TAURI__.event.listen("wallet-confirm-request", (event) => {
-    const payload = event.payload ?? {};
-    if (!validId(payload.id)) return;
-    const now = Date.now();
-    for (const [id, until] of answered) if (until <= now) answered.delete(id);
-    if (answered.has(payload.id) || current?.id === payload.id) return;
-    if (current || !validText(payload.summary, 8192) || !validText(payload.detail, 131072) ||
-        !Number.isSafeInteger(payload.expiresAt) || payload.expiresAt <= now || payload.expiresAt > now + 120000) {
-      send(payload.id, false);
-      return;
-    }
-    const request = { id: payload.id, expiresAt: payload.expiresAt, timer: null };
-    current = request;
-    summary.textContent = payload.summary;
-    detail.textContent = payload.detail;
-    approve.disabled = deny.disabled = false;
-    approve.onclick = () => respond(request, true);
-    deny.onclick = () => respond(request, false);
-    request.timer = setTimeout(() => respond(request, false), request.expiresAt - now);
-    try { dialog.showModal(); document.querySelector("#wallet-confirm-content").scrollTop = 0; deny.focus(); }
-    catch { respond(request, false); }
-  });
-  await window.__TAURI__.event.listen("wallet-confirm-closed", (event) => {
-    const payload = event.payload ?? {};
-    if (current?.id !== payload.id || !["completed", "expired", "cancelled", "unavailable"].includes(payload.reason)) return;
-    answered.set(current.id, Date.now() + 120000);
-    close(current);
-  });
-}
+// ウォレットの承認は端末のネイティブ確認だけが行う。この画面は応答口を持たない。
 const returnToHub = document.querySelector("#return-to-hub");
 returnToHub.hidden = startupTool !== "harness";
 returnToHub.onclick = async () => {
@@ -744,6 +769,7 @@ const RAIL_VIEW_NAMES = { browser: "ブラウザ", posts: "タイムライン", 
 const RAIL_VIEW_KEY = "hub.desktop.railView.v2";
 const MAIN_RAIL_VIEWS = { home: "posts", feed: "posts", search: "search", notifications: "notifications", messages: "messages", community: "posts", music: "music", ai: "ai" };
 let railPreferredView = "music";
+let refreshPiWorkConnection = () => {};
 let railView = railPreferredView;
 try {
   const saved = localStorage.getItem(RAIL_VIEW_KEY);
@@ -780,15 +806,14 @@ function syncSidebarForRail(open) {
     sidebarCollapsedForRail = false;
   }
 }
-let appsOpen = false;
 
-const readingDirectory = new Map(["articles", "hubpedia", "community", "threads"].map(view => [view, { items: [], query: "", filter: "" }]));
+const readingDirectory = new Map(["articles", "hubpedia", "community", "threads"].map(view => [view, { items: [], query: "", filter: "", sort: null }]));
 const SIDEBAR_FAMILY = {
-  home: "discovery", search: "discovery", hubpedia: "discovery", articles: "discovery", videos: "discovery",
+  home: "discovery", search: "discovery", hubpedia: "research", articles: "discovery", videos: "discovery",
   music: "discovery", books: "discovery", ranking: "discovery", services: "discovery",
   node: "discovery", compute: "discovery", community: "community", threads: "threads", bookmarks: "feed", lists: "feed",
-  mail: "messages", contacts: "messages", purchased: "market", cart: "market", order: "market",
-  profile: "account", settings: "account", wallet: "account",
+  contacts: "messages", purchased: "market", cart: "market", order: "market",
+  profile: "account", settings: "account", wallet: "account", me: "account",
 };
 const SIDEBAR_TITLES = { feed: "タイムライン", discovery: "コンテンツ", notifications: "通知", messages: "受信トレイ", market: "マーケット", account: "アカウント" };
 const DETAIL_SIDEBAR_FAMILY = {
@@ -824,14 +849,8 @@ const DETAIL_PARENT_VIEW = {
   community_guides: "community", community_guide: "community", community_guide_revisions: "community", community_guide_revision: "community",
   community_guide_proposals: "community", community_guide_proposal: "community",
 };
-// 「すべて」は、ほかから1手で行けない機能だけ（2026-11-07 所有者承認 docs/hub-desktop-ui-cost/IA.md）。
-// 左の列：タイムライン・通知・メッセージ・コミュニティ・動画・音楽・記事・マーケット／右の列：ブラウザ・AI・ウォレット／上の欄：検索。
-// スレッド・ブックマーク・リストはフィードの木、メール・連絡先はメッセージの木、プロフィール・設定は左の列の下。
-const APP_GROUPS = [
-  ["知識・制作", [["プロジェクトと研究", "research"], ["ゲーム", "games"], ["Hubpedia", "hubpedia"], ["本", "books"], ["コード", "code"]]],
-  ["この端末", [["Personal Node", "node"], ["Compute", "compute"]]],
-  ["その他", [["概要", "home"], ["ランキング", "ranking"], ["サービス", "services"]]],
-];
+// 旧い「すべて」の一覧（APP_GROUPS）は2026-12-05に無くなった（docs/hub-information-architecture/DESIGN.md 2.2、所有者決定）。
+// 行は属する行き先の左の列へ分けて入った（destinations.mjs の DESTINATION_LINKS、renderSidebarContext の末尾）。
 const sidebarContext = document.querySelector("#sidebar-context");
 {
   const shell = document.querySelector(".app-shell"), toggle = document.querySelector("#rail-expand-toggle");
@@ -874,8 +893,6 @@ window.addEventListener("hub-account-changed", () => { navCommunities.clear(); i
 let nativeSidebar = null;
 const messagesSide = document.querySelector(".messages-side");
 const messagesLayout = document.querySelector(".messages-layout");
-const mailListCol = document.querySelector(".mail-list-col");
-const mailLayoutNode = document.querySelector(".mail-layout");
 
 // 内側左列の下段「あなたのもの」（sidebar-mine.mjs、2026-10-29）。読み出しは既存の hub_client / hub_detail と端末の状態だけ。
 // 先頭固定は端末の保存領域に、端末のアカウント（deviceId）ごとに覚える。
@@ -926,7 +943,7 @@ const sidebarMine = createSidebarMine({
       else this.seeAll(key);
     },
     seeAll(key) {
-      const target = { "feed.lists": () => mineGo("lists"), "feed.tags": () => mineGo("search"), "articles.writers": () => mineGo("articles"), "articles.tags": () => mineGo("articles"), "videos.tags": () => mineGo("videos"), "music.tags": () => mineGo("music"),
+      const target = { "feed.lists": () => openMe("lists"), "feed.tags": () => mineGo("search"), "articles.writers": () => mineGo("articles"), "articles.tags": () => mineGo("articles"), "videos.tags": () => mineGo("videos"), "music.tags": () => mineGo("music"),
         "articles.drafts": () => mineClick("#articles-drafts"), "articles.saved": () => mineClick("#articles-saved"), "videos.channels": () => setVideoMode("subscriptions"),
         "videos.later": () => mineClick("#video-saved"), "music.playlists": () => mineClick("#music-playlists"), "music.favorites": () => mineClick("#music-saved"),
         "music.recent": () => openMusicSideMode("history"), "market.cart": () => mineClick("#market-cart-open"), "research.projects": () => mineGo("research") }[key];
@@ -943,12 +960,12 @@ const sidebarMine = createSidebarMine({
 function appendSidebarMine(view) {
   const shell = document.querySelector(".app-shell");
   // The feed column is a tree that already holds its tags and lists, so the lower "あなたのもの" block would repeat them.
-  if (appsOpen || ["ai", "browser"].includes(shell.dataset.sidebarContext) || view === "messages" || view === "feed" || sidebarFeedTreeOwned) return;
+  if (["ai", "browser"].includes(shell.dataset.sidebarContext) || view === "messages" || view === "feed" || sidebarFeedTreeOwned) return;
   if (["market", "cart", "purchased", "order"].includes(view)) return; // マーケットの木が列の全部
   if (view === "music" || (view === "detail" && MUSIC_TREE_DETAILS.has(detailTrail.at(-1)?.name))) return; // 音楽の木が列の全部
   if (view === "articles" || (view === "detail" && ["saved_articles", "article_drafts"].includes(detailTrail.at(-1)?.name))) return; // 記事の木が列の全部
   if (view === "videos" || (view === "detail" && ["video_library", "video_playlists"].includes(detailTrail.at(-1)?.name))) return; // 動画の木が列の全部（フォロー中・あとで見る・再生リスト）
-  if (view === "research" || (view === "detail" && DETAIL_SIDEBAR_FAMILY[detailTrail.at(-1)?.name] === "research")) return; // 研究の木が列の全部
+  if (view === "research" || view === "hubpedia" || (view === "detail" && DETAIL_SIDEBAR_FAMILY[detailTrail.at(-1)?.name] === "research")) return; // 研究の木が列の全部
   const name = view === "detail" ? detailTrail.at(-1)?.name : "";
   const key = view === "detail"
     ? ({ saved_articles: "articles", article_drafts: "articles", video_library: "videos", music_library: "music", video_playlists: "videos", music_playlists: "music" }[name] ?? (name.startsWith("research_") ? "research" : null))
@@ -1013,21 +1030,132 @@ function loadMusicPlaylistList(entry) {
 }
 function renderSidebarContext(view) {
   fillSidebarContext(view);
+  appendDestinationLinks(view);
   appendSidebarMine(view);
   finishSidebarContext(view);
+}
+// 開く先の決まり（destinations.mjs の DESTINATION_LINKS）：画面名は同じ手で開く／web: は既定のブラウザで Web 版／rail: は右列を開く。
+function openDestinationLink(target) {
+  if (target.startsWith("web:")) { void openHubWebPath(target.slice(4)); return; }
+  if (target.startsWith("rail:")) { selectRailView(target.slice(5)); return; }
+  document.querySelector(`.icon-rail [data-view="${target}"], #primary-nav [data-view="${target}"], .account-nav [data-view="${target}"]`)?.click();
+}
+function destinationLinkButton([label, target, icon], className, selected = false) {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = `${className}${selected ? " on" : ""}`;
+  button.dataset.destinationLink = target;
+  button.title = label;
+  const name = document.createElement("span");
+  name.className = "sidebar-item-label";
+  name.textContent = label;
+  button.append(sidebarIcon(document, icon), name);
+  if (selected) button.setAttribute("aria-current", "page");
+  const owner = homeAccountEpoch;
+  button.onclick = () => { if (owner === homeAccountEpoch && button.isConnected) openDestinationLink(target); };
+  return button;
+}
+// 自分の一覧（第2段）：種類・状態で絞る1つの一覧。読み元は Web の /me と同じ API（hub_detail の me_library）。
+// 行を開くと、アプリに画面があるものはその詳細、無いものは Web 版（openHubPath が振り分ける）。購入は既存の「購入」画面へ。
+let meLibrary = null;
+let meLibraryWanted = null;
+// 保存した検索（第3段）：アカウントに保存した条件。検索画面の「保存」「削除」も同じ所へ書き（端末の保存は残す）、自分の一覧から開く・外す・取り込む。
+let accountSearches = null;
+const getAccountSearches = () => (accountSearches ??= createAccountSavedSearches(invoke));
+let deviceSearchScope = null;
+// この端末にだけ残る保存（登録済みの利用者のもの）。件数を見せて、本人が押したときだけ取り込む。
+async function deviceSavedSearchesForMe() {
+  deviceSearchScope = null;
+  if (!savedSearchStorage) return [];
+  const snapshot = homeAccountSnapshot();
+  const captured = await captureHomeScope(snapshot);
+  if (!captured || captured.state !== 'registered' || !homeAccountCurrent(snapshot)) return [];
+  const me = await invoke('hub_client', { name: 'me' });
+  if (!validHomeProfileId(me?.profile?.id) || !homeAccountCurrent(snapshot) || !await confirmHomeScope(captured)) return [];
+  const scope = { key: JSON.stringify([captured.origin, me.profile.id]), generation: 0 };
+  const items = readDeviceSavedSearches(savedSearchStorage, scope);
+  deviceSearchScope = items.length ? scope : null;
+  return items;
+}
+function clearDeviceSavedSearchesForMe() {
+  if (deviceSearchScope && savedSearchStorage) clearDeviceSavedSearches(savedSearchStorage, deviceSearchScope);
+  deviceSearchScope = null;
+}
+// 自分の一覧の行を押したとき：検索画面へ移り、その条件で検索し直す（保存するのは条件だけで、結果は毎回新しく取る）。
+async function openSavedSearch(value) {
+  openDestinationLink('search');
+  const epoch = {};
+  openSavedSearch.epoch = epoch;
+  for (let waited = 0; currentView !== 'search' && waited < 20; waited += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+  if (currentView !== 'search' || openSavedSearch.epoch !== epoch) return;
+  await applySavedSearchValue(value, () => currentView === 'search' && openSavedSearch.epoch === epoch);
+}
+function mountMeLibrary() {
+  const host = document.querySelector("#me-library");
+  if (!host) return;
+  if (!meLibrary) {
+    meLibrary = createMeLibrary({
+      document, host, invoke, iconSvg: icon,
+      onOpen: (href, title) => void openHubPath(href, title),
+      onView: (view) => openDestinationLink(view),
+      accountSearches: getAccountSearches(),
+      deviceSearches: deviceSavedSearchesForMe,
+      onDeviceImported: clearDeviceSavedSearchesForMe,
+      onApplySearch: (item) => void openSavedSearch(searchValueOf(item)),
+    });
+  }
+  const wanted = meLibraryWanted;
+  meLibraryWanted = null;
+  if (wanted || !meLibrary.state().count) void meLibrary.open(wanted?.kind, wanted?.state ?? null);
+}
+// 左の列の「すべて見る」などから、自分の一覧を種類つきで開く（Web の /me?kind=… と同じ）。
+function openMe(kind, state = null) {
+  meLibraryWanted = { kind, state };
+  if (currentView === "me") { mountMeLibrary(); return; }
+  document.querySelector('.icon-rail [data-view="me"], #primary-nav [data-view="me"], .account-nav [data-view="me"]')?.click();
+}
+// 自分の画面（第2段は一覧、その下に入口）：自分のもの（購入・ブックマーク・リスト・プロフィール・ウォレット）と設定の「この端末」。1つの一覧は第2段。
+function renderMeLinks() {
+  const host = document.querySelector("#me-links");
+  if (!host) return;
+  host.replaceChildren(...[[...linksFor("me")], [["設定", "settings", "settings"], ...linksFor("settings")]].map((links) => {
+    const group = document.createElement("div");
+    group.className = "me-links-group";
+    group.setAttribute("role", "group");
+    group.append(...links.map((link) => destinationLinkButton(link, "me-link")));
+    return group;
+  }));
+}
+// 旧い「すべて」の一覧にあった行は、属する行き先の左の列の末尾へ分けて入った（2026-12-05、docs/hub-information-architecture/DESIGN.md 2.1）。
+// 木を持つ列（フィード・メッセージ・マーケット・設定…）の下にも同じ行が付く。研究の木が列の全部のときは付けない（木が「プロジェクトと研究」そのもの）。
+function appendDestinationLinks(view) {
+  const shell = document.querySelector(".app-shell");
+  if (["ai", "browser"].includes(shell.dataset.sidebarContext)) return;
+  const detailName = view === "detail" ? detailTrail.at(-1)?.name : null;
+  const contextView = detailName ? (DETAIL_PARENT_VIEW[detailName] || view) : view;
+  if (view === "research") return; // 研究の木が列の全部（木の根が「プロジェクトと研究」そのもの）
+  const shownLabels = new Set([...sidebarContext.querySelectorAll(".sidebar-item-label")].map((node) => node.textContent));
+  // 現在の画面の行は、画面自身の木か本文が示す。同じ名前の行が列にあれば重ねて出さない。
+  const links = linksFor(destinationOf(contextView)).filter(([label, target]) => target !== view && !shownLabels.has(label) && !(target === "threads" && (sidebarFeedTreeOwned || contextView === "threads")));
+  if (!links.length) return;
+  const group = document.createElement("div");
+  group.className = "sidebar-destination-links";
+  group.setAttribute("role", "group");
+  group.setAttribute("aria-label", "この行き先の画面");
+  for (const link of links) group.append(destinationLinkButton(link, "sidebar-context-item sidebar-nav-row", view !== "detail" && link[1] === contextView));
+  const line = document.createElement("hr");
+  line.className = "sidebar-divider";
+  sidebarContext.append(line, group);
 }
 // 一覧と詳細を並べる画面（メッセージとメール）。一覧は内側の列に置き、列を畳むか窓が狭いと本文の左へ戻る。
 // 1100 以上は 一覧 380 + 詳細 600、未満は選ぶまで一覧だけ（desktop-layouts.css）。
 function placeMessagesSide() {
   const shell = document.querySelector(".app-shell");
-  const open = !appsOpen && !shell.classList.contains("sidebar-collapsed") && matchMedia("(min-width: 861px)").matches;
+  const open = !shell.classList.contains("sidebar-collapsed") && matchMedia("(min-width: 861px)").matches;
   const inColumn = currentView === "messages" && open;
   // 列は木（メール／連絡先）を持つ。会話の一覧（#messages-list）は木の枝の元データとして本文側に残し、CSS で隠す。メールの一覧は本文側。
   if (messagesSide.parentElement !== messagesLayout) messagesLayout.prepend(messagesSide);
-  if (mailListCol.parentElement !== mailLayoutNode) mailLayoutNode.prepend(mailListCol);
   shell.classList.toggle("sidebar-holds-messages", inColumn);
-  // remove() は無い class でも属性を書き直し、この関数を呼ぶ MutationObserver が無限に回る。あるときだけ外す。
-  if (shell.classList.contains("sidebar-holds-mail")) shell.classList.remove("sidebar-holds-mail");
 }
 // 狭い窓で会話を開いているか。状態はシェルの class だけが持つ（初期化の順に左右されない）。
 function setDmThreadShown(open) {
@@ -1036,7 +1164,7 @@ function setDmThreadShown(open) {
 function finishSidebarContext(view) {
   const shell = document.querySelector(".app-shell");
   const family = shell.dataset.sidebarContext;
-  const empty = !appsOpen && !["ai", "browser"].includes(family) && view !== "messages" && !sidebarContext.querySelector(".sidebar-context-item, .messages-side, .sidebar-mine");
+  const empty = !["ai", "browser"].includes(family) && view !== "messages" && !sidebarContext.querySelector(".sidebar-context-item, .messages-side, .sidebar-mine");
   sidebarEmptyView = empty;
   shell.classList.toggle("sidebar-empty-view", empty);
   if (empty && !shell.classList.contains("sidebar-collapsed")) {
@@ -1070,6 +1198,8 @@ const sidebarRemote = createSidebarRemote({
   changed: (kind) => {
     if (SIDEBAR_REMOTE_KIND[sidebarParentView()] === kind || (kind === "feed" && sidebarFeedTreeOwned)) renderSidebarContext(currentView);
     refreshViewChips();
+    // 記事の「フォロー中」の並びは、フォローしている人の読み込みが終わったら描き直す。
+    if (kind === "articles" && currentView === "articles" && readingDirectory.get("articles")?.sort === "following") renderReadingCatalog("articles");
   },
 });
 // 列の続きは、最後の行が見えたら読む（列全体が1本で流れる。入れ子の流れは作らない）。
@@ -1100,8 +1230,26 @@ function openVideoStudio() {
   if (viewScroller()) viewScroller().scrollTop = 0;
   document.querySelector("#video-studio-back").focus();
 }
+// 曲の公開は Web を開かず、デスクトップ内の画面（music-upload.mjs）で行う。通信は native_music_* の固定の操作だけを通る。
+function openMusicUpload() {
+  openMusicUploadDialog({
+    document,
+    api: createNativeMusicApi(invoke, (name, handler) => window.__TAURI__?.event?.listen(name, (event) => handler(event.payload))),
+    confirmDelete: (item) => window.confirm(`「${item.title || "無題"}」を削除します。元に戻せません。`),
+  });
+}
 function openOwnProfile() {
-  document.querySelector('.icon-rail [data-view="profile"]')?.click();
+  document.querySelector('.icon-rail [data-view="profile"], #primary-nav [data-view="profile"], .account-nav [data-view="profile"]')?.click();
+}
+// 右列のウォレットのタブ（トークン・履歴・支払い・交換）を開く。ウォレットは右列を開いてから組み立てられるので、出るまで少し待つ。
+function openRailWalletTab(tab) {
+  let tries = 0;
+  const attempt = () => {
+    const button = document.querySelector(`#rail-wallet-tab-${tab}`);
+    if (button) button.click();
+    else if (++tries < 20) setTimeout(attempt, 100);
+  };
+  attempt();
 }
 // 本文の上のチップ（すべて・カテゴリ・フォロー中のタグ）を置く場所。見出しのすぐ下に作る。
 function viewChipHost(view) {
@@ -1142,14 +1290,12 @@ function fillSidebarContext(view) {
   const owner=homeAccountEpoch;
   nativeSidebar?.sync();
   if (messagesSide.parentElement !== messagesLayout) messagesLayout.prepend(messagesSide);
-  document.querySelector(".app-shell").classList.toggle("apps-active", appsOpen);
-  for (const button of document.querySelectorAll("#desktop-apps, #toolbar-apps")) button.setAttribute("aria-expanded", String(appsOpen));
   const previous = document.querySelector(".app-shell").dataset.sidebarContext;
   const detailName = view === "detail" ? detailTrail.at(-1)?.name : null;
   const contextView = detailName ? (DETAIL_PARENT_VIEW[detailName] || view) : view;
   const isLibrary = ["saved_articles","article_drafts","video_library","music_library","video_playlists","music_playlists"].includes(detailName) || MUSIC_TREE_DETAILS.has(detailName);
   // スレッドとコミュニティの一覧は、どこから開いても木の列（フィードと同じ3本の根）にする。
-  const feedTreeOwned = !appsOpen && view !== "feed"
+  const feedTreeOwned = view !== "feed"
     && (view === "threads" || view === "community"
       || (view === "detail" && (detailName === "thread" || detailName === "community"))
       || (sidebarContextOwner === "feed" && (FEED_TREE_VIEWS.has(view) || (view === "detail" && FEED_TREE_DETAILS.has(detailName))))
@@ -1162,16 +1308,16 @@ function fillSidebarContext(view) {
   document.querySelector(".app-shell").dataset.sidebarContext = family;
   // 題は列の中身の名前にする（本文の見出しと同じ語を並べない）。
   // 受信トレイの列は題を持たない木（メール／連絡先）。題の段ごと畳む。
-  const inboxTree = !appsOpen && (view === "messages" || view === "mail");
+  const inboxTree = view === "messages";
   document.querySelector(".app-shell").classList.toggle("sidebar-inbox-tree", inboxTree);
-  const sidebarTitle = appsOpen ? "すべての機能" : inboxTree ? "" : feedTreeOwned ? "フィード" : isLibrary ? ({ videos: "動画を見る", music: "音楽を聴く", articles: "記事を読む" }[contextView] || "ライブラリ") : ({ ai: "作業", browser: "タブ", feed: "フィード", search: "結果の種類", videos: "動画を見る", music: "音楽を聴く", research: "プロジェクト", settings: "Hub Desktop", messages: "会話", mail: "メールのフォルダ", market: "買い物", purchased: "買い物", cart: "買い物", order: "買い物", lists: "ブックマークとリスト", bookmarks: "ブックマークとリスト" }[view] || (readingDirectory.has(contextView) ? (view === "detail" ? (detailName === "hubpedia_article" ? "Hubpedia" : detailName === "community" ? "コミュニティ" : "目次") : { articles: "記事を読む", hubpedia: "分野", community: "コミュニティの分類", threads: "話題の種別" }[contextView]) : null) || (family === "research" ? "プロジェクト" : SIDEBAR_TITLES[family]) || "この画面");
+  const sidebarTitle = inboxTree ? "" : feedTreeOwned ? "フィード" : isLibrary ? ({ videos: "動画を見る", music: "音楽を聴く", articles: "記事を読む" }[contextView] || "ライブラリ") : ({ ai: "作業", browser: "タブ", feed: "フィード", search: "結果の種類", videos: "動画を見る", music: "音楽を聴く", research: "プロジェクト", hubpedia: "プロジェクト", settings: "Hub Desktop", messages: "会話", market: "買い物", purchased: "買い物", cart: "買い物", order: "買い物", lists: "ブックマークとリスト", bookmarks: "ブックマークとリスト" }[view] || (readingDirectory.has(contextView) ? (view === "detail" ? (detailName === "hubpedia_article" ? "Hubpedia" : detailName === "community" ? "コミュニティ" : "目次") : { articles: "記事を読む", hubpedia: "分野", community: "コミュニティの分類", threads: "話題の種別" }[contextView]) : null) || (family === "research" ? "プロジェクト" : SIDEBAR_TITLES[family]) || "この画面");
   document.querySelector(".sidebar .brand h1").textContent = sidebarTitle;
   // 画面ごとのタブはすべて左の列に縦に並べる（ユーザー指定 2026-10-11）。
   if (sidebarContext.parentElement !== document.querySelector(".sidebar")) document.querySelector("#primary-nav").before(sidebarContext);
   sidebarMoreObserver?.disconnect();
   sidebarMoreObserver = null;
   sidebarContext.replaceChildren();
-  if (!appsOpen && (family === "ai" || family === "browser")) return;
+  if (family === "ai" || family === "browser") return;
   let host = sidebarContext; // 木の枝の中では、行はその枝の入れ物へ入る
   const section = (label) => {
     const title = document.createElement("p");
@@ -1230,52 +1376,6 @@ function fillSidebarContext(view) {
       if (id) button.dataset.nativeSidebarId = String(id);
     }
   };
-  const destination = (label, target) => {
-    // 詳細の画面に「戻る」の行は置かない（戻るのは上の戻るボタン）。
-    const selected = !isLibrary && target === contextView;
-    const button = action(label, () => {
-      document.querySelector(`.icon-rail [data-view="${target}"], #primary-nav [data-view="${target}"], .account-nav [data-view="${target}"]`)?.click();
-    }, selected);
-    if (selected) button.setAttribute("aria-current", "page");
-    // 行の頭にアイコン列と同じ記号（#primary-nav にある同じ行き先の線画をそのまま写す）。
-    const glyph = document.querySelector(`#primary-nav [data-view="${target}"] svg, .icon-rail [data-view="${target}"] svg`)?.cloneNode(true);
-    if (glyph) { glyph.setAttribute("aria-hidden", "true"); glyph.classList.add("sidebar-icon"); button.prepend(glyph); }
-    return button;
-  };
-  if (appsOpen) {
-    const search = document.createElement("input");
-    search.type = "search";
-    search.className = "sidebar-app-search";
-    search.placeholder = "機能を探す";
-    search.setAttribute("aria-label", "機能を探す");
-    sidebarContext.append(search);
-    const groups = [];
-    for (const [group, links] of APP_GROUPS) {
-      const heading = section(group);
-      const buttons = links.map(([label, target]) => destination(label, target));
-      groups.push({ group, heading, buttons });
-    }
-    const empty = document.createElement("p");
-    empty.className = "meta sidebar-app-empty";
-    empty.textContent = "該当する機能はありません";
-    empty.hidden = true;
-    sidebarContext.append(empty);
-    search.oninput = () => {
-      const query = search.value.trim().toLocaleLowerCase();
-      let visible = 0;
-      for (const { group, heading, buttons } of groups) {
-        const groupMatch = group.toLocaleLowerCase().includes(query);
-        for (const button of buttons) {
-          button.hidden = !groupMatch && !button.textContent.toLocaleLowerCase().includes(query);
-          if (!button.hidden) visible++;
-        }
-        heading.hidden = buttons.every((button) => button.hidden);
-      }
-      empty.hidden = visible > 0;
-    };
-    sidebarContext.scrollTop = 0;
-    return;
-  }
   // ===== 参考画面（2026-10-15）の骨組み =====
   // 上の段（記号つきの行）→ 区切り → 「フォロー中 ›」と顔つきの行（全員・列ごと流れる）。マイページの節は無い（2026-10-18）。
   // カテゴリとタグは本文の上のチップに置く（列には並べない）。
@@ -1357,20 +1457,22 @@ function fillSidebarContext(view) {
   const openChannelProfile = (channel) => {
     if (channel.type === "profile" && channel.handle) void openDetail("profile", [channel.handle], { title: channel.name });
   };
-  // 音楽の列は木（music-tree.mjs）：ホーム / ライブラリ（お気に入り・プレイリスト（各プレイリスト）・アーティスト）。
+  // 音楽の列は木（music-tree.mjs）：ホーム（新着・人気）/ フォロー中 / 自分（お気に入り・プレイリスト（各プレイリスト）・アーティスト・履歴・スタジオ）。
   // 音楽のどの頁にいても同じ木で、押した行が現在になるだけ。アップロードは、デスクトップに音楽の投稿口が無いので出さない。
   // マーケットの列は木（market-tree.mjs）：マーケット（種別）/ 自分（カート・ライブラリ・注文・出品中/売上）。押しても列は変わらず、本文だけが替わる。
   const marketColumn = () => {
-    const route = view === "cart" ? { page: "cart" } : view === "purchased" ? { page: "purchased" } : view === "order" ? { page: "orders" }
-      : !document.querySelector("#market-api")?.hidden ? { page: "api" } : { page: "browse", category: marketBrowse?.state().category ?? "all" };
+    const route = view === "cart" ? { page: "cart" } : view === "purchased" ? { page: purchasedMode } : view === "order" ? { page: "orders" }
+      : !document.querySelector("#market-p2p")?.hidden ? { page: "p2p" }
+      : !document.querySelector("#market-api")?.hidden ? apiTreeRoute(document.querySelector("#market-api").dataset.page) : { page: "browse", category: marketBrowse?.state().category ?? "all" };
     const cartCount = Object.values(shop.cart).reduce((n, q) => n + q, 0);
     marketView.tree = renderMarketTree({
       document, host: sidebarContext, model: marketTreeModel({ sells: marketView.sells === true, canList: desktopAccount.state === "registered", cartCount, apiMarket: true }), route,
       onGo: (target) => {
-        if (target.page === "api") { if (currentView !== "market") document.querySelector('.nav-item[data-view="market"]')?.click(); showApiMarket(); marketView.tree?.select?.(target); }
+        if (target.page === "p2p") { if (currentView !== "market") document.querySelector('.nav-item[data-view="market"]')?.click(); showP2pMarket("list"); marketView.tree?.select?.(target); }
+        else if (target.page === "api") { if (currentView !== "market") document.querySelector('.nav-item[data-view="market"]')?.click(); showApiMarket(target.category ?? "list"); marketView.tree?.select?.(target); }
         else if (target.page === "browse") { if (currentView !== "market") document.querySelector('.nav-item[data-view="market"]')?.click(); document.querySelector('[data-shop-tab="products"]')?.click(); marketBrowse?.setCategory(target.category); }
         else if (target.page === "cart") document.querySelector("#market-cart-open")?.click();
-        else if (target.page === "purchased" || target.page === "orders") { document.querySelector('.nav-item[data-view="purchased"]')?.click(); if (target.page === "orders") document.querySelector("#orders-list")?.scrollIntoView?.({ block: "start" }); }
+        else if (target.page === "purchased" || target.page === "orders") { showPurchasedMode(target.page); document.querySelector('.nav-item[data-view="purchased"]')?.click(); marketView.tree?.select?.(target); }
         else if (target.page === "sell") { if (currentView !== "market") document.querySelector('.nav-item[data-view="market"]')?.click(); document.querySelector('[data-shop-tab="seller"]')?.click(); const details = document.querySelector("#seller-product-details"); if (details && !document.querySelector("#seller-console")?.hidden) { details.open = true; details.scrollIntoView?.({ block: "start" }); } }
         else if (target.page === "listings") { if (currentView !== "market") document.querySelector('.nav-item[data-view="market"]')?.click(); document.querySelector('[data-shop-tab="listings"]')?.click(); }
         else if (target.page === "selling") { if (currentView !== "market") document.querySelector('.nav-item[data-view="market"]')?.click(); document.querySelector('[data-shop-tab="seller"]')?.click(); }
@@ -1385,7 +1487,7 @@ function fillSidebarContext(view) {
   const musicColumn = () => {
     const onMusic = view === "music";
     const current = detailTrail.at(-1);
-    const route = onMusic ? { page: "home" }
+    const route = onMusic ? (musicSideMode === "subscriptions" ? { page: "following" } : musicSideMode === "history" ? { page: "history" } : musicSort ? { page: musicSort } : { page: "home" })
       : detailName === "music_library" ? { page: "favorites" }
       : detailName === "music_playlists" ? { page: "playlists" }
       : detailName === "music_playlist" ? { page: "playlist", id: current?.ids?.[0] }
@@ -1397,14 +1499,27 @@ function fillSidebarContext(view) {
         musicSideMode = null;
         document.querySelector("#music-tab-home")?.click();
         syncMusicSidePanel();
+      } else if (target.page === "new" || target.page === "popular") {
+        // 並び（新着・人気）：公開曲の一覧を、検索語なしで開く。人気は曲が数を持つときだけ数の順（sortMusicTracks）。
+        if (currentView !== "music") document.querySelector('.icon-rail [data-view="music"]')?.click();
+        musicSideMode = null;
+        musicSort = target.page;
+        const query = document.querySelector("#music-query");
+        if (query) query.value = "";
+        document.querySelector("#music-tab-tracks")?.click();
+        void searchMusic(true);
+        syncMusicSidePanel();
       } else if (target.page === "favorites") document.querySelector("#music-saved").click();
       else if (target.page === "playlists") document.querySelector("#music-playlists").click();
       else if (target.page === "playlist") void openDetail("music_playlist", [target.id], { title: musicPlaylistList.items.find((item) => item.id === target.id)?.title || "プレイリスト", local: true, data: {} });
       else if (target.page === "artists") void openDetail("music_artists", [], { title: "アーティスト", local: true, data: {} });
+      else if (target.page === "following") openMusicSideMode("subscriptions"); // フォロー中の新着（従来の music.subscriptions と同じ行き先）
+      else if (target.page === "history") openMusicSideMode("history"); // この端末で再生した曲（musicHistory）
+      else if (target.page === "studio") void openHubWebPath("/music/studio"); // デスクトップに音楽スタジオは無い：Web 版を開く
     };
-    renderMusicTree({ document, host: sidebarContext, model: musicTreeModel({ playlists: musicPlaylistList.items, canUpload: false }), route, onGo: go });
+    renderMusicTree({ document, host: sidebarContext, model: musicTreeModel({ playlists: musicPlaylistList.items, canUpload: false, signedIn: desktopAccount.state === "registered" }), route, onGo: go });
   };
-  // 動画の列は木（video-tree.mjs）：ホーム / ショート / フォロー中（フォローしている人）/ ライブラリ（あとで見る・再生リスト・履歴・自分の動画）。押しても列は変わらない。
+  // 動画の列は木（video-tree.mjs）：ホーム / ショート / フォロー中（フォローしている人）/ 自分（あとで見る・再生リスト・履歴・自分の動画）。押しても列は変わらない。
   const videoColumn = () => {
     const listing = view === "videos" && videoWatchIndex < 0;
     const signedIn = desktopAccount.state === "registered";
@@ -1449,29 +1564,34 @@ function fillSidebarContext(view) {
       }
     }
   };
-  // 記事：木（ホーム〔フォロー中のタグ・下書き・シリーズ〕/ マガジン〔保存した記事〕）。押しても列は変わらない。
+  // 記事：木（ホーム〔新着・フォロー中〕＋ 保存した記事・下書き・シリーズ・マガジン・統計）。押しても列は変わらない。
   const articleColumn = () => {
     const directory = readingDirectory.get("articles");
     const onArticles = view === "articles";
     const route = detailName === "saved_articles" ? { page: "saved" }
       : detailName === "article_drafts" ? { page: "drafts" }
       : onArticles && directory.filter ? { page: "tag", id: directory.filter }
+      : onArticles && directory.sort ? { page: directory.sort }
       : onArticles ? { page: "home" } : null;
+    const signedIn = desktopAccount.state === "registered";
     void sidebarRemote.load("articles"); // フォロー中のタグ（changed -> renderSidebarContext で木の枝が埋まる）
     const go = (target) => {
-      const toArticles = () => { if (currentView !== "articles") document.querySelector('.icon-rail [data-view="articles"]')?.click(); };
-      if (target.page === "home" || target.page === "tags" || target.page === "tag") {
+      const toArticles = () => { if (currentView !== "articles") document.querySelector('.icon-rail [data-view="articles"], #primary-nav [data-view="articles"]')?.click(); };
+      if (target.page === "home" || target.page === "new" || target.page === "following") {
         toArticles();
-        directory.filter = target.page === "tag" ? target.id : "";
+        directory.filter = "";
+        directory.sort = target.page === "new" || target.page === "following" ? target.page : null; // 並びはホームの下の行（2026-11-19）
         const input = document.querySelector("#articles-query");
         if (input?.value) { input.value = ""; void loadCatalog("articles"); }
         renderReadingCatalog("articles");        // 絞り込みと一覧だけ描き直す。列は触らない
-        tree.select(target.page === "tags" ? { page: "home" } : target);
+        tree.select(target);
       } else if (target.page === "drafts") document.querySelector("#articles-drafts").click();
       else if (target.page === "saved") document.querySelector("#articles-saved").click();
       else if (target.page === "series") document.querySelector("#articles-series").click(); // Web版を既定のブラウザで開く（従来どおり）
+      else if (target.page === "stats") document.querySelector("#articles-stats").click(); // 統計もWeb版（/articles/stats）を既定のブラウザで開く
+      else if (target.page === "magazines") void openHubWebPath("/articles/magazines"); // マガジンもWeb版を開く
     };
-    const tree = renderArticleTree({ document, host: sidebarContext, model: articleTreeModel({ tags: sidebarRemote.tags() }), route, onGo: go });
+    const tree = renderArticleTree({ document, host: sidebarContext, model: articleTreeModel({ signedIn }), route, onGo: go });
   };
   if (isLibrary) {
     // ライブラリの画面も親の画面と同じ列を出す（今いる項目を選択中にする）。
@@ -1481,9 +1601,10 @@ function fillSidebarContext(view) {
     return;
   }
   if (family === "research") {
-    // 研究の列は木（research-tree.mjs）：プロジェクト（各プロジェクト）/ 探す。押した行が現在になるだけで、列は変わらない。
+    // 研究の列は木（research-tree.mjs）：プロジェクト（各プロジェクト）/ 資料・知識。Hubpedia の画面も同じ列で、資料・知識が現在。押した行が現在になるだけで、列は変わらない。
     const current = detailTrail.at(-1);
     const route = view === "research" ? { page: "projects" }
+      : view === "hubpedia" ? { page: "hubpedia" }
       : detailName === "research_network_fork" ? null
       : current?.ids?.[0] ? { page: "project", id: current.ids[0] } : null;
     const go = (target) => {
@@ -1492,8 +1613,11 @@ function fillSidebarContext(view) {
         void openDetail("research_project", [target.id], { title: researchWorkspace.projects().find((item) => item.id === target.id)?.title || "プロジェクト" });
         return;
       }
+      if (target.page === "hubpedia") {
+        if (currentView !== "hubpedia") document.querySelector('#primary-nav [data-view="hubpedia"]')?.click();
+        return;
+      }
       if (currentView !== "research") document.querySelector('.icon-rail [data-view="research"], #primary-nav [data-view="research"]')?.click();
-      if (target.page === "discover") document.querySelector("#research-query")?.focus();
       else document.querySelector("#research-results")?.scrollIntoView({ block: "start" });
     };
     renderResearchTree({ document, host: sidebarContext, model: researchTreeModel({ projects: researchWorkspace.projects() }), route, onGo: go });
@@ -1544,6 +1668,23 @@ function fillSidebarContext(view) {
     heading.textContent = label;
     host.append(heading);
   };
+  // プロフィールの木（profile-tree.mjs のモデルを行にするだけ）。source は { body, own }：押すと本文の種類を切り替え、列は描き直す。
+  const profileColumn = (source) => {
+    const body = source?.body;
+    if (!body) return;
+    const model = profileTreeModel({ tabs: body.tabs(), active: body.active(), own: source.own });
+    const redraw = () => renderSidebarContext(currentView);
+    tree("プロフィール", "contacts", () => { body.select("posts"); redraw(); }, false, () => {
+      for (const kind of model.kinds) row(kind.label, kind.count ?? "", () => { body.select(kind.key); redraw(); }, kind.current).prepend(sidebarIcon(document, kind.icon));
+      const links = model.connections.map((entry) => ({ ...entry, stat: document.querySelector(`#profile-stats button[data-connections="${entry.kind}"]`) })).filter((entry) => entry.stat);
+      if (links.length) sub("つながり");
+      for (const entry of links) row(entry.label, "", () => { entry.stat.click(); redraw(); }, entry.current).prepend(sidebarIcon(document, entry.icon));
+      if (model.mine) {
+        sub(model.mine.label);
+        for (const item of model.mine.rows) row(item.label, "", () => openProfileMine(item.id)).prepend(sidebarIcon(document, item.icon));
+      }
+    });
+  };
   // アイコンの列の行き先を押す。フィードの木から押したときだけ、列は木のまま本文だけが変わる（sidebarContextOwner）。
   const railGo = (target, fromFeedTree = false) => {
     if (fromFeedTree) { sidebarContextOwner = "feed"; feedTreeNav = true; }
@@ -1572,14 +1713,15 @@ function fillSidebarContext(view) {
     };
     // 2026-11-04 所有者「左ごちゃごちゃすぎ」：小見出し・空の案内・「話題を探す」（検索は上の欄と右の列にある）を外し、
     // フォロー中のタグとリストは、あるときだけ行を出す。リストの一覧・スレッドとコミュニティを探す入口は、根の行の右の記号にした。
-    const tool = (label, icon, target) => ({ label, icon, click: () => railGo(target, true), selected: view === target });
     // 種類の行（おすすめ・フォロー中・人気・自分のリスト）は、ここの最初の枝（2026-11-06 所有者「おすすめとか左列に入れたほうが美しい」）。
     // 選んだ行が現在の印を持つので、根の印は種類が選ばれていないときだけ。矢印キーで行を移ると、その種類に切り替わる。
     let tabEntries = [];
     try { tabEntries = feedTabEntries(); } catch { /* 宣言前 */ }
     const tabSelected = atFeed && kind === "post" && tabEntries.some((entry) => entry.selected);
     const pickTab = (key) => { sidebarContextOwner = null; selectFeedTab(key); if (!atFeed) railGo("feed"); };
-    tree("フィード", "home", rootClick("post"), atFeed && kind === "post" && !following && !tabSelected, () => {
+    // スレッドかコミュニティを開いているあいだはフィードの枝を畳む。同じ名前の並び（おすすめ・人気）が2組並んでいた（2026-11-20、Web と同じ）。
+    const otherRootOpen = view === "threads" || view === "community" || detailName === "thread" || detailName === "community";
+    tree("フィード", "home", rootClick("post"), atFeed && kind === "post" && !following && !tabSelected, otherRootOpen ? null : () => {
       tabEntries.forEach((entry, at) => {
         const button = row(entry.label, "", () => pickTab(entry.key), atFeed && entry.selected);
         button.dataset.feedTab = entry.key;
@@ -1592,28 +1734,72 @@ function fillSidebarContext(view) {
         };
       });
       for (const tag of sidebarRemote.tags().slice(0, 8)) row(`#${tag}`, "", () => openFromTree("tag", [tag], `#${tag}`), detailName === "tag" && detailId === tag);
-    }, [tool("ブックマーク", "bookmark", "bookmarks"), tool("リスト", "list", "lists"), { label: "表示元と接続先", icon: "more", click: () => toggleFeedSources(), selected: document.querySelector("#view-feed")?.classList.contains("show-sources") }]);
+    });
     // 検索は1番上の欄だけ（2026-11-04 所有者）。スレッドとコミュニティは、根の行がそれぞれの一覧（探す・作る）を開く。
     // スレッド：参加中・フォロー中を返す既存の読み取りは許可リストに無い（sidebar は feed/videos/music/articles だけ）ので、枝は無い。
     // スレッドの詳細でも同じ木のまま。開いているスレッドは「スレッド」の枝の現在の1行になる（戻る行は足さない：戻るのは上の戻るボタン）。
     const openThread = detailName === "thread" ? detailTrail.at(-1) : null;
-    // 根はフィードと同じく、並びの行が選ばれていないときだけ現在（現在の行は1つだけ）。
-    tree("スレッド", "thread", () => railGo("threads", true), view === "threads", openThread ? () => {
+    // 並び（おすすめ・人気…）は、フィードと同じく根の下の行で選ぶ（2026-11-14 所有者「並びも見た目もそろえる」）。
+    // 根はフィードと同じく、並びの行が選ばれていないときだけ現在（現在の行は1つだけ）。根を押すと並びを外す。
+    let sorts = { threads: [], community: [] }, sortNow = { threads: "", community: "" };
+    try { sorts = { threads: THREAD_SORTS, community: COMMUNITY_SORTS }; sortNow = { threads: threadSort, community: communitySort }; } catch { /* 宣言前 */ }
+    const pickSort = (target, key) => {
+      if (target === "threads") threadSort = key; else { communitySort = key; communitySortChosen = true; }
+      if (view !== target) { railGo(target, true); return; }
+      void loadCatalog(target);
+      renderSidebarContext(target);
+    };
+    const sortRows = (target) => {
+      for (const [key, label] of sorts[target]) {
+        const button = row(label, "", () => pickSort(target, key), view === target && sortNow[target] === key);
+        button.dataset.sortRow = `${target}:${key}`;
+      }
+    };
+    const rootSort = (target) => () => { if (view === target && sortNow[target]) pickSort(target, ""); else railGo(target, true); };
+    // 並びの行は、その根の一覧か中身を開いているあいだだけ出す（ほかの根を見ているあいだは畳む、2026-11-07）。
+    tree("スレッド", "thread", rootSort("threads"), view === "threads" && !sortNow.threads, view === "threads" || openThread ? () => {
+      sortRows("threads");
+      if (!openThread) return;
       const title = String(openThread.title || document.querySelector("#detail-content h1, #detail-content h2")?.textContent || "スレッド").trim();
       const current = row(title, "", () => viewScroller()?.scrollTo?.({ top: 0, behavior: "smooth" }), true);
       current.setAttribute("aria-current", "page");
       current.classList.add("sidebar-detail-current");
     } : null);
-    tree("コミュニティ", "community", () => railGo("community", true), view === "community", (kids) => {
-      // 具体的なコミュニティの一覧は根の直下（見出しは足さない）。
+    tree("コミュニティ", "community", rootSort("community"), view === "community" && !sortNow.community, (kids) => {
+      // 具体的なコミュニティの一覧は並びの行の下（見出しは足さない）。
       const placeJoined = () => { kids.append(communitiesHost); };
       const postCommunity = detailName === "post" ? detailTrail.at(-1)?.communityId ?? "" : "";
       const inCommunity = view === "community" || detailName === "community" || Boolean(postCommunity);
+      if (inCommunity) sortRows("community");
       if (inCommunity || view === "detail") placeJoined();
       const openId = detailName === "community" ? detailId ?? "" : postCommunity;
       navCommunities.setCurrent(openId, openId ? communitySectionItems(detailTrail.findLast((item) => item.name === "community" && item.ids?.[0] === openId)).map((item) => (postCommunity ? { ...item, selected: false } : item)) : []);
       void navCommunities.refresh().then(() => markTreeEdges(kids));
     });
+    // 自分のまとまり（2026-11-20 所有者：Web と同じ形）。押せない小さな分類名「自分」（サインイン時だけ）の下に、アイコン付きの行。
+    // 以前フィードの行の右に並べた記号ボタン（ブックマーク・リスト・…）はここへ移した。「…」は表示元と接続先の切り替えなので、行として残す。
+    const mineRows = [
+      ...(desktopAccount.state === "registered" ? [["ブックマーク", "bookmark", () => railGo("bookmarks", true), view === "bookmarks"], ["リスト", "list", () => railGo("lists", true), view === "lists"]] : []),
+      ["表示元と接続先", "more", () => toggleFeedSources(), Boolean(document.querySelector("#view-feed")?.classList.contains("show-sources"))],
+    ];
+    const mineGroup = document.createElement("div");
+    mineGroup.className = "sidebar-tree";
+    sidebarContext.append(mineGroup);
+    if (desktopAccount.state === "registered") {
+      const head = document.createElement("div");
+      head.className = "sidebar-tree-group-label";
+      head.textContent = "自分";
+      mineGroup.append(head);
+    }
+    const mineKids = document.createElement("div");
+    mineKids.className = "sidebar-tree-children";
+    mineKids.setAttribute("role", "group");
+    mineKids.setAttribute("aria-label", "自分");
+    mineGroup.append(mineKids);
+    host = mineKids;
+    for (const [label, icon, click, selected] of mineRows) row(label, "", click, selected).prepend(sidebarIcon(document, icon));
+    markTreeEdges(mineKids);
+    host = sidebarContext;
     try { loadFeedTabLists(); } catch { /* 宣言前 */ }
     void sidebarRemote.load("feed"); // フォロー中のタグ
     return;
@@ -1649,17 +1835,11 @@ function fillSidebarContext(view) {
       for (const entry of NOTIF_TREE_FILTERS) leaf(entry);
     });
   } else if (inboxTree) {
-    // 受信トレイの列は切り替え無しの木（2026-11-02）：根「メール」と根「連絡先」。連絡先の枝は DM の相手（既存の会話一覧）。
-    // 列はメッセージとメールのどちらを開いても同じ木のまま、本文だけが変わり、押した行が現在になる。
-    // メールの一覧と本文はこれまでどおり本文側の列（loadMail）。メールのアドレスは Hub のプロフィールに結び付けない。
-    tree("メール", "mail", () => { if (view !== "mail") document.querySelector('#primary-nav [data-view="mail"]')?.click(); }, view === "mail", null);
-    // messagesData と activeConversationId は後ろで宣言される let。最初の描画は宣言より前に走るので、読めるまでは空として扱う。
+    // 受信トレイの列は根「連絡先」の木（2026-11-02。メールは 2026-12-07 に廃止）。連絡先の枝は DM の相手（既存の会話一覧）。
+    // dmSnap と activeConversationId は後ろで宣言される let。最初の描画は宣言より前に走るので、読めるまでは空として扱う。
     let dm = null, activeId = null;
-    try { dm = messagesData; activeId = activeConversationId; } catch { /* 宣言前 */ }
-    const peers = dm ? dm.conversations.map((conversation) => {
-      const profiles = new Map(dm.profiles.map((profile) => [profile.id, profile]));
-      return { conversation, peer: conversationPeer(conversation, profiles, dm.currentProfileId) };
-    }) : [];
+    try { dm = dmSnap; activeId = activeConversationId; } catch { /* 宣言前 */ }
+    const peers = dm ? dm.conversations.map((row) => ({ conversation: { id: row.peerKey, lastMessageAt: row.lastAt }, peer: row })) : [];
     tree("連絡先", "contacts", () => { if (view !== "messages") document.querySelector('#primary-nav [data-view="messages"]')?.click(); }, false, () => {
       for (const { conversation, peer } of peers) {
         const name = peer.displayName || peer.handle || "（名無し）";
@@ -1699,6 +1879,8 @@ function fillSidebarContext(view) {
     videoColumn();
   } else if (view === "music") {
     musicColumn();
+  } else if (view === "detail" && detailName === "profile" && profileColumnSource?.body) {
+    profileColumn(profileColumnSource);
   } else if (readingDirectory.has(contextView)) {
     if (contextView === "community") {
       // コミュニティの一覧（hub_resource communities。参加中が先、無ければ公開の人気）。見出しは一覧が描かれたときだけ出す。
@@ -1752,25 +1934,8 @@ function fillSidebarContext(view) {
     }
     // コミュニティ・資料の分類は本文の上のチップにある（列には並べない）。スレッドは並びと分類を列の行にする。
   } else if (view === "profile") {
-    // プロフィールの列は木（2026-11-03）：根「プロフィール」の下に 投稿・返信・メディア（返った種類だけ。記事・動画・コード・スレッド・コミュニティも同じ）、
-    // 「つながり」の下に フォロー中・フォロワー。押すのは本文の札と同じもの。「いいね」はこの端末が読める応答に無いので置かない。
-    const tabs = [...document.querySelectorAll("#view-profile .profile-tab")];
-    const active = document.querySelector("#view-profile .profile-panel")?.dataset.tab ?? "";
-    const glyphs = { posts: "post", replies: "reply", media: "image", threads: "thread", communities: "community", articles: "article", videos: "video", music: "tracks", research: "research", market: "market", code: "code" };
-    tree("プロフィール", "contacts", () => { tabs.find((tab) => tab.dataset.tab === "posts")?.click(); renderSidebarContext("profile"); }, false, () => {
-      for (const tab of tabs) {
-        const label = tab.firstChild?.textContent?.trim() || tab.textContent.trim();
-        const count = tab.querySelector(".profile-tab-count")?.textContent?.trim() ?? "";
-        row(label, count, () => { tab.click(); renderSidebarContext("profile"); }, tab.dataset.tab === active).prepend(sidebarIcon(document, glyphs[tab.dataset.tab] ?? "list"));
-      }
-      const links = [["following", "フォロー中", "contacts"], ["followers", "フォロワー", "community"]]
-        .map(([kind, label, glyph]) => ({ kind, label, glyph, stat: document.querySelector(`#profile-stats button[data-connections="${kind}"]`) }))
-        .filter((entry) => entry.stat);
-      if (links.length) sub("つながり");
-      for (const { kind, label, glyph, stat } of links) {
-        row(label, "", () => { stat.click(); renderSidebarContext("profile"); }, active === kind).prepend(sidebarIcon(document, glyph));
-      }
-    });
+    // プロフィールの列は木（2026-11-19、Webと同じ形）：行は 投稿・返信・メディア…（中身がある種類だけ）、「つながり」、本人だけ押せない見出し「自分」。
+    profileColumn(profileColumnSource);
   } else if (view === "settings") {
     // 設定の列は木（2026-11-03）：根「設定」の下に、節を3つの見出しで分けて並べる。
     // 押すのは本文の節の切り替えと同じもの（.inner-nav-item）。節は減らさず並べ替えだけ。検索は列の頭に置く（本文の検索欄と同じ入力を使う）。
@@ -1814,7 +1979,7 @@ function fillSidebarContext(view) {
   if (view === "wallet") {
     // ウォレットの列は木（2026-11-03）：根「ウォレット」の下に、本文の区画（この端末のウォレット・プロフィール連携・連携中のアドレス・履歴・チップ設定）を並べる。
     // 押すと本文のその区画へ寄せるだけ。署名・送金・確認の手順には触れない。区画はウォレットを読み込んだあとの本文から数える。
-    const blocks = [...document.querySelectorAll("#wallet-results > *")].map((node) => {
+    const blocks = [...document.querySelectorAll("#wallet-results > *")].filter((node) => !node.hidden).map((node) => {
       const label = node.classList.contains("wallet-device") ? "この端末のウォレット" : (node.querySelector("h2, h3, summary")?.textContent ?? "").trim();
       return label ? { node, label } : null;
     }).filter(Boolean);
@@ -1837,6 +2002,7 @@ function showView(view, title, history = {}) {
   if(previousView==='messages'&&view!=='messages')closeDmView();
   if (previousView === "notifications" && view !== "notifications") notificationsController.invalidate("view");
   if (previousView === "wallet" && view !== "wallet") releaseWalletTipSettings();
+  if (previousView === "settings" && view !== "settings") refreshPiWorkConnection();
   if (previousView === "market" && view !== "market") releaseOwnedEventListings();
   if (previousView === "node" && view !== "node") hubPeers.closeTransfer();
   if(view!=="detail" && typeof releaseResearchDetail==='function'){releaseResearchDetail();releaseCommunityDetail();}
@@ -1863,7 +2029,11 @@ function showView(view, title, history = {}) {
   if (view === "market") queueMicrotask(syncOwnedEventListings);
   if (view === "articles") void articleEditor?.refreshScope().catch(() => {});
   if (viewChanged && (previousView === "ai" || view === "ai")) syncPiChangesView?.(view);
+  // 設定はいつも先頭の節（表示：言語・色・文字の大きさ）から開く。前回の節で開かない（2026-12-03）。別の節へのリンクは、このあとで選び直す。
+  if (view === "settings" && viewChanged && !history.replay) settingsNav?.select("appearance");
+  if (view === "settings") void syncAdultSetting();
   syncCommunityInvite();
+  if (view === "illust") mountIllust();
   if (viewChanged && view !== "detail" && !history.replay && !history.detailReplay) detailForwardTrail = [];
   if (view === "search" && viewChanged) {
     const toolbarInput = document.querySelector("#toolbar-search-input");
@@ -1877,17 +2047,14 @@ function showView(view, title, history = {}) {
   if (view === "threads") Object.assign(toolbarTrail[toolbarTrailIndex], {
     boardKey: threadBoardKey, boardTitle: threadBoardTitle, query: document.querySelector("#threads-query").value,
   });
-  const wasAppsOpen = appsOpen;
-  appsOpen = false;
   const shell = document.querySelector(".app-shell");
-  if ((viewChanged || wasAppsOpen) && matchMedia("(max-width: 860px)").matches) shell?.classList.add("sidebar-collapsed");
+  if (viewChanged && matchMedia("(max-width: 860px)").matches) shell?.classList.add("sidebar-collapsed");
   // ウォレットとプロフィールも他の画面と同じく左の列を出す（2026-10-11 ユーザー指定）。自動で畳まない。
   const railOpen = (rightRailAvailable(view) && matchMedia("(min-width: 861px)").matches && railChoiceFor(view));
   syncSidebarForRail(railOpen);
   shell?.classList.toggle("ai-active", view === "ai");
   shell?.classList.toggle("browser-active", view === "browser");
   shell?.classList.toggle("messages-active", view === "messages");
-  shell?.classList.toggle("mail-active", view === "mail");
   if (viewChanged && view === "messages") setDmThreadShown(false);
   if (shell) shell.dataset.template = templateFor(view, detailTrail.at(-1)?.name);
   // 既定の列幅は画面（メッセージ・ブラウザ）で変わるので、クラスを替えたあとに引き直す。
@@ -1899,7 +2066,7 @@ function showView(view, title, history = {}) {
   document.querySelector("#rail-activity-toggle")?.classList.toggle("on", railOpen);
   const rail = document.querySelector(".rail");
   rail?.classList.toggle("view-notifications", view === "notifications");
-  rail?.classList.toggle("view-messages", view === "messages" || view === "mail");
+  rail?.classList.toggle("view-messages", view === "messages");
   rail?.classList.toggle("view-profile", view === "profile");
   for (const panel of document.querySelectorAll("[data-view-panel]")) {
     const selected = panel.dataset.viewPanel === view;
@@ -1911,7 +2078,7 @@ function showView(view, title, history = {}) {
   });
   const head = document.querySelector(`#view-${view} :is(.view-head, .page-header) h2`);
   if (head && view !== "feed") head.textContent = view === "ai" ? "AI" : title;
-  document.querySelector("#toolbar-current").textContent = view === "feed" ? "タイムライン" : head?.textContent || title || "Hub";
+  document.querySelector("#toolbar-current").textContent = view === "feed" ? "ホーム" : head?.textContent || title || "Hub";
   updateToolbarNavigation();
   const railBody = document.querySelector(".rail-body");
   if (railBody) railBody.hidden = !railOpen;
@@ -1922,27 +2089,20 @@ function showView(view, title, history = {}) {
   }
 }
 
-// 左のアイコン列の「いま」の印は1か所だけ。「すべての機能」を開いている間は、その鍵だけが現在（開く前の画面は印を外す）。
+// 左のアイコン列の「いま」の印は1か所だけ。画面は行き先（destinations.mjs の VIEW_DESTINATION）に属し、その行き先のボタンが現在になる。
+// AI・ブラウザ・交換は右列の道具なので、左の列には印が付かない（右端の帯が持つ）。
 function markRailCurrent(view) {
-  const shell = document.querySelector(".app-shell");
   const contextView = view === "detail" ? (DETAIL_PARENT_VIEW[detailTrail.at(-1)?.name] || view) : view;
-  const main = contextView === "hubpedia" ? "research" : contextView === "threads" || contextView === "community" ? "feed" : document.querySelector(`.icon-rail .icon-nav-item[data-view="${contextView}"]`) ? contextView : ({ discovery: "home", account: view === "wallet" ? "wallet" : "profile", market: "market", messages: "messages", feed: "feed" }[shell?.dataset.sidebarContext] || contextView);
-  let selectedVisible = false;
+  const main = railViewFor(contextView);
   for (const item of document.querySelectorAll(".icon-rail .icon-nav-item")) {
-    const selected = !appsOpen && item.dataset.view === main;
+    const selected = item.dataset.view === main;
     item.classList.toggle("on", selected);
     if (selected) {
       item.setAttribute("aria-current", "page");
       item.scrollIntoView({ block: "nearest" });
     }
     else item.removeAttribute("aria-current");
-    selectedVisible ||= selected && item.getClientRects().length > 0;
   }
-  const appsButton = document.querySelector("#desktop-apps");
-  const inMore = !selectedVisible && contextView !== "search";
-  appsButton?.classList.toggle("current", inMore);
-  if (inMore) appsButton?.setAttribute("aria-current", "page");
-  else appsButton?.removeAttribute("aria-current");
 }
 
 function textValue(record, keys) {
@@ -2079,7 +2239,8 @@ function skeletonResult() {
   return card;
 }
 
-function resultCard(record, fallback = "詳細はWeb版と同じHubデータから取得しています。") {
+// 説明が無い項目に埋め草の文は出さない（2026-12-05 検索結果が読みにくい）。
+function resultCard(record, fallback = "") {
   const card = document.createElement("article");
   card.className = "card result-card";
   const title = document.createElement("strong");
@@ -2093,7 +2254,8 @@ function resultCard(record, fallback = "詳細はWeb版と同じHubデータか�
   const date = relTime(textValue(record, ["createdAt", "created_at", "updatedAt", "updated_at"]));
   const bits = [reference, date].filter(Boolean);
   meta.textContent = bits.join(" · ");
-  card.append(title, summary);
+  card.append(title);
+  if (summary.textContent) card.append(summary);
   if (meta.textContent) card.append(meta);
   return card;
 }
@@ -2169,9 +2331,13 @@ function renderPublicResults(target, data, query, conditions = false) {
     heading.className = "result-heading";
     heading.textContent = GROUP_LABELS[key] ?? key;
     nodes.push(heading);
-    for (const record of records) {
-      nodes.push(searchResultCard(key, record));
+    const cards = records.map((record) => searchResultCard(key, record));
+    // どの行にも同じ説明（例：「YouTubeの音楽動画」）が付くなら、その行は情報が無いので消す。
+    const summaries = cards.map((card) => card.querySelector(":scope > p:not(.meta)")?.textContent ?? null);
+    if (cards.length > 1 && summaries[0] !== null && summaries.every((text) => text === summaries[0])) {
+      for (const card of cards) card.querySelector(":scope > p:not(.meta)")?.remove();
     }
+    nodes.push(...cards);
   }
   if (!nodes.length) nodes.push(conditions && !query
     ? emptyState("search", "条件に一致する項目はありません", "条件を変更して再検索してください。")
@@ -2205,9 +2371,9 @@ async function openSharedContentReference(href, isCurrent, event) {
     const origin=homeCanonicalOrigin(await invoke('hub_origin'));
     if(!isCurrent())return;
     const target=new URL(reference.href,origin);
-    if(event?.ctrlKey||event?.metaKey||event?.shiftKey||event?.button===1) return await invoke('open_external',{url:target.href});
+    if(event?.ctrlKey||event?.metaKey||event?.shiftKey||event?.button===1) return await invoke(target.origin===origin?'browser_open_hub':'open_external',{url:target.href});
     if(reference.kind==='github') return await enterBrowser(target.href);
-    if(target.origin!==origin) return await invoke('open_external',{url:target.href});
+    if(target.origin!==origin) return await invoke('browser_open_hub',{url:target.href});
     return await openHubPath(target.pathname+target.search+target.hash,undefined,isCurrent);
   }catch(error){if(isCurrent())showNotice(friendlyError(error));}
 }
@@ -2232,12 +2398,10 @@ async function openHubPath(path, title, isCurrent = () => true) {
     await navigateFrom({ dataset: { view, title: label }, childNodes: [] });
     return;
   }
-  // 詳細ではなくビューに行く行き先。channel=email はネイティブメール、
-  // 裸の /messages はDM一覧。
+  // 詳細ではなくビューに行く行き先。/messages はDM一覧。メールは廃止。
   const messagesPath = path.match(/^\/(?:v2\/)?messages\/?(?:\?(.*))?$/);
   if (messagesPath) {
-    const channel = new URLSearchParams(messagesPath[1] ?? "").get("channel");
-    void navigateFrom({ dataset: { view: channel === "email" ? "mail" : "messages" }, childNodes: [] });
+    void navigateFrom({ dataset: { view: "messages" }, childNodes: [] });
     return;
   }
   const videoId=path.match(/^\/(?:v2\/)?videos\/([A-Za-z0-9_-]{1,128})\/?$/)?.[1];
@@ -2350,7 +2514,7 @@ function contactCard(profile) {
     addBaitRow(document, bio, profile.bio);
   }
   card.append(avatar, body);
-  const open = () => void openHubPath(`/v2/profile/${encodeURIComponent(profile.handle)}`);
+  const open = () => void openHubPath(`/profile/${encodeURIComponent(profile.handle)}`);
   card.onclick = open;
   card.onkeydown = (event) => { if (event.key === "Enter") open(); };
   return card;
@@ -2508,14 +2672,45 @@ function walletBalanceSummary(value) {
 }
 
 async function renderWallet(target, data, isCurrent = () => true) {
+  // 並びは MetaMask と同じ流れ（2026-11-28 所有者「メタマスクをパクれ」）：上に網の札・口座の札・「…」、
+  // 中央に大きな残高と丸いボタン（受け取る・送る）、下にトークン・履歴・NFT のタブ。
+  // 交換・ブリッジ・購入のボタンは置かない（AGENTS.md のウォレット規約）。鍵は端末の外へ出ない。
   releaseWalletTipSettings();
   walletHistoryController?.destroy();walletHistoryController=null;
   const accounts = Array.isArray(data?.accounts) ? data.accounts : [];
   const links = Array.isArray(data?.links) ? data.links : [];
   const activity = Array.isArray(data?.activity) ? data.activity : [];
+  const short = value => `${value.slice(0, 6)}…${value.slice(-4)}`;
+  const icon = (name) => {
+    const paths = {
+      receive: '<path d="M12 4v14"/><path d="m6 12 6 6 6-6"/>',
+      send: '<path d="M12 20V6"/><path d="m6 12 6-6 6 6"/>',
+      copy: '<rect x="8" y="8" width="12" height="12" rx="2"/><path d="M16 8V6a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h2"/>',
+      done: '<path d="m5 12 5 5 9-10"/>',
+      more: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>',
+      link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+      key: '<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',
+      image: '<rect x="4" y="5" width="16" height="14" rx="2"/><circle cx="9" cy="10" r="1.6"/><path d="m20 16-5-5-8 8"/>',
+      close: '<path d="M6 6l12 12M18 6 6 18"/>',
+    };
+    const node = document.createElement("span");
+    node.className = "wallet-icon";
+    node.setAttribute("aria-hidden", "true");
+    node.innerHTML = `<svg class="ic" viewBox="0 0 24 24">${paths[name] ?? ""}</svg>`;
+    return node;
+  };
+  const iconButton = (name, label, className = "wallet-icon-button") => {
+    const button = walletText("button", className, "");
+    button.type = "button";
+    button.setAttribute("aria-label", label);
+    button.title = label;
+    button.append(icon(name));
+    return button;
+  };
   const device = document.createElement("section");
-  device.className = "wallet-device";
+  device.className = "wallet-device wallet-home";
   const note = walletText("p", "wallet-note", "");
+  note.setAttribute("role", "status");
   let status;
   try {
     status = await settleWithin(invoke("wallet_status"));
@@ -2526,29 +2721,137 @@ async function renderWallet(target, data, isCurrent = () => true) {
   if (!isCurrent()) return;
 
   if (status?.address) {
-    const linked = links.some((link) => validLink(link) && link.chainId === status.chainId && link.address.toLowerCase() === status.address.toLowerCase());
-    const top = document.createElement("div");
-    top.className = "wallet-device-top";
+    const linked = links.some((link) => validWalletLink(link) && link.chainId === status.chainId && link.address.toLowerCase() === status.address.toLowerCase());
     const networkName = status.chainName || `chain ${status.chainId}`;
     const symbol = typeof status.symbol === "string" && status.symbol ? status.symbol : "ネイティブトークン";
-    top.append(walletText("span", "wallet-eyebrow", "この端末のウォレット"), walletText("span", "wallet-network", `${networkName} · chain ${status.chainId}${status.mainnet === false ? " · テスト用" : ""}`));
-    const walletNetwork = createWalletNetwork({ document, invoke, status, isCurrent, describeError: friendlyError, onChanged: () => void loadCatalog("wallet") });
+    const tint = String(parseInt(status.address.slice(2, 4), 16) % 4);
+
+    // 上の帯：網の札（左）・口座の札とコピー（中央）・「…」（右）。
+    // 「すべてのネットワーク」は表示の絞り込みだけ（選択中のチェーンは変えない）。右列と同じ部品・同じ保存キー。
+    const allStore = (() => { try { return globalThis.localStorage ?? null; } catch { return null; } })();
+    const walletNetwork = createWalletNetwork({ document, invoke, status, isCurrent, describeError: friendlyError, onChanged: () => void loadCatalog("wallet"), compact: true, showWarning: false, storage: allStore });
+    const walletAll = walletNetwork.allNetworks === true;
+    walletNetwork.chooser?.prepend(walletText("p", "wallet-network", `${networkName} · chain ${status.chainId}${status.mainnet === false ? " · テスト用" : ""}`));
+    const accountPill = walletText("button", "wallet-account-pill", "");
+    accountPill.type = "button";
+    accountPill.setAttribute("aria-haspopup", "menu");
+    accountPill.setAttribute("aria-expanded", "false");
+    accountPill.setAttribute("aria-label", `口座：この端末（${status.address}）${linked ? "・Hub のプロフィールに連携済み" : ""}`);
+    const avatar = walletText("span", "wallet-token-avatar wallet-account-avatar", "");
+    avatar.dataset.tint = tint;
+    avatar.setAttribute("aria-hidden", "true");
+    const names = walletText("span", "wallet-account-names", "");
+    names.append(walletText("span", "wallet-account-name", "この端末"), walletText("span", "wallet-account-address mono", short(status.address)));
+    accountPill.append(avatar, names);
+    if (linked) {
+      accountPill.dataset.linked = "true";
+      const mark = icon("link");
+      mark.classList.add("wallet-linked-mark");
+      mark.title = "Hub のプロフィールに連携済み";
+      accountPill.append(mark);
+    }
+    accountPill.append(walletText("span", "wallet-network-pill-caret", "▾"));
+    const copyAddress = iconButton("copy", "アドレスを写す");
+    let copyTimer = null;
+    copyAddress.onclick = async () => {
+      try {
+        await navigator.clipboard.writeText(status.address);
+        copyAddress.replaceChildren(icon("done"));
+        copyAddress.setAttribute("aria-label", "写しました");
+        clearTimeout(copyTimer);
+        copyTimer = setTimeout(() => { copyAddress.replaceChildren(icon("copy")); copyAddress.setAttribute("aria-label", "アドレスを写す"); }, 1600);
+      } catch { note.textContent = "コピーできませんでした。"; }
+    };
+    const more = iconButton("more", "その他");
+    more.setAttribute("aria-haspopup", "menu");
+    more.setAttribute("aria-expanded", "false");
+    const bar = walletText("div", "wallet-home-bar", "");
+    const center = walletText("div", "wallet-home-account", "");
+    center.append(accountPill, copyAddress);
+    if (walletNetwork.pill) bar.append(walletNetwork.pill);
+    bar.append(center, more);
+
+    // 口座の札を押すと開く一覧。今の口座に印、下にハードウェアウォレット（Trezor・Ledger）。
+    const accountMenu = walletText("div", "wallet-popover wallet-account-menu", "");
+    accountMenu.setAttribute("role", "menu");
+    accountMenu.hidden = true;
+    const currentRow = walletText("div", "wallet-menu-row is-current", "");
+    currentRow.setAttribute("role", "menuitemradio");
+    currentRow.setAttribute("aria-checked", "true");
+    const rowAvatar = walletText("span", "wallet-token-avatar wallet-account-avatar", "");
+    rowAvatar.dataset.tint = tint;
+    rowAvatar.setAttribute("aria-hidden", "true");
+    const rowNames = walletText("span", "wallet-account-names", "");
+    rowNames.append(walletText("span", "wallet-account-name", "この端末"), walletText("span", "wallet-account-address mono", short(status.address)));
+    const check = icon("done");
+    check.classList.add("wallet-menu-check");
+    currentRow.append(rowAvatar, rowNames, check);
+    const hardware = walletText("button", "wallet-menu-row", "");
+    hardware.type = "button";
+    hardware.setAttribute("role", "menuitem");
+    hardware.append(icon("key"), walletText("span", "wallet-menu-label", "ハードウェアウォレットをつなぐ（Trezor・Ledger）"));
+    hardware.onclick = () => {
+      closeMenus();
+      void invoke("hub_origin").then((origin) => enterBrowser(new URL("/account/payment#hub-wallet-links-hardware", origin).href)).catch((error) => { note.textContent = friendlyError(error); });
+    };
+    accountMenu.append(currentRow, hardware);
+
+    // 「…」：連携中のアドレス・チップの受け取り・設定。
+    const moreMenu = walletText("div", "wallet-popover wallet-more-menu", "");
+    moreMenu.setAttribute("role", "menu");
+    moreMenu.hidden = true;
+    const menuItem = (glyph, label, onClick) => {
+      const item = walletText("button", "wallet-menu-row", "");
+      item.type = "button";
+      item.setAttribute("role", "menuitem");
+      item.append(icon(glyph), walletText("span", "wallet-menu-label", label));
+      item.onclick = () => { closeMenus(); onClick(); };
+      moreMenu.append(item);
+      return item;
+    };
+
+    const menus = [[accountMenu, accountPill], [moreMenu, more]];
+    function closeMenus() { for (const [menu, trigger] of menus) { menu.hidden = true; trigger.setAttribute("aria-expanded", "false"); } }
+    const toggleMenu = (menu, trigger) => {
+      const opening = menu.hidden;
+      closeMenus();
+      if (walletNetwork.chooser) { walletNetwork.chooser.hidden = true; walletNetwork.pill?.setAttribute("aria-expanded", "false"); }
+      menu.hidden = !opening;
+      trigger.setAttribute("aria-expanded", String(opening));
+      if (opening) menu.querySelector("button")?.focus();
+    };
+    accountPill.onclick = () => toggleMenu(accountMenu, accountPill);
+    more.onclick = () => toggleMenu(moreMenu, more);
+    device.addEventListener("keydown", (event) => { if (event.key === "Escape" && menus.some(([menu]) => !menu.hidden)) { closeMenus(); event.stopPropagation(); } });
+    device.addEventListener("click", (event) => { if (!menus.some(([menu, trigger]) => menu.contains(event.target) || trigger.contains(event.target))) closeMenus(); });
+
+    // 中央：大きな残高と丸いボタン。
     const balance = walletText("strong", "wallet-balance", "—");
+    const unit = walletText("span", "wallet-unit", walletAll ? "ネットワーク" : symbol);
+    const balanceRow = walletText("div", "wallet-balance-row", "");
+    balanceRow.append(balance, unit);
     const balanceState = walletText("p", "wallet-balance-state", "残高を確認中…");
     balanceState.setAttribute("role", "status");
-    const unit = walletText("span", "wallet-unit", `${symbol}（${networkName}）`);
-    const tokens = createWalletTokens({ document, invoke, status, isCurrent });
-    const address = walletText("p", "wallet-address mono", status.address);
+    const hero = walletText("div", "wallet-hero", "");
+    hero.append(balanceRow, balanceState);
     const actions = document.createElement("div");
-    actions.className = "wallet-actions";
-    const receive = walletText("button", "approve", "受け取る");
-    const send = walletText("button", "deny", "送金する");
-    receive.type = send.type = "button";
+    actions.className = "wallet-actions wallet-round-actions";
+    const roundButton = (glyph, label) => {
+      const button = walletText("button", "wallet-round", "");
+      button.type = "button";
+      button.setAttribute("aria-label", label);
+      const disc = walletText("span", "wallet-round-disc", "");
+      disc.append(icon(glyph));
+      button.append(disc, walletText("span", "wallet-round-label", label));
+      return button;
+    };
+    const receive = roundButton("receive", "受け取る");
+    const send = roundButton("send", "送る");
     send.disabled = true;
     const receivePanel = document.createElement("div");
-    receivePanel.className = "wallet-action-panel";
+    receivePanel.className = "wallet-action-panel wallet-receive-panel";
     receivePanel.hidden = true;
-    receivePanel.append(walletText("strong", "", "受取アドレス"), walletText("p", "wallet-address mono", status.address));
+    receivePanel.append(walletText("p", "wallet-address mono", status.address));
     const copy = walletText("button", "head-action", "アドレスをコピー");
     copy.type = "button";
     copy.onclick = async () => {
@@ -2562,7 +2865,7 @@ async function renderWallet(target, data, isCurrent = () => true) {
     const sendPanel = document.createElement("div");
     sendPanel.className = "wallet-action-panel wallet-send-panel";
     sendPanel.hidden = true;
-    sendPanel.append(walletText("strong", "", "送金内容"), walletText("p", "wallet-note wallet-send-network", `${networkName}（chain ID ${status.chainId}）の ${symbol} を送ります。確認画面で宛先と数量を再確認してください。`), networkNotice(document, status.mainnet === true));
+    sendPanel.append(walletText("p", "wallet-note wallet-send-network", `${networkName}（chain ID ${status.chainId}）の ${symbol} を送ります。確認画面で宛先と数量を再確認してください。`), networkNotice(document, status.mainnet === true));
     const fields = document.createElement("div");
     fields.className = "wallet-send-fields";
     const toLabel = walletText("label", "", "送り先アドレス");
@@ -2612,174 +2915,183 @@ async function renderWallet(target, data, isCurrent = () => true) {
     receive.setAttribute("aria-expanded", "false");
     send.setAttribute("aria-expanded", "false");
     actions.append(receive, send);
-    device.append(top, walletNetwork.element, balance, unit, balanceState, tokens.element, address, actions, receivePanel, sendPanel, note);
+
+    // まだ結んでいない口座には、残高の下に1枚のカード。押す→確認の窓→結ばれた印。
+    let linkArea = null;
+    if (data?.hubUnavailable) {
+      linkArea = walletText("div", "wallet-link-card is-unavailable", "");
+      linkArea.append(walletText("p", "wallet-note", data.accountUnavailable ? ACCOUNT_UNAVAILABLE_TEXT : "連携状態を確認できません。Hubへの接続を確認してください。"));
+      const retry = walletText("button", "head-action", "連携状態を再確認");
+      retry.type = "button";
+      retry.onclick = () => void loadCatalog("wallet");
+      linkArea.append(retry);
+    } else if (!linked) {
+      linkArea = walletText("button", "wallet-link-card", "");
+      linkArea.type = "button";
+      const linkDisc = walletText("span", "wallet-round-disc", "");
+      linkDisc.append(icon("link"));
+      linkArea.append(linkDisc, walletText("span", "wallet-link-card-label", "Hub のプロフィールに連携"), walletText("span", "wallet-link-card-caret", "›"));
+      linkArea.onclick = async () => {
+        if (!isCurrent() || linkArea.disabled) return;
+        linkArea.disabled = true;
+        note.textContent = "連携を開始しています…";
+        try {
+          await linkDeviceWallet(status, note);
+          if (!isCurrent()) return;
+          linkArea.classList.add("is-done");
+          linkArea.replaceChildren(icon("done"), walletText("span", "wallet-link-card-label", "連携しました"));
+          void loadCatalog("wallet");
+        } catch (error) {
+          linkArea.disabled = false;
+          note.textContent = friendlyError(error);
+        }
+      };
+    }
+
+    // 下：トークン・履歴・NFT のタブ。
+    const tokens = createWalletTokens({
+      document, invoke, status, isCurrent, allNetworks: walletAll,
+      onSummary: (count) => { if (isCurrent()) { balance.textContent = String(count); balance.classList.remove("is-unavailable"); } },
+      onSendFrom: async ({ chainId }) => {
+        if (chainId === status.chainId) { if (!send.disabled) send.click(); return; }
+        await confirmNetworkSwitch({ document, invoke: rawInvoke, requested: chainId, status, describeError: friendlyError, onSwitched: () => { writeAllNetworks(allStore, false); if (currentView === "wallet") void loadCatalog("wallet"); } });
+      },
+    });
+    const nativeRow = walletText("div", "wallet-list-row wallet-token-row wallet-native-row", "");
+    const nativeAvatar = walletText("span", "wallet-token-avatar", [...symbol][0]?.toUpperCase() ?? "?");
+    nativeAvatar.dataset.tint = String([...symbol].reduce((sum, ch) => sum + ch.codePointAt(0), 0) % 4);
+    nativeAvatar.setAttribute("aria-hidden", "true");
+    const nativeName = walletText("span", "wallet-token-name", "");
+    nativeName.append(walletText("strong", "", symbol), walletText("span", "wallet-note", networkName));
+    const nativeValue = walletText("span", "wallet-note wallet-token-balance", "—");
+    nativeRow.append(nativeAvatar, nativeName, nativeValue);
+    walletHistoryController=createWalletHistory(document,{activity,activityUnavailable:Boolean(data?.hubUnavailable),invoke,
+      isCurrent:()=>isCurrent()&&currentView==='wallet',copy:value=>navigator.clipboard.writeText(value),open:url=>enterBrowser(url)});
+    const nftEmpty = walletText("div", "wallet-empty", "");
+    nftEmpty.append(icon("image"), walletText("span", "wallet-note", "NFT はまだ表示できません"));
+    const tabList = walletText("div", "wallet-tabs", "");
+    tabList.setAttribute("role", "tablist");
+    tabList.setAttribute("aria-label", "ウォレットの中身");
+    // 支払い：マーケットで払った記録と、自動で払う上限（設定のAIと同じ部品）。
+    // 開いたときに初めて読む。
+    const paymentsBox = walletText("div", "wallet-payments", "");
+    let paymentsReady = false;
+    const ensurePayments = () => {
+      if (paymentsReady) return;
+      paymentsReady = true;
+      const paymentLimits = createAutoApprovePanel({ document, invoke });
+      paymentLimits.element.id = "wallet-screen-auto-approve";
+      paymentsBox.append(createPaymentHistory({ document, invoke }).element, paymentLimits.element);
+      Promise.resolve(invoke("harness_market_released")).then((released) => { if (!isCurrent()) return; paymentLimits.show(released === true); if (released === true) void paymentLimits.refresh(); }).catch(() => undefined);
+    };
+    const panes = [["tokens", "トークン", walletAll ? [tokens.element] : [nativeRow, tokens.element]], ["history", "履歴", [walletHistoryController.element]], ["payments", "支払い", [paymentsBox]], ["nft", "NFT", [nftEmpty]]];
+    const tabStore = (() => { try { return globalThis.localStorage ?? null; } catch { return null; } })();
+    let chosen = "tokens";
+    try { const saved = tabStore?.getItem("hub.wallet.tab"); if (panes.some(([key]) => key === saved)) chosen = saved; } catch { /* 覚えられなくても表示は続ける */ }
+    const tabButtons = [], tabPanels = [];
+    for (const [key, label, children] of panes) {
+      const tab = walletText("button", "wallet-tab", label);
+      tab.type = "button";
+      tab.setAttribute("role", "tab");
+      tab.id = `wallet-tab-${key}`;
+      tab.dataset.walletTab = key;
+      const panel = walletText("div", "wallet-tab-panel", "");
+      panel.setAttribute("role", "tabpanel");
+      panel.id = `wallet-tab-panel-${key}`;
+      panel.setAttribute("aria-labelledby", tab.id);
+      tab.setAttribute("aria-controls", panel.id);
+      panel.append(...children);
+      tab.onclick = () => select(key);
+      tabButtons.push(tab);
+      tabPanels.push(panel);
+      tabList.append(tab);
+    }
+    function select(key) {
+      chosen = key;
+      panes.forEach(([paneKey], index) => {
+        const on = paneKey === key;
+        tabButtons[index].setAttribute("aria-selected", String(on));
+        tabButtons[index].tabIndex = on ? 0 : -1;
+        tabPanels[index].hidden = !on;
+      });
+      if (key === "payments") ensurePayments();
+      try { tabStore?.setItem("hub.wallet.tab", key); } catch { /* 同上 */ }
+    }
+    tabList.addEventListener("keydown", (event) => {
+      if (event.key !== "ArrowRight" && event.key !== "ArrowLeft") return;
+      const index = panes.findIndex(([key]) => key === chosen);
+      const next = (index + (event.key === "ArrowRight" ? 1 : panes.length - 1)) % panes.length;
+      select(panes[next][0]);
+      tabButtons[next].focus();
+    });
+    select(chosen);
+
+    device.append(bar, accountMenu, moreMenu, walletNetwork.element, hero, actions, receivePanel, sendPanel, ...(linkArea ? [linkArea] : []), tabList, ...tabPanels, note);
+    // ソラナ・ビットコイン（端末の24語から）。資産の行は EVM のタブの上に並べる。
+    device.insertBefore(createSolBtcCard({ document, invoke, isCurrent, describeError: friendlyError, developer: status.developer === true }).element, tabList);
+    // 書き出し・取り込み（docs/hub-desktop-wallet/IMPORT-EXPORT-2026-12-12.md）。取り込んだらアドレスが変わるので描き直す。
+    device.insertBefore(createWalletBackupCard({ document, invoke, describeError: friendlyError, onImported: () => { if (isCurrent()) void renderWallet(target, data, isCurrent); } }).element, tabList);
     settleWithin(invoke("wallet_balance")).then((result) => {
       if (!isCurrent()) return;
       // 別のネットワークの残高を、表示中のネットワークのものとして見せない。
       if (result?.chainId !== status.chainId) throw new RangeError("wallet balance is for another network");
       const summary = walletBalanceSummary(result?.balanceWei);
-      balance.textContent = summary.label;
+      if (!walletAll) balance.textContent = summary.label;
+      nativeValue.textContent = summary.label;
       balanceState.hidden = summary.canSend;
       if (summary.canSend) send.disabled = false;
       else balanceState.textContent = "送金できる残高がありません。";
     }).catch(() => {
       if (!isCurrent()) return;
       balanceState.classList.add("is-error");
-      balance.textContent = "残高を確認できません";
-      balance.classList.add("is-unavailable");
+      if (!walletAll) { balance.textContent = "残高を確認できません"; balance.classList.add("is-unavailable"); }
+      nativeValue.textContent = "取得できません";
       balanceState.textContent = "送金は使えません。ネットワーク接続を確認してください。";
     });
+    target.replaceChildren(device);
 
-    const profile = document.createElement("section");
-    profile.className = "wallet-section";
-    profile.append(walletText("h3", "", "プロフィール連携"), walletText("p", "wallet-note", data?.hubUnavailable ? (data.accountUnavailable ? ACCOUNT_UNAVAILABLE_TEXT : "連携状態を確認できません。Hubへの接続を確認してください。") : linked ? "この端末のウォレットは連携済みです。" : "この端末のウォレットはまだ連携していません。"));
-    const linkAction = walletText("button", linked ? "deny" : "head-action", linked ? "連携を解除する" : "このウォレットを連携する");
-    linkAction.type = "button";
-    if (linked) linkAction.textContent = "連携一覧で解除を確認";
-    linkAction.onclick = async () => {
-      if (!isCurrent()) return;
-      if (linked) {
-        const button = target.querySelector(`button[data-wallet-address="${status.address.toLowerCase()}"][data-wallet-chain-id="${status.chainId}"]`);
-        if (button) { button.click(); button.scrollIntoView({block:"nearest"}); }
-        else note.textContent = "連携状態を再確認してから、一覧で解除してください。";
-        return;
-      }
-      linkAction.disabled = true;
-      note.textContent = linked ? "解除しています…" : "連携を開始しています…";
-      try {
-        await linkDeviceWallet(status, note);
-        void loadCatalog("wallet");
-      } catch (error) {
-        linkAction.disabled = false;
-        note.textContent = friendlyError(error);
-      }
+    // 「…」の中身。押すとその区画だけを開く。
+    const sheet = (title) => {
+      const section = walletText("section", "wallet-section wallet-sheet", "");
+      section.hidden = true;
+      const head = walletText("div", "wallet-sheet-head", "");
+      const close = iconButton("close", "閉じる");
+      close.onclick = () => { section.hidden = true; more.focus(); };
+      head.append(walletText("h3", "", title), close);
+      section.append(head);
+      return section;
     };
-    if (data?.hubUnavailable) {
-      const retry = walletText("button", "head-action", "連携状態を再確認");
-      retry.type = "button";
-      retry.onclick = () => void loadCatalog("wallet");
-      profile.append(retry);
-    } else profile.append(linkAction);
-    target.replaceChildren(device, profile);
+    const openSheet = (section) => {
+      for (const other of target.querySelectorAll(".wallet-sheet")) other.hidden = other !== section;
+      section.hidden = false;
+      section.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+      section.querySelector("button:not(.wallet-icon-button)")?.focus();
+    };
+
+    const list = sheet("連携中のアドレス");
+    menuItem("link", "連携中のアドレス", () => openSheet(list));
+    const listGeneration = researchAccountGeneration, listAccount = desktopAccount;
+    list.append(createWalletLinkedList({ document, data, invoke, showNotice, loadCatalog, describeError: friendlyError,
+      isLive: () => isCurrent() && currentView === "wallet" && listGeneration === researchAccountGeneration && listAccount === desktopAccount }).element);
+    const tips = sheet("チップの受け取り");
+    const tipGeneration=researchAccountGeneration;
+    walletTipSettingsController=createWalletTipSettings({document,invoke,getScope:()=>articleEditorScope(),
+      isCurrent:()=>isCurrent()&&currentView==="wallet"&&tipGeneration===researchAccountGeneration});
+    tips.append(walletTipSettingsController.element);
+    menuItem("receive", "チップの受け取り", () => openSheet(tips));
+    menuItem("key", "鍵と端末のデータ", () => { showView("settings", "設定"); document.querySelector('[data-settings-sec="device"]')?.click(); });
+    target.append(list, tips);
   } else {
     if (status) device.append(walletText("h3", "", "この端末のウォレットを開けません"), walletText("p", "wallet-note", "アドレスを取得できませんでした。更新して再試行してください。"));
     target.replaceChildren(device);
   }
-
-  // Hub連携はアドレスとチェーンの組で扱い、端末のリンクも残す。
-  function validLink(link) { return link && typeof link.address === "string" && /^0x[0-9a-fA-F]{40}$/.test(link.address)
-    && Number.isSafeInteger(link.chainId) && link.chainId > 0
-    && typeof link.network === "string" && link.network.trim() && link.network.length <= 80
-    && !/[\u0000-\u001f\u007f-\u009f]/u.test(link.network); }
-  const linkKey = link => `${link.address.toLowerCase()}:${link.chainId}`;
-  const accountMap = new Map(accounts.filter(account => typeof account?.address === "string" && account.address).map(account => [account.address.toLowerCase(), account]));
-  const linkedRows = new Map(links.filter(validLink).map(link => [linkKey(link), {address: link.address, account: accountMap.get(link.address.toLowerCase()), link: {...link}}]));
-  for (const [key, account] of accountMap) {
-    if (![...linkedRows.values()].some(item => item.address.toLowerCase() === key)) linkedRows.set(`account:${key}`, {address: account.address, account});
-  }
-  if (linkedRows.size || links.some(link => !validLink(link))) {
-    const list = document.createElement("section");
-    list.className = "wallet-section";
-    list.append(walletText("h3", "", "連携中のアドレス"));
-    const generation = researchAccountGeneration, account = desktopAccount;
-    const current = () => isCurrent() && currentView === "wallet" && generation === researchAccountGeneration && account === desktopAccount && list.isConnected;
-    let selected = null, busy = false, recheckRequired = false;
-    const message = walletText("p", "wallet-note", links.some(link => !validLink(link)) ? "一部の連携情報を確認できないため、その項目は操作できません。更新して確認してください。" : "");
-    message.setAttribute("role", "status");
-    const preview = document.createElement("div");
-    preview.className = "wallet-action-panel";
-    preview.hidden = true;
-    const summary = walletText("p", "wallet-note", "");
-    const confirm = walletText("button", "deny", "確認して連携を解除");
-    const cancel = walletText("button", "head-action", "取消");
-    const recheck = walletText("button", "head-action", "連携状態を再確認");
-    confirm.type = cancel.type = recheck.type = "button";
-    recheck.hidden = true;
-    const sync = () => {
-      for (const button of list.querySelectorAll("button[data-wallet-unlink]")) button.disabled = busy || recheckRequired;
-      confirm.disabled = busy || recheckRequired;
-      cancel.disabled = recheck.disabled = busy;
-      recheck.hidden = !recheckRequired;
-    };
-    const verifyAbsent = async link => {
-      if (!current()) return null;
-      const fresh = await invoke("hub_client", {name: "wallet"});
-      if (!current()) return null;
-      if (!Array.isArray(fresh?.links) || !fresh.links.every(validLink)) throw new Error("ウォレットの連携状態を確認できませんでした。");
-      return !fresh.links.some(item => linkKey(item) === linkKey(link));
-    };
-    const finish = () => {
-      if (!current()) return;
-      showNotice("対象のHub連携が解除されていることを確認しました。");
-      void loadCatalog("wallet");
-    };
-    confirm.onclick = async () => {
-      if (!current() || busy || recheckRequired || !selected) return;
-      const link = selected;
-      busy = true; sync(); message.textContent = "Hubとの連携を解除しています…";
-      try {
-        const result = await invoke("hub_client_action", {action: "wallet_unlink", options: {address: link.address, chainId: link.chainId}});
-        if (!current()) return;
-        if (typeof result?.unlinked !== "boolean") throw new Error("解除の応答を確認できませんでした。");
-        if (await verifyAbsent(link) === true) finish();
-        else if (current()) throw new Error("対象の連携が残っています。状態を再確認してください。");
-      } catch (error) {
-        if (current()) { recheckRequired = true; message.textContent = `${friendlyError(error)} 連携状態を再確認してください。`; }
-      } finally { if (current()) { busy = false; sync(); } }
-    };
-    recheck.onclick = async () => {
-      if (!current() || busy || !selected) return;
-      busy = true; sync(); message.textContent = "連携状態を確認しています…";
-      try {
-        if (await verifyAbsent(selected) === true) finish();
-        else if (current()) { recheckRequired = false; message.textContent = "対象の連携は残っています。確認後に解除できます。"; }
-      } catch (error) { if (current()) message.textContent = friendlyError(error); }
-      finally { if (current()) { busy = false; sync(); } }
-    };
-    cancel.onclick = () => {
-      if (!current() || busy) return;
-      if (recheckRequired) { message.textContent = "結果を確認するため、先に連携状態を再確認してください。"; return; }
-      selected = null; preview.hidden = true; message.textContent = "";
-    };
-    preview.append(summary, walletText("p", "wallet-note", "Hubプロフィールとの連携だけを解除します。この端末のウォレットや資産は削除しません。"), confirm, cancel, recheck);
-    for (const item of linkedRows.values()) {
-      const detail = [item.account?.namespace, ...(item.account?.networks ?? []), item.link ? `${item.link.network} · Chain ID ${item.link.chainId}` : "", item.account?.verificationStatus === "watch_only" ? "閲覧のみ" : "", (item.link?.visibility ?? item.account?.visibility) === "public" ? "公開" : ""].filter(Boolean);
-      const row = document.createElement("div");
-      row.className = "wallet-list-row";
-      row.append(walletText("strong", "mono", item.address), walletText("span", "wallet-note", [...new Set(detail)].join(" · ")));
-      if (item.link && !data?.hubUnavailable) {
-        const unlink = walletText("button", "head-action", "この連携を解除");
-        unlink.type = "button";
-        unlink.dataset.walletUnlink = linkKey(item.link);
-        unlink.dataset.walletAddress = item.link.address.toLowerCase();
-        unlink.dataset.walletChainId = String(item.link.chainId);
-        unlink.onclick = () => {
-          if (!current() || busy || recheckRequired) return;
-          selected = item.link; preview.hidden = false;
-          summary.textContent = `${item.link.address}（${item.link.network} · Chain ID ${item.link.chainId}）のHub連携を解除します。`;
-          message.textContent = "内容を確認してください。"; sync(); confirm.focus();
-        };
-        row.append(unlink);
-      }
-      list.append(row);
-    }
-    list.append(preview, message);
-    target.append(list);
-  }
-  walletHistoryController=createWalletHistory(document,{activity,activityUnavailable:Boolean(data?.hubUnavailable),invoke,
-    isCurrent:()=>isCurrent()&&currentView==='wallet',copy:value=>navigator.clipboard.writeText(value),open:url=>enterBrowser(url)});
-  target.append(walletHistoryController.element);
-  const tipGeneration=researchAccountGeneration;
-  walletTipSettingsController=createWalletTipSettings({document,invoke,getScope:()=>articleEditorScope(),
-    isCurrent:()=>isCurrent()&&currentView==="wallet"&&tipGeneration===researchAccountGeneration});
-  target.append(walletTipSettingsController.element);
   if (currentView === "wallet" && typeof renderSidebarContext === "function") renderSidebarContext("wallet"); // 区画の一覧（列の木）
 }
 
 let videoCollection = [];
 let videoWatchHistory = [];
 let videoWatchIndex = -1;
-let videoWatchComments=null,videoWatchRevision=0;
+let videoWatchComments=null,videoWatchDanmaku=null,videoWatchRevision=0;
 const videoCommentDrafts=new Map();
 for(const event of ['hub-account-changed','hub-origin-changed'])window.addEventListener(event,()=>{resetVideoScene();if(currentView==='videos')void searchVideos(true);});
 let videoOrder = "recent";
@@ -2836,7 +3148,7 @@ function captureVideoScene(entry=toolbarTrail[toolbarTrailIndex]) {
   } catch { return null; }
 }
 function resetVideoScene() {
-  videoSceneRevision++;videoSceneScope=null;videoSearch.invalidate();videoWatchComments?.destroy();videoWatchComments=null;videoWatchRevision++;videoCommentDrafts.clear();
+  videoSceneRevision++;videoSceneScope=null;videoSearch.invalidate();videoWatchComments?.destroy();videoWatchComments=null;videoWatchDanmaku?.destroy();videoWatchDanmaku=null;videoWatchRevision++;videoCommentDrafts.clear();
   videoWatchHistory=[];videoWatchIndex=-1;videoWatchScrolls=[];videoListScroll=0;videoCollection=[];videoFacets=[];videoSearchState=null;videoCategory='';videoOrder='recent';videoMode='home';videoSubscriptions={items:[],loading:false,failed:false};
   resetVideoHome();stopVideoPlayer();destroyShortsFeed();hideVideoChannel();document.querySelector('#video-home')?.replaceChildren();
   document.querySelector('#video-query').value='';document.querySelector('#videos-results').replaceChildren();document.querySelector('#video-watch-main').replaceChildren();document.querySelector('#video-watch-related').replaceChildren();
@@ -3116,7 +3428,7 @@ function showVideoList() {
   hideVideoChannel();
   hideVideoStudio();
   rememberVideoScroll();
-  videoWatchComments?.destroy();videoWatchComments=null;videoWatchRevision++;
+  videoWatchComments?.destroy();videoWatchComments=null;videoWatchDanmaku?.destroy();videoWatchDanmaku=null;videoWatchRevision++;
   videoWatchIndex = -1;
   stopVideoPlayer();
   document.querySelector("#video-watch").hidden = true;
@@ -3130,7 +3442,7 @@ function showVideoList() {
 function openVideoWatch(video, replay = false) {
   hideVideoChannel();
   disposeExternalMediaRegistration();
-  videoWatchComments?.destroy();videoWatchComments=null;const revision=++videoWatchRevision;
+  videoWatchComments?.destroy();videoWatchComments=null;videoWatchDanmaku?.destroy();videoWatchDanmaku=null;const revision=++videoWatchRevision;
   if (!replay) {
     rememberVideoScroll();
     videoWatchScrolls=videoWatchScrolls.slice(0,videoWatchIndex+1);
@@ -3175,13 +3487,20 @@ function openVideoWatch(video, replay = false) {
     onShare:offerPublicContentShare});
   if(typeof selectedId==='string'&&/^[A-Za-z0-9_-]{1,128}$/u.test(selectedId)){
     const epoch=homeAccountEpoch;
-    attachAiHandoff({document,host:head.actions,kind:'video',href:`/v2/videos/${selectedId}`,title:String(video.title??'動画').slice(0,200),
+    attachAiHandoff({document,host:head.actions,kind:'video',href:`/videos/${selectedId}`,title:String(video.title??'動画').slice(0,200),
       getText:()=>[video.channel,video.description].filter(value=>typeof value==='string'&&value).join('\n\n'),getContext:aiHandoffContext,
       isCurrent:()=>epoch===homeAccountEpoch&&revision===videoWatchRevision&&generation===researchAccountGeneration&&currentView==='videos'&&videoWatchHistory[videoWatchIndex]?.id===selectedId&&!document.querySelector('#video-watch').hidden,
       onAsk:askAiAboutPublicContent});
   }
   if(typeof selectedId==='string'&&selectedId.length<=128&&selectedId.length>0&&!/[^A-Za-z0-9_-]/u.test(selectedId)){
     if(!videoCommentDrafts.has(selectedId))videoCommentDrafts.set(selectedId,{});
+    // 流れるコメント。再生位置を読めるプレーヤー（YouTube の dock・Hub動画）の上にだけ重ね、入力欄はその下に置く。
+    const danmakuSource=watchDanmakuSource(stage.element,video,ytDock);
+    if(danmakuSource){
+      videoWatchDanmaku=createVideoDanmaku(document,{videoId:selectedId,source:danmakuSource,invoke,signedIn:desktopAccount.state==="registered",storage:(()=>{try{return window.localStorage;}catch{return null;}})(),
+        isCurrent:()=>revision===videoWatchRevision&&generation===researchAccountGeneration&&currentView==='videos'&&videoWatchHistory[videoWatchIndex]?.id===selectedId&&!document.querySelector('#video-watch').hidden});
+      stage.element.after(videoWatchDanmaku.element);
+    }
     videoWatchComments=mountVideoPosts({videoId:selectedId,invoke,renderPost:post=>postCard(post),state:videoCommentDrafts.get(selectedId),
       isCurrent:()=>revision===videoWatchRevision&&generation===researchAccountGeneration&&currentView==='videos'&&videoWatchHistory[videoWatchIndex]?.id===selectedId&&!document.querySelector('#video-watch').hidden,
     });
@@ -3323,7 +3642,15 @@ function initExternalMediaRegistrationEntries(){
     const host=document.querySelector(selector);if(!host||document.getElementById(id))continue;
     const button=document.createElement('button');button.id=id;button.type='button';button.className='btn btn-primary';button.textContent='追加';
     button.setAttribute('aria-label',kind==='video'?'外部動画を追加':'外部音楽作品を追加');button.setAttribute('aria-expanded','false');
+    // 上の段の主ボタンは自分の投稿（2026-11-20 所有者「自分の投稿」、Web と同じ）。外部の追加は画面に出さない（URL を投稿すれば取り込まれる）。
+    button.hidden=true;
     button.onclick=()=>mountExternalMediaRegistration(kind);host.append(button);
+  }
+  // 主ボタンは字で1つ（2026-11-20 所有者「字にそろえる」）。動画も音楽も Desktop の中で投稿する（音楽は music-upload.mjs）。
+  for(const[selector,id,label,open]of [['#video-discover .view-head-actions','video-upload','動画を投稿',()=>void openVideoStudio()],['#view-music .view-head-actions','music-publish','曲を公開',()=>void openMusicUpload()]]){
+    const host=document.querySelector(selector);if(!host||document.getElementById(id))continue;
+    const button=document.createElement('button');button.id=id;button.type='button';button.className='btn btn-primary';button.textContent=label;
+    button.onclick=open;host.append(button);
   }
 }
 initExternalMediaRegistrationEntries();
@@ -3340,7 +3667,7 @@ const hubNetwork = createHubNetwork({document, invoke, storage:localStorage,
   onShare:offerPublicContentShare,
   isCurrent:kind=>currentView===({post:'feed',research:'research'})[kind],
   openResearchFork:item=>void openDetail('research_network_fork',[item.origin,item.id],{title:`${item.title}をfork`,local:true}),
-  openWeb:url=>void invoke('open_external',{url}).catch(error=>showNotice(friendlyError(error))),
+  openWeb:url=>void openHubPage(url).catch(error=>showNotice(friendlyError(error))),
 });
 const hubPeers = initHubPeers({document,invoke,getScope:()=>articleEditorScope(),isCurrent:()=>currentView==='node'});
 const nativeGitHub = initNativeGitHub({
@@ -3360,9 +3687,9 @@ const researchWorkspace = initResearch({
   openGitHub:()=>nativeGitHub.open(),
   document, invoke, friendlyError: (error) => friendlyError(error),
   openProject: (project) => void openDetail("research_project", [project.id], { title: project.title }),
-  changed: () => { if (currentView === "research" || (currentView === "detail" && DETAIL_SIDEBAR_FAMILY[detailTrail.at(-1)?.name] === "research")) renderSidebarContext(currentView); },
+  changed: () => { if (currentView === "research" || currentView === "hubpedia" || (currentView === "detail" && DETAIL_SIDEBAR_FAMILY[detailTrail.at(-1)?.name] === "research")) renderSidebarContext(currentView); },
   openWeb: async (path) => {
-    try { await invoke("open_external", { url: `${await invoke("hub_origin")}${path}` }); }
+    try { await openHubPage(`${await invoke("hub_origin")}${path}`); }
     catch (error) { showNotice(friendlyError(error)); }
   },
 });
@@ -3516,7 +3843,8 @@ const CATALOGS = {
     card: (a) => catalogCard({ cover: true, coverLabel: articleCoverLabel(a), title: a.title, body: a.summary, imageUrl: a.thumbnailUrl, meta: ["作者の記事", a.authorName ?? a.author, relTime(a.createdAt ?? a.publishedAt)], onOpen: a.id ? () => void openDetail("article", [a.id], { title: a.title }) : null }) },
   videos: { resource: "videos", render: renderVideoCatalog },
   music: { resource: "music", items: (d) => d?.works, empty: "外部作品はまだありません",
-    card: (w) => catalogCard({ title: w.title, body: w.artist, imageUrl: w.artworkUrl, meta: [w.genre, w.year], menuWork: w, onOpen: () => void playMusicWork(w) }) },
+    card: (w, list) => catalogCard({ title: w.title, body: w.artist, imageUrl: w.artworkUrl, meta: [w.genre, w.year], menuWork: w,
+      onOpen: () => { if (!playMusicEntries(musicQueue.catalogTapEntries(list, w))) void playMusicWork(w); } }) },
   market: { resource: "market", items: (d) => d?.listings, empty: "出品はまだありません",
     card: (l) => catalogCard({ title: l.title, body: l.summary, meta: [l.category, l.priceLabel, l.providerLabel], onOpen: l.id ? () => void openDetail("listing", [l.id], { title: l.title }) : null }) },
   books: { resource: "books", items: (d) => d?.books, empty: "本はまだありません",
@@ -3654,7 +3982,7 @@ async function loadCatalog(view, query = document.querySelector(view === "music"
       target.replaceChildren(empty);
       return;
     }
-    target.replaceChildren(...items.map((item) => def.card(item)));
+    target.replaceChildren(...items.map((item) => def.card(item, items)));
   } catch (error) {
     if (target.catalogRequest !== request) return;
     if (view === "wallet") {
@@ -3679,9 +4007,11 @@ function readingLabels(view, item) {
 }
 
 function renderReadingCatalog(view) {
-  const { items, query, filter } = readingDirectory.get(view);
-  const shown = items.filter(item => (!filter || readingLabels(view, item).includes(filter)) &&
+  const { items, query, filter, sort } = readingDirectory.get(view);
+  const matched = items.filter(item => (!filter || readingLabels(view, item).includes(filter)) &&
     (pagedCatalogs.has(view) || matchesSearch(query, item.title ?? item.name, item.summary ?? item.description, item.authorName ?? item.author, readingLabels(view, item).join(" "))));
+  // 記事の並び（新着・フォロー中）は左の列のホームの下の行。フォロー中は、フォローしている人（左の列と同じ読み取り）の記事だけ。
+  const shown = view === "articles" && sort ? arrangeArticles(matched, { sort, followedHandles: sidebarRemote.state("articles").items.map(person => person.handle).filter(Boolean), followedTags: sidebarRemote.tags() }) : matched;
   const target = document.querySelector(`#${view}-results`);
   if (view === "articles" && shown.length) {
     target.replaceChildren(renderArticleHome(document, shown, {
@@ -3689,12 +4019,12 @@ function renderReadingCatalog(view) {
       onOpen: (a) => { if (a.id) void openDetail("article", [a.id], { title: a.title }); },
     }));
   } else if (view === "articles") {
-    const filtered = Boolean(query || filter);
+    const filtered = Boolean(query || filter || sort === "following");
     target.replaceChildren(renderArticleEmpty(document, filtered ? "filtered" : "none", { actions: {
-      clear: () => { readingDirectory.get(view).filter = ""; const input = document.querySelector("#articles-query"); if (input) input.value = ""; void loadCatalog(view); },
+      clear: () => { readingDirectory.get(view).filter = ""; readingDirectory.get(view).sort = null; renderSidebarContext("articles"); const input = document.querySelector("#articles-query"); if (input) input.value = ""; void loadCatalog(view); },
       write: () => openPostComposer(),
     } }));
-  } else if (shown.length) target.replaceChildren(...shown.map(item => CATALOGS[view].card(item)));
+  } else if (shown.length) target.replaceChildren(...shown.map(item => CATALOGS[view].card(item, shown)));
   else {
     const empty = (view === "articles" ? pageState : emptyState)("search", query || filter ? "条件に一致する項目がありません" : CATALOGS[view].empty,
       query || filter ? "検索語や左列の絞り込みを変更してください。" : view === "articles" ? "「＋書く」から最初の記事を書けます。" : view === "hubpedia" ? "公開された百科項目がここに並びます。" : "「＋作成」から始められます。");
@@ -3718,9 +4048,15 @@ function renderReadingCatalog(view) {
 // HTML audioへ直接載せ、シーク時に必要な範囲だけ受け取る。
 let musicQueueView = null;
 const musicPlayer = { tracks: [], queue: [], currentId: null, currentTrack: null, currentIndex: -1, artUrl: null, request: 0, sourceRequest: 0, directUrl: null };
+// 続けて再生する一覧（Hub の曲と外部の曲が混ざる。最大200）。一覧から押した曲の続きがここに入る。
+let musicList = [];
 const hubTrackAudio = createHubTrackAudio({ invoke });
 const musicAudio = document.querySelector("#music-player-audio");
+const musicStorage = (() => { try { return window.localStorage; } catch { return null; } })();
+// シャッフル・リピート（2026-12-06）。下の再生バー・右列のカード・小窓で共有する。
+const musicPlayMode = createPlayMode({ storage: musicStorage });
 let musicTab = "home";
+let musicSort = null; // null（ホーム）/ "new" / "popular"：左の列のホームの下の行（2026-11-19）
 // 内側左列の「フォロー中の新着」「履歴」を音楽の本文に出す（2026-10-15）。ホーム・公開曲・外部作品のタブを押すと戻る。
 let musicSideMode = null;
 const musicSubscriptions = { items: [], loading: false, failed: false, epoch: null };
@@ -3777,7 +4113,7 @@ function syncMusicSidePanel() {
     cards = musicHistory.list().map((entry) => {
       const item = entry.kind === "track" ? entry.track : entry.work;
       return catalogCard({ title: item.title || "楽曲", body: item.artist || "", meta: [entry.kind === "track" ? "Hubの公開曲" : "外部作品"],
-        menuWork: entry.kind === "track" ? { ...item, id: "music:" + item.id } : item, onOpen: () => entry.kind === "track" ? void playMusicTrack(item, musicPlayer.tracks) : void playMusicWork(item) });
+        menuWork: entry.kind === "track" ? { ...item, id: "music:" + item.id } : item, onOpen: () => void startMusicList(musicHistory.list(), entry) });
     });
   }
   const note = document.createElement("p");
@@ -3825,25 +4161,14 @@ function renderReadingChips(view) {
   const directory = readingDirectory.get(view);
   if (!host || !directory) return;
   if (view === "threads" || view === "community") {
-    // スレッドとコミュニティ：並び替え（おすすめ・人気…）と分類を、一覧の上の1行に置く（2026-11-11 所有者：左の列は行き先だけ）。もう一度押すと解除。
-    const isThread = view === "threads";
-    const sort = isThread ? threadSort : communitySort;
+    // スレッドとコミュニティ：一覧の上の1行は分類だけ。並び替え（おすすめ・人気…）は左の列の行（2026-11-14 所有者）。
     const counts = new Map();
     for (const item of directory.items) for (const label of new Set(readingLabels(view, item))) counts.set(label, (counts.get(label) ?? 0) + 1);
     const labels = counts.size >= 2 ? [...counts.keys()].sort((a, b) => a.localeCompare(b, "ja")) : [];
-    const chips = [
-      ...(isThread ? THREAD_SORTS : COMMUNITY_SORTS).map(([key, label]) => ({ key, label, kind: "sort", selected: sort === key })),
-      ...labels.map((label) => ({ key: label, label: `${label} ${counts.get(label)}`, kind: "category", selected: directory.filter === label })),
-    ];
-    renderChipRow(document, host, { label: "並び替えと分類", chips, onSelect: (chip) => {
-      if (chip.kind === "sort") {
-        const next = sort === chip.key ? "" : chip.key;
-        if (isThread) threadSort = next; else { communitySort = next; communitySortChosen = true; }
-        void loadCatalog(view);
-      } else {
-        directory.filter = directory.filter === chip.key ? "" : chip.key;
-        renderReadingCatalog(view);
-      }
+    const chips = labels.map((label) => ({ key: label, label: `${label} ${counts.get(label)}`, kind: "category", selected: directory.filter === label }));
+    renderChipRow(document, host, { label: "分類", chips, onSelect: (chip) => {
+      directory.filter = directory.filter === chip.key ? "" : chip.key;
+      renderReadingCatalog(view);
       renderReadingChips(view);
     } });
     return;
@@ -3860,12 +4185,15 @@ function renderReadingChips(view) {
   renderChipRow(document, host, { label: "分類とタグ", chips, onSelect: (chip) => {
     if (chip.kind === "tag") { void openDetail("tag", [chip.key], { title: `#${chip.key}` }); return; }
     directory.filter = chip.key;
+    if (view === "articles") directory.sort = null;
     renderReadingCatalog(view);
     renderSidebarContext(view);
   } });
 }
 // Hubの中で再生できるのは YouTube の埋め込みだけ。履歴はこのセッション中のみ。
-const musicHistory = createMusicHistory();
+const musicHistory = createMusicHistory(undefined, { storage: (() => { try { return window.localStorage; } catch { return null; } })() });
+// ライブラリの「最近聴いた順」は、既にある再生履歴（新しい順）の作品IDだけを使う。
+const libraryRecentIds = () => musicHistory.list().map((entry) => (entry.kind === "track" ? (entry.track?.id ? "music:" + entry.track.id : null) : (entry.work?.id ?? null))).filter(Boolean);
 let musicHome = null;
 // 動画と音楽で共有する再生枠。画面を離れると右下の動かせる小窓になる。
 // 同時に鳴らすのは1つだけ。始めた側が claim し、Hub の曲・YouTube 枠・右列ブラウザのほかが止まる。
@@ -3878,9 +4206,43 @@ ytUnplayable().subscribe(() => { try { if (currentView === "videos" && videoSear
 // P2P の手元キャッシュの手入れ（再検証・取消された曲の削除・古い断片の掃除）。起動の少し後と60分ごと（DESIGN.md §6.4）。
 const maintainMediaCache = () => void Promise.resolve(invoke("media_cache_maintain")).catch(() => {});
 setTimeout(maintainMediaCache, 20000); setInterval(maintainMediaCache, 60 * 60 * 1000);
+// 匿名モード（Tor）の間は YouTube の埋め込みとサムネイルを読まない（Google へ IP を見せない）。Rust の側でも窓の外向きの読み込みを断る。
+if (window.__TAURI__?.core?.invoke) {
+  const applyAnon = (status) => setYouTubeAnonymous(status?.requested === true || (typeof status?.state === 'string' && status.state !== 'off'));
+  Promise.resolve(window.__TAURI__.core.invoke('anon_status')).then(applyAnon).catch(() => {});
+  if (window.__TAURI__?.event?.listen) void Promise.resolve(window.__TAURI__.event.listen('anon_status', (event) => applyAnon(event.payload))).catch(() => {});
+}
+// 端末どうしの音声の受け渡し: 窓の WebRTC（hub-media-v1）と Rust の橋。アプリの主窓だけ。受け取り・配布が両方オフの間は、橋があっても Rust は群れの Worker に触れない。
+if (!startupTool && window.__TAURI__?.core?.invoke && window.__TAURI__?.event?.listen) {
+  void startMediaSwarmBridge({ invoke: (name, args, options) => window.__TAURI__.core.invoke(name, args, options), listen: (name, handler) => window.__TAURI__.event.listen(name, (event) => handler(event.payload)), RTCPeerConnection: window.RTCPeerConnection }).catch(() => {});
+  // 公開投稿の受け渡し（hub-object-v1）。同じ作りの別の橋。`投稿を端末どうしで受け渡す` がオフの間は、Rust は群れの Worker にも相手にも触れない。
+  void startObjectSwarmBridge({ invoke: (name, args, options) => window.__TAURI__.core.invoke(name, args, options), listen: (name, handler) => window.__TAURI__.event.listen(name, (event) => handler(event.payload)), RTCPeerConnection: window.RTCPeerConnection }).catch(() => {});
+}
 const musicYoutube = createMusicYoutubeSession({ document, bar: document.querySelector("#music-yt-bar"), hubAsset: (img, url) => hubAsset(img, url), dock: ytDock,
+  advance: { step: (delta) => musicListActive() && musicStep(delta), has: (delta) => musicListActive() && musicHasStep(delta) },
   onOpenWork: work => openMusicWorkInRail(work, { autoplay: false }),
-  onPlayed: (work) => { musicHistory.add({ kind: "work", work }); musicHome?.repaint(); if (currentView === "music") renderSidebarContext("music"); } });
+  onPlayed: (work) => { musicPlayMode.mark("w:" + work.id); musicHistory.add({ kind: "work", work }); musicHome?.repaint(); if (currentView === "music") renderSidebarContext("music"); } });
+// 音楽のラジオ（2026-11-29）。曲・歌手・タグから似た曲を続けて流す。データは公開カタログの1本（hub_detail music_radio）、
+// 再生は共有の YouTube 枠だけ（右下の小窓。終わると次へ、小窓の「次の曲」で飛ばす）。枠を閉じる・別のものを鳴らすと局は終わる。
+const musicRadio = createMusicRadio({
+  load: (seed, exclude) => invoke("hub_detail", { name: "music_radio", ids: radioDetailIds(seed, exclude) }),
+  play: (work, { station, onEnded, onNext, onUnplayable }) => {
+    const source = youtubeSource(work);
+    if (!source) return false;
+    musicYoutube.stop();
+    const ok = ytDock.play({ key: radioWorkKey(work), id: source.id, title: work.title || "音楽作品", subtitle: [station?.name, work.artist].filter(Boolean).join(" · "), slot: null,
+      autoplay: true, onOpen: () => openMusicWorkInRail(work, { autoplay: false }), onEnded, onNext, onUnplayable });
+    if (ok) { try { musicHistory.add({ kind: "work", work }); musicHome?.repaint(); } catch { /* 履歴は再生を妨げない */ } }
+    return ok;
+  },
+});
+ytDock.subscribe((state) => musicRadio.observeDock(state));
+async function startMusicRadio(seed) {
+  musicList = [];
+  const ok = await musicRadio.start(seed);
+  if (!ok) showNotice("ラジオを始められませんでした。");
+  return ok;
+}
 let musicCatalogLoaded = false;
 
 function musicDuration(seconds) {
@@ -3896,7 +4258,7 @@ const musicSearch = createMediaSearch({
     return { ...data, items: data.tracks };
   },
   changed: state => {
-    musicPlayer.tracks = state.items;
+    musicPlayer.tracks = sortMusicTracks(state.items, musicSort);
     renderMusicTracks();
     renderMediaSearchState("music", state, document.querySelector("#music-tracks"), document.querySelector("#music-tracks-state"));
     // 右列の一覧は右列が自分で持つ（中央の検索結果には連動しない）。
@@ -3905,14 +4267,127 @@ const musicSearch = createMediaSearch({
   },
 });
 function searchMusic(immediate = false) { return musicSearch.search(document.querySelector("#music-query").value, {}, immediate); }
-function loadMusicTracks() { void musicHome?.refresh(); return searchMusic(true); }
+let musicHomeOpened = false;
+function loadMusicTracks() { if (musicHomeOpened) void musicHome?.reroll(); else { musicHomeOpened = true; void musicHome?.refresh(); } return searchMusic(true); }
 bindMediaSearch("music", searchMusic, musicSearch);
 // Hub公開曲の再生を始めたら、このセッションの履歴に積む。
 musicAudio.addEventListener("play", () => { if (musicPlayer.currentTrack && !musicPlayer.currentTrack.peer) { musicHistory.add({ kind: "track", track: { ...musicPlayer.currentTrack } }); if (currentView === "music") renderSidebarContext("music"); } });
+// 続けて再生する一覧。Hub の曲と YouTube の外部作品を1本の順に並べ、終わったら次の再生できるものへ進む。
+// 再生できない作品（埋め込めない・匿名モード・再生不可と分かったもの）は飛ばす。ラジオは別の局で、一覧を始めると止まり、ラジオを始めると一覧は空になる。
+const musicEntryPlayable = (entry) => {
+  if (entry?.kind === "track") return true;
+  const source = entry?.kind === "work" ? youtubeSource(entry.work) : null;
+  return source !== null && !youtubeAnonymous() && !ytUnplayable().has(source.id);
+};
+function musicListKey() {
+  const work = musicYoutube.active();
+  if (work !== null) return "w:" + work;
+  const track = musicPlayer.currentTrack;
+  return track && !track.peer && musicPlayer.currentId ? "t:" + musicPlayer.currentId : null;
+}
+/** 一覧が生きているのは、いま鳴っている曲が一覧にあり、Hub の曲の待ち行列が一覧と同じ並びのとき。 */
+function musicListActive() {
+  return musicQueue.hasMixedKey(musicList, musicListKey()) && musicQueue.mixedMatchesQueue(musicList, musicPlayer.queue);
+}
+function musicListNeighbor(delta) { return musicQueue.adjacentMixedEntry(musicList, musicListKey(), delta, { isPlayable: musicEntryPlayable }); }
+// 次・前の曲。シャッフル中はまだ流していない曲から選び、前は流した順を戻る。「すべてリピート」なら終わりで先頭へ戻る。
+function musicEntryForKey(key) {
+  if (musicListActive()) return musicList.find((entry) => musicQueue.mixedEntryKey(entry) === key) ?? null;
+  const track = musicPlayer.queue.find((item) => "t:" + item.id === key);
+  return track ? { kind: "track", track } : null;
+}
+function musicStepKeys() {
+  return musicListActive() ? musicList.filter(musicEntryPlayable).map(musicQueue.mixedEntryKey) : musicPlayer.queue.map((track) => "t:" + track.id);
+}
+function musicStepTarget(delta, { dry = false } = {}) {
+  const current = musicListKey();
+  const wrap = musicPlayMode.repeat === "all";
+  if (musicPlayMode.shuffle) {
+    const key = delta === 1 ? musicPlayMode.pickNext(musicStepKeys(), current, { wrap, dry }) : musicPlayMode.pickPrev(musicStepKeys(), current, { take: !dry });
+    return key ? musicEntryForKey(key) : null;
+  }
+  if (musicListActive()) {
+    const next = musicListNeighbor(delta);
+    return next ?? (delta === 1 && wrap ? musicList.find(musicEntryPlayable) ?? null : null);
+  }
+  const track = musicQueue.adjacentMusicQueueTrack(musicPlayer.queue, musicPlayer.currentId, delta) ?? (delta === 1 && wrap && musicPlayer.currentId ? musicPlayer.queue[0] : null);
+  return track ? { kind: "track", track } : null;
+}
+function musicHasStep(delta) { return musicStepTarget(delta, { dry: true }) !== null; }
+function musicStep(delta) {
+  const target = musicStepTarget(delta);
+  if (!target) return false;
+  musicPlayMode.mark(musicQueue.mixedEntryKey(target));
+  if (musicListActive()) return playMusicEntry(target, delta);
+  void playMusicTrack(target.track);
+  return true;
+}
+function playMusicEntry(entry, delta = 1) {
+  if (!entry) return false;
+  if (entry.kind === "track") {
+    musicYoutube.stop();
+    void playMusicTrack(entry.track, musicQueue.mixedHubTracks(musicList));
+    return true;
+  }
+  musicAudio.pause();
+  const panel = musicYoutube.panel();
+  if (panel ? musicYoutube.play({ work: entry.work, panel }) : openMusicWorkInRail(entry.work, { autoplay: true })) return true;
+  const next = musicQueue.adjacentMixedEntry(musicList, musicQueue.mixedEntryKey(entry), delta, { isPlayable: musicEntryPlayable });
+  return next ? playMusicEntry(next, delta) : false;
+}
+/** 一覧を取り込む。Hub の曲の待ち行列も同じ並びにそろえる。 */
+function adoptMusicList(items, start = null) {
+  const list = musicQueue.buildMixedList(items, start, { isPlayable: musicEntryPlayable });
+  if (!list.length) return null;
+  musicRadio.stop();
+  musicList = list;
+  musicPlayMode.reset();
+  musicPlayer.queue = musicQueue.mixedHubTracks(list);
+  musicPlayer.currentIndex = musicPlayer.queue.findIndex((track) => track.id === musicPlayer.currentId);
+  return list;
+}
+function startMusicList(items, start = null) {
+  const list = adoptMusicList(items, start);
+  if (!list) return false;
+  const startKey = start ? musicQueue.mixedEntryKey(musicQueue.toMixedEntry(start)) : null;
+  const at = startKey ? list.findIndex((entry) => musicQueue.mixedEntryKey(entry) === startKey) : 0;
+  const first = at >= 0 && musicEntryPlayable(list[at]) ? list[at] : (list.slice(Math.max(at, 0)).find(musicEntryPlayable) ?? null);
+  if (!first) return false;
+  return playMusicEntry(first);
+}
+// 棚・検索結果などを先頭から順に再生。他Hubの音声だけの曲は一覧に入らない（先頭がそれなら、その1曲）。
+function playMusicEntries(entries) {
+  const list = Array.isArray(entries) ? entries : [];
+  const head = planShelfPlayback(list, { canPlayWork: (work) => youtubeSource(work) !== null }).start;
+  if (!head) return false;
+  if (head.kind === "peer" && !head.peer.youtubeId) { playPeerMusic(head.peer); return true; }
+  const items = list.flatMap((entry) => entry?.kind === "peer" ? (entry.peer?.youtubeId ? [{ kind: "work", work: peerYoutubeWork(entry.peer) }] : []) : [entry]);
+  const start = head.kind === "peer" ? { kind: "work", work: peerYoutubeWork(head.peer) } : head;
+  return startMusicList(items, start);
+}
+function searchMusicCatalog(query) {
+  const wasLoaded = musicCatalogLoaded;
+  document.querySelector("#music-catalog-query").value = query;
+  document.querySelector("#music-tab-catalog").click();
+  if (wasLoaded) document.querySelector("#music-catalog-search").requestSubmit();
+}
+// 音楽を探す（2026-11-30）：入力候補・札・人気の棚。読むのは Rust の閉じた読み取り口だけ。
+const musicDiscovery = createMusicDiscovery({
+  document, hubAsset: (img, url) => hubAsset(img, url), random: Math.random,
+  loaders: {
+    home: () => settleWithin(invoke("hub_resource", { resource: "music_discovery", query: "home" }), 30_000),
+    shelf: (spec, page) => settleWithin(invoke("hub_resource", { resource: "music_discovery", query: page ? `${spec}@${page}` : spec }), 30_000),
+    suggest: (query) => settleWithin(invoke("hub_resource", { resource: "music_suggest", query }), 10_000),
+  },
+  actions: { playWork: (work) => void playMusicWork(work), playQueue: playMusicEntries, search: searchMusicCatalog },
+});
 musicHome = createMusicHome({
   document, host: document.querySelector("#music-home"), hubAsset: (img, url) => hubAsset(img, url), history: musicHistory,
   loaders: {
-    recommended: async () => (await settleWithin(invoke("hub_resource", { resource: "music", query: "" }), 30_000))?.works ?? [],
+    recommended: () => loadVariedRecommended({
+      fetchPage: (offset) => settleWithin(invoke("hub_resource", { resource: "music", query: "", offset }), 30_000),
+      fetchRadio: (id) => { const seed = normalizeRadioSeed({ kind: "seed", id }); if (!seed) throw Error("no seed"); return settleWithin(invoke("hub_detail", { name: "music_radio", ids: radioDetailIds(seed, []) }), 30_000); },
+      history: musicHistory.list(), seed: Date.now() }),
     favorites: async () => desktopAccount.state === "registered" ? ((await invoke("hub_client", { name: "music_library" }))?.works ?? []) : [],
     tracks: () => musicPlayer.tracks,
     // 接続した他のHubの公開曲。自分のHubの曲は除く。
@@ -3921,29 +4396,13 @@ musicHome = createMusicHome({
   actions: {
     playPeer: (entry) => playPeerMusic(entry),
     canPlayWork: (work) => youtubeSource(work) !== null,
-    // 棚を順に再生：公開曲は共有の待ち行列、先頭が外部の曲・他Hubの曲ならその1曲（飛ばすのは再生できないものだけ）。
-    playQueue: (entries) => {
-      const plan = planShelfPlayback(entries, { canPlayWork: (work) => youtubeSource(work) !== null });
-      const start = plan.start;
-      if (!start) return false;
-      if (start.kind === "track") {
-        const from = Math.max(0, plan.tracks.findIndex((item) => item.id === start.track.id));
-        musicHistory.add({ kind: "track", track: { ...start.track } }); musicHome?.repaint();
-        void playMusicTrack(start.track, plan.tracks.slice(from));
-      } else if (start.kind === "peer") playPeerMusic(start.peer);
-      else void playMusicWork(start.work);
-      return true;
-    },
+    playQueue: playMusicEntries,
     openWork: (work) => void playMusicWork(work),
     playWork: (work) => void playMusicWork(work),
     playTrack: (track) => { musicHistory.add({ kind: "track", track: { ...track } }); musicHome?.repaint(); void playMusicTrack(track, musicPlayer.tracks); },
-    search: (query) => {
-      const wasLoaded = musicCatalogLoaded;
-      document.querySelector("#music-catalog-query").value = query;
-      document.querySelector("#music-tab-catalog").click();
-      if (wasLoaded) document.querySelector("#music-catalog-search").requestSubmit();
-    },
+    search: searchMusicCatalog,
   },
+  discovery: musicDiscovery,
 });
 
 // 他Hubの曲：YouTube は共有の再生枠、Worker の公開曲は Rust が取った音声を blob: で既存の <audio> に載せる。
@@ -4084,8 +4543,8 @@ function updateMusicControls() {
   const toggle = document.querySelector("#music-toggle");
   toggle.textContent = playing ? "Ⅱ" : "▶";
   toggle.setAttribute("aria-label", playing ? "一時停止" : "再生");
-  document.querySelector("#music-prev").disabled = !musicQueue.adjacentMusicQueueTrack(musicPlayer.queue, musicPlayer.currentId, -1);
-  document.querySelector("#music-next").disabled = !musicQueue.adjacentMusicQueueTrack(musicPlayer.queue, musicPlayer.currentId, 1);
+  document.querySelector("#music-prev").disabled = !musicHasStep(-1);
+  document.querySelector("#music-next").disabled = !musicHasStep(1);
   toggle.disabled = !musicPlayer.currentId && musicPlayer.queue.length === 0;
   renderRailNowPlaying();
   try { miniPlayer.refresh(); } catch { /* 小窓は初期化の前なら後で描く */ }
@@ -4099,6 +4558,7 @@ function applyMusicQueue(update) {
   ++musicPlayer.request;
   try {
     musicPlayer.queue = update();
+    if (musicList.length) musicList = musicQueue.reconcileMixedList(musicList, musicPlayer.queue);
     musicPlayer.currentIndex = musicPlayer.queue.findIndex(track => track.id === musicPlayer.currentId);
     document.querySelector("#music-playback-state").textContent = "";
     if (!musicPlayer.currentId && musicPlayer.queue.length) {
@@ -4140,6 +4600,8 @@ function openMusicWorkInRail(input, { autoplay = true, report = false } = {}) {
 function playMusicWork(input, queue = null, { openRail = false } = {}) {
   const work = musicWorkOf(input);
   if (!work) return false;
+  if (Array.isArray(queue) && queue.length > 1) { const ok = startMusicList(queue, work); if (ok && openRail) openMusicWorkInRail(work, { autoplay: false }); return ok; }
+  musicList = [];
   if (HUB_MUSIC_WORK_ID.test(String(work.id ?? ""))) {
     const track = { ...work, id: work.id.slice(6) };
     void playMusicTrack(track, queue?.length ? queue : [track]);
@@ -4237,6 +4699,7 @@ const musicMenuDeps = {
       } catch (error) { showNotice(attributionMessage(error)); }
     },
   },
+  radio: (work) => void startMusicRadio({ kind: "seed", id: work.id }),
   enqueue: (work) => enqueueMusicTrack({ ...work, id: work.id.slice(6) }, "next"),
   favorite: (work) => void toggleMusicFavorite(work),
   addToPlaylist: (work) => void openDetail("music_playlists", [work.id], { title: "プレイリストに追加", local: true, data: { selectedItem: { id: work.id, title: work.title || "楽曲" } } }),
@@ -4350,6 +4813,7 @@ async function toggleMusicPlayback() {
 for (const tab of ["home", "tracks", "catalog"]) {
   document.querySelector(`#music-tab-${tab}`).onclick = () => {
     musicTab = tab;
+    if (tab !== "tracks") musicSort = null;
     musicSideMode = null;
     musicSidePanel().hidden = true;
     for (const key of ["home", "tracks", "catalog"]) {
@@ -4368,18 +4832,46 @@ for (const tab of ["home", "tracks", "catalog"]) {
     }
   };
 }
-document.querySelector("#music-prev").onclick = () => {
-  const track = musicQueue.adjacentMusicQueueTrack(musicPlayer.queue, musicPlayer.currentId, -1);
-  if (track) void playMusicTrack(track);
-};
-document.querySelector("#music-next").onclick = () => {
-  const track = musicQueue.adjacentMusicQueueTrack(musicPlayer.queue, musicPlayer.currentId, 1);
-  if (track) void playMusicTrack(track);
-};
+document.querySelector("#music-prev").onclick = () => { musicStep(-1); };
+document.querySelector("#music-next").onclick = () => { musicStep(1); };
 document.querySelector("#music-toggle").onclick = () => { void toggleMusicPlayback(); };
 document.querySelector("#music-more-slot").replaceWith(musicMenuButton(document, () => currentMusicBarWork(), { label: "再生中の曲のその他の操作", className: "music-player-more" }));
+// 音量は端末に残し、次に起動しても同じ大きさで鳴らす。
 document.querySelector("#music-volume").oninput = (event) => { musicAudio.volume = Number(event.target.value) / 100; };
-musicAudio.volume = 0.8;
+musicAudio.volume = loadVolume(musicStorage);
+document.querySelector("#music-volume").value = String(Math.round(musicAudio.volume * 100));
+musicAudio.addEventListener("volumechange", () => {
+  saveVolume(musicStorage, musicAudio.volume);
+  const slider = document.querySelector("#music-volume");
+  if (document.activeElement !== slider) slider.value = String(Math.round(musicAudio.volume * 100));
+});
+musicPlayMode.subscribe(() => updateMusicControls());
+// 下の再生バーのシャッフル・リピート・ミュート（右列のカード・小窓と同じ値）。
+let musicLastVolume = 0.8;
+const musicModeEngine = {
+  mode: () => ({ shuffle: musicPlayMode.shuffle, repeat: musicPlayMode.repeat }),
+  toggleShuffle: () => musicPlayMode.toggleShuffle(musicListKey()),
+  cycleRepeat: () => musicPlayMode.cycleRepeat(),
+  volume: () => musicAudio.volume,
+  setVolume: (value) => { if (Number.isFinite(value)) musicAudio.volume = Math.min(1, Math.max(0, value)); },
+  toggleMute: () => { if (musicAudio.volume > 0) { musicLastVolume = musicAudio.volume; musicAudio.volume = 0; } else musicAudio.volume = musicLastVolume > 0 ? musicLastVolume : 0.8; },
+  subscribeMode: (fn) => {
+    const stop = musicPlayMode.subscribe(fn);
+    musicAudio.addEventListener("volumechange", fn);
+    return () => { stop(); musicAudio.removeEventListener("volumechange", fn); };
+  },
+};
+function paintMusicBarModes() {
+  const view = playModeView(musicModeEngine.mode(), musicAudio.volume);
+  paintModeButton(document, document.querySelector("#music-shuffle"), view.shuffle);
+  paintModeButton(document, document.querySelector("#music-repeat"), view.repeat);
+  paintModeButton(document, document.querySelector("#music-mute"), { label: view.mute.label, icon: view.mute.icon });
+}
+document.querySelector("#music-shuffle").onclick = () => { musicModeEngine.toggleShuffle(); };
+document.querySelector("#music-repeat").onclick = () => { musicModeEngine.cycleRepeat(); };
+document.querySelector("#music-mute").onclick = () => { musicModeEngine.toggleMute(); };
+musicModeEngine.subscribeMode(paintMusicBarModes);
+paintMusicBarModes();
 document.querySelector("#music-seek").oninput = (event) => {
   if (Number.isFinite(musicAudio.duration)) musicAudio.currentTime = Number(event.target.value);
 };
@@ -4397,9 +4889,29 @@ musicAudio.addEventListener("play", updateMusicControls);
 musicAudio.addEventListener("pause", updateMusicControls);
 musicAudio.addEventListener("ended", () => {
   updateMusicControls();
-  const next = musicQueue.adjacentMusicQueueTrack(musicPlayer.queue, musicPlayer.currentId, 1);
-  if (next) void playMusicTrack(next);
+  if (musicPlayMode.repeat === "one") { musicAudio.currentTime = 0; void musicAudio.play().catch(() => {}); return; }
+  musicStep(1);
 });
+musicAudio.addEventListener("play", () => { if (musicPlayer.currentId) musicPlayMode.mark("t:" + musicPlayer.currentId); });
+// Windows のメディア表示とキーボードのメディアキー（再生・停止・次・前）。Hub の曲が鳴っている間だけ。
+if (navigator.mediaSession) {
+  const session = navigator.mediaSession;
+  const setHandler = (action, fn) => { try { session.setActionHandler(action, fn); } catch { /* 対応していない操作は飛ばす */ } };
+  const syncSession = () => {
+    const track = musicPlayer.currentTrack;
+    if (!track || !musicAudio.src) { session.metadata = null; session.playbackState = "none"; return; }
+    try {
+      session.metadata = new MediaMetadata({ title: track.title || "楽曲", artist: track.artist || "", album: track.album || "", artwork: musicPlayer.artUrl ? [{ src: musicPlayer.artUrl }] : [] });
+    } catch { /* 表示できなくても再生は続ける */ }
+    session.playbackState = musicAudio.paused || musicAudio.ended ? "paused" : "playing";
+  };
+  for (const name of ["play", "pause", "ended", "emptied", "loadedmetadata"]) musicAudio.addEventListener(name, syncSession);
+  setHandler("play", () => { void toggleMusicPlayback(); });
+  setHandler("pause", () => { musicAudio.pause(); });
+  setHandler("nexttrack", () => { musicStep(1); });
+  setHandler("previoustrack", () => { if (musicAudio.currentTime > 3) musicAudio.currentTime = 0; else musicStep(-1); });
+  setHandler("seekto", (details) => { if (Number.isFinite(details?.seekTime) && Number.isFinite(musicAudio.duration)) musicAudio.currentTime = details.seekTime; });
+}
 musicAudio.addEventListener("error", () => { if (musicAudio.error) document.querySelector("#music-playback-state").textContent = "音声を読み込めませんでした。"; });
 
 // 小窓の再生（画面の中に浮く）。Hub の曲の操作盤で、右列が閉じていても出る。操作は下の再生バーと同じ関数を呼ぶ。
@@ -4407,18 +4919,19 @@ const miniPlayer = createMiniPlayer({ document, dock: ytDock, storage: (() => { 
   engine: {
     state: () => ({ track: musicPlayer.queue.find(item => item.id === musicPlayer.currentId) ?? null, artwork: musicPlayer.artUrl, paused: musicAudio.paused || musicAudio.ended, currentTime: musicAudio.currentTime || 0,
       duration: Number.isFinite(musicAudio.duration) ? musicAudio.duration : 0,
-      hasPrev: Boolean(musicQueue.adjacentMusicQueueTrack(musicPlayer.queue, musicPlayer.currentId, -1)), hasNext: Boolean(musicQueue.adjacentMusicQueueTrack(musicPlayer.queue, musicPlayer.currentId, 1)) }),
+      hasPrev: musicHasStep(-1), hasNext: musicHasStep(1) }),
     subscribe: (fn) => {
       const events = ["timeupdate", "loadedmetadata", "play", "pause", "ended", "emptied"];
       for (const name of events) musicAudio.addEventListener(name, fn);
       return () => { for (const name of events) musicAudio.removeEventListener(name, fn); };
     },
     toggle: () => { void toggleMusicPlayback(); },
-    prev: () => { const track = musicQueue.adjacentMusicQueueTrack(musicPlayer.queue, musicPlayer.currentId, -1); if (track) void playMusicTrack(track); },
-    next: () => { const track = musicQueue.adjacentMusicQueueTrack(musicPlayer.queue, musicPlayer.currentId, 1); if (track) void playMusicTrack(track); },
+    prev: () => { musicStep(-1); },
+    next: () => { musicStep(1); },
     seek: (seconds) => { if (Number.isFinite(musicAudio.duration) && Number.isFinite(seconds)) musicAudio.currentTime = seconds; },
     queue: () => document.querySelector("#music-queue-toggle")?.click(),
     expand: () => showView("music", "音楽"),
+    ...musicModeEngine,
     close: () => {
       ++musicPlayer.request; musicAudio.pause(); musicAudio.removeAttribute("src"); musicAudio.load();
       musicPlayer.currentId = null; musicPlayer.currentIndex = -1;
@@ -4428,7 +4941,7 @@ const miniPlayer = createMiniPlayer({ document, dock: ytDock, storage: (() => { 
   } });
 
 musicQueueView=initMusicQueueView({document,host:document.querySelector('#music-queue-panel'),toggle:document.querySelector('#music-queue-toggle'),
-  getState:getMusicQueueState,onPlay:track=>playMusicTrack(track),onRemove:removeMusicQueueTrack,art:musicTrackArt,
+  getState:getMusicQueueState,onPlay:track=>musicQueue.hasMixedKey(musicList,"t:"+String(track?.id).toLowerCase())?playMusicEntry({kind:"track",track}):playMusicTrack(track),onRemove:removeMusicQueueTrack,art:musicTrackArt,
   onLayout:()=>{const panel=document.querySelector('#music-queue-panel');document.querySelector('.workspace-main').style.setProperty('--music-queue-height',(panel.hidden?0:panel.getBoundingClientRect().height)+'px');}});
 
 for (const view of ["threads", "hubpedia", "articles", "market"]) {
@@ -4448,6 +4961,12 @@ bindSearchInput(document.querySelector("#music-catalog-query"), {form: document.
 // --- EC（Commerce） ---
 // 商品・注文作成・入金照合はCommerceが持つ。配送先の確認だけIdentityへ行き、
 // 署名済みの確認情報（assertion）だけが戻る。宛先・鍵はこの窓にも来ない。
+let marketSavedSync = null;
+// 最近見た物は端末の中だけ。保存は端末内に置き、登録済みの端末では Hub の保存の一覧とも同期する（固定の経路。id だけ）。
+const marketLists = createMarketLists(localStorage, { onSavedChange: (change) => void marketSavedSync?.push(change) });
+marketSavedSync = createSavedSync({ invoke, lists: marketLists, signedIn: () => desktopAccount.state === "registered" });
+const pullMarketSaved = () => void marketSavedSync.pull().then((changed) => { if (changed) marketBrowse?.refreshSaved?.(); });
+window.addEventListener("hub-account-changed", pullMarketSaved);
 let marketBrowse = null; // createMarketBrowse（後ろで作る）。作る前に呼ばれても何もしない。
 const marketView = { tree: null };
 const SHOP_CART_KEY = "hub.desktop.shop-cart.v1";
@@ -4498,12 +5017,14 @@ function mergeShopProducts(products) {
   shop.products.push(...products.filter((p) => !known.has(p.id)));
 }
 
-async function fetchShopCatalog(before) {
+async function fetchShopCatalog(before, kind = null, shipTo = null) {
   const data = await invoke("commerce_catalog", {
     query: shop.query,
     sellerId: shop.sellerFilter?.id ?? null,
     before: before ?? null,
     sort: shop.sort,
+    kind,
+    shipTo,
     inStock: shop.inStock ? true : null,
     freeShipping: shop.freeShipping ? true : null,
   });
@@ -4511,7 +5032,7 @@ async function fetchShopCatalog(before) {
     (p) => ["seller_shipping", "platform_3pl"].includes(p.fulfillmentType) && (p.stockQuantity ?? 0) > 0,
   );
   const others = (data?.products ?? []).filter((p) => ["digital", "pickup"].includes(p.fulfillmentType));
-  return { data, listed, others, nextCursor: data?.nextCursor ?? null };
+  return { data, listed, others, nextCursor: data?.nextCursor ?? null, hasMore: data?.hasMore ?? Boolean(data?.nextCursor) };
 }
 
 let shopLoadVersion = 0,shopVisibleKey='',shopRecoveryKey='',shopLoadFailed=false;
@@ -4776,7 +5297,7 @@ function renderShopResults() {
       title: p.title,
       imageUrl: p.imageUrl,
       meta: [kind, p.seller?.publicName],
-      onOpen: () => void openHubWebPath(p.fulfillmentType === "digital" ? "/v2/market/digital" : "/v2/market/products"),
+      onOpen: () => void openHubWebPath(p.fulfillmentType === "digital" ? "/market/digital" : "/market/products"),
     });
     card.classList.add("shop-product-card");
     if (!p.imageUrl) card.prepend(shopPlaceholderMedia(p.seller?.publicName ?? p.title));
@@ -4801,7 +5322,7 @@ function renderShopResults() {
 }
 
 // ランキングとサービスの詳細。一覧（hub_resource rankings / hub_client services）で読んだ項目をそのまま見せる。
-// 順位・参加者・ウォレット確認・サービスの登録は Hub のウェブにしか無いので、「ウェブで開く」は既定のブラウザへ（open_external）。
+// 順位・参加者・ウォレット確認・サービスの登録は Hub のウェブにしか無いので、「ウェブで開く」はアプリ内ブラウザのHubのタブへ（openHubPage）。
 function factRows(rows) {
   const list = document.createElement("dl");
   list.className = "fact-rows";
@@ -4849,7 +5370,7 @@ function renderRankingDetail(target, data, entry) {
     detailLede(ranking.description || `${ranking.symbol || "トークン"} の公開残高ランキングです。`),
     factRows([["シンボル", ranking.symbol], ["ネットワーク", ranking.network], ["保有者", holders],
       ["確認", RANKING_VERIFY[ranking.verificationStatus]], ["コントラクト", address.textContent ? address : ""], ["最終更新", synced]]),
-    webOpenRow("ウェブで順位と参加者を見る", `/v2/token?ranking=${encodeURIComponent(ranking.id ?? entry.ids[0])}`,
+    webOpenRow("ウェブで順位と参加者を見る", `/token?ranking=${encodeURIComponent(ranking.id ?? entry.ids[0])}`,
       "順位、参加者、ウォレットの確認と貢献は Hub のウェブで行います。ここには概要だけを表示します。"));
 }
 function renderServiceDetail(target, data, entry) {
@@ -4862,12 +5383,12 @@ function renderServiceDetail(target, data, entry) {
     factRows([["サービス名", service.serviceName], ["状態", SERVICE_STATUS[service.status] ?? service.status], ["機能", capability],
       ["呼び出し", service.httpMethod], ["費用", cost], ["実行前の確認", service.humanApproval === true ? "あなたの承認が必要" : service.humanApproval === false ? "不要" : ""],
       ["ホームページ", service.homepageUrl], ["プライバシー", service.privacyUrl], ["利用規約", service.termsUrl], ["更新", updated]]),
-    webOpenRow("ウェブでサービスを管理", "/v2/services", "サービスの登録・審査の依頼・取り下げは Hub のウェブで行います。"));
+    webOpenRow("ウェブでサービスを管理", "/services", "サービスの登録・審査の依頼・取り下げは Hub のウェブで行います。"));
 }
 
-// Hubのウェブのマーケットだけにある面（デジタル・予約とチケット・仕事）は既定のブラウザで開く。
+// Hubのウェブのマーケットだけにある面（デジタル・予約とチケット・仕事）はアプリ内ブラウザのHubのタブで開く。
 async function openHubWebPath(path) {
-  try { await invoke("open_external", { url: new URL(path, await invoke("hub_origin")).href }); }
+  try { await openHubPage(new URL(path, await invoke("hub_origin")).href); }
   catch (error) { showNotice(friendlyError(error)); }
 }
 
@@ -4881,7 +5402,7 @@ function marketTicketCard(event) {
     title: event.title,
     body: event.summary,
     meta: [event.venueName, Number.isFinite(starts) ? new Date(starts).toLocaleDateString("ja-JP") : "", prices.length ? `¥${Math.min(...prices).toLocaleString()}〜` : ""],
-    onOpen: () => void openHubWebPath("/v2/market/tickets"),
+    onOpen: () => void openHubWebPath("/market/tickets"),
   });
 }
 async function loadMarketTickets() {
@@ -4900,7 +5421,7 @@ async function loadMarketTickets() {
     marketTicketsBusy = false;
   }
 }
-for (const button of document.querySelectorAll("[data-market-web]")) button.onclick = () => void openHubWebPath(button.dataset.marketWeb);
+// マーケットの下の「ほかの売り場（Webで開く）」は無い（2026-12-12）。Desktopにある売り場は左の木にあり、無い物は出さない。
 
 // 絵の無い商品は、店（無ければ商品名）の頭字と、買い物袋の記号で出す。
 function shopPlaceholderMedia(label) {
@@ -4917,6 +5438,34 @@ function shopPlaceholderMedia(label) {
   return media;
 }
 
+// 定期購入（market-subscription.mjs）。窓の CSP は connect-src ipc: だけで、窓の origin（tauri.localhost）は Commerce の CORS 許可にも無い。
+// なので Commerce への呼び出しは窓の fetch ではなく Rust の market_sub_request を通す。出品者の cookie は Rust 側が持ち、窓には渡らない。
+const marketSubscription = createMarketSubscription({
+  document,
+  deps: {
+    request: async (method, path, body, options) => {
+      try {
+        const result = await invoke("market_sub_request", { method, path, body: body ?? null, seller: options?.seller === true });
+        return { ok: result?.ok === true, status: Number(result?.status) || 0, body: result?.body ?? null };
+      } catch {
+        return { ok: false, status: options?.seller ? 401 : 0, body: null };
+      }
+    },
+    openOrder: (orderId, orderToken) => {
+      // 注文のトークンは既存の注文の画面と同じ置き場（shopToken）に入れ、ふつうの注文の詳細へ移る。
+      try { sessionStorage.setItem(shopTokenKey(orderId), orderToken); } catch { /* 保存できなくても詳細は開く */ }
+      void openOrderDetail(orderId);
+    },
+    relayNotice: () => invoke("hub_action", { action: "market_subscription_notice" }),
+    // 物の定期購入の配送先。Identity へは Rust が行き、窓へは不透明なIDだけが戻る。
+    identityRecurring: (action, params) => invoke("identity_recurring", { action, params }),
+    account: async () => (await invoke("wallet_status"))?.address ?? null,
+    sendContract: ({ chainId, to, data, summary }) => invoke("wallet_send_contract", { chainId, to, valueWei: "0x0", data, summary }),
+    waitForTx: () => new Promise((resolve) => setTimeout(resolve, 15000)),
+    signMessage: (summary, message) => invoke("wallet_sign_message", { summary, message }),
+  },
+});
+
 function renderCommerceProductDetail(target, product, entry) {
   // 見せ方は market-product.mjs。購入は既存のカート→カート画面の既存の道だけ（新しい購入の道は作らない）。
   const item = normalizeProduct(product);
@@ -4925,6 +5474,7 @@ function renderCommerceProductDetail(target, product, entry) {
     document, host: target,
     deps: {
       asset: hubAsset,
+      lists: marketLists,
       addToCart: async (picked, quantity) => {
         const ok = await addShopProduct(picked.raw);
         if (ok && quantity > 1) { shop.cart[picked.id] = Math.min(20, quantity); shopSave(); updateCartBadge(); }
@@ -4932,11 +5482,41 @@ function renderCommerceProductDetail(target, product, entry) {
         return ok;
       },
       goCheckout: () => { detailTrail = []; document.querySelector("#market-cart-open")?.click(); },
+      loadReviews: (productId, sort) => invoke("hub_detail", { name: "market_reviews", ids: [productId, sort] }),
       openWeb: (path) => void openHubWebPath(path),
+      buyDigital: async (picked, token) => {
+        const country = document.querySelector("#cart-country")?.value.trim().toUpperCase() || "JP";
+        await digitalCheckout.buy({ productId: picked.id, title: picked.title, token, billingCountry: country });
+        page.notify("購入しました");
+      },
+      digitalError: digitalErrorText,
       openSeller: (seller) => { detailTrail = []; filterMarketSeller(seller); },
       openProfile: (handle) => void openDetail("profile", [handle], { title: handle }),
       openLegal: (url) => enterBrowser(url),
       openItem: (picked) => void openDetail("commerce_product", [picked.id], { local: true, data: picked.raw, title: "商品詳細" }),
+      mountSubscribe: (slot, picked) => marketSubscription.renderSubscribeButton(slot, { productId: picked.id }),
+      // 他のHubの商品の買う箱：そのHubの端末接続（そのHubの承認ページ）→ そのHubのCommerceへ端末から直接。このHubのCommerceは通さない。
+      remoteStatus: (origin) => remoteCheckout.status(origin),
+      connectHub: (origin, onUpdate) => remoteCheckout.connect(origin, onUpdate),
+      forgetHub: (origin) => remoteCheckout.forget(origin),
+      // 配送品は、この注文のためにここで打った住所だけ（保存しない）。Rust が送り先のHubを出して確認してから送る。
+      buyRemote: async (picked, shippingAddress = null) => {
+        const country = document.querySelector("#cart-country")?.value.trim().toUpperCase() || "JP";
+        const done = await remoteCheckout.buy({ origin: picked.origin, productId: picked.id, billingCountry: country, shippingAddress });
+        page.notify(done.submitted ? "購入しました" : `送金しました（${done.transactionHash.slice(0, 10)}…）`);
+        void remoteCheckout.orders(picked.origin).then(() => page.refresh(), () => undefined);
+      },
+      keptOrders: (origin) => remoteCheckout.kept(origin),
+      payKept: async (origin, orderId) => {
+        const done = await remoteCheckout.pay(origin, orderId);
+        page.notify(done.submitted ? "購入しました" : `送金しました（${done.transactionHash.slice(0, 10)}…）`);
+        await remoteCheckout.orders(origin).catch(() => undefined);
+      },
+      resubmitKept: async (origin, orderId) => {
+        await remoteCheckout.resubmit(origin, orderId);
+        await remoteCheckout.orders(origin).catch(() => undefined);
+      },
+      remoteError: remoteErrorText,
     },
   });
   page.show(item, {
@@ -4944,6 +5524,10 @@ function renderCommerceProductDetail(target, product, entry) {
     paymentsEnabled: shop.paymentsEnabled,
     related: (marketBrowse?.loadedProducts() ?? []).filter((other) => other.id !== item.id && other.seller?.id && other.seller.id === item.seller?.id),
   });
+  if (item.origin) {
+    void remoteCheckout.refresh(item.origin).then(() => page.refresh(), () => undefined);
+    void remoteCheckout.orders(item.origin).then(() => page.refresh(), () => undefined);
+  }
 }
 
 // 店舗を選ぶと、その店の商品だけの一覧に切り替える（解除は一覧の上の行から）。
@@ -5397,7 +5981,7 @@ function renderCartReview() {
     button.disabled = true;
     const web = document.createElement("button"); web.type = "button"; web.className = "head-action"; web.textContent = "Webで対応状況を確認";
     web.disabled = checkoutBusy;
-    web.onclick = () => { if (!checkoutBusy) void openHubWebPath("/v2/market/products"); };
+    web.onclick = () => { if (!checkoutBusy) void openHubWebPath("/market/products"); };
     review.append(web);
   }
 }
@@ -5538,7 +6122,6 @@ function orderBuyerAttention(receipt) {
     receipt.returnStatus === "requested" ||
     receipt.returnStatus === "approved" ||
     receipt.returnStatus === "in_transit" ||
-    receipt.escrow?.state === "disputed" ||
     receipt.escrow?.state === "shipped";
 }
 function orderBuyerDone(receipt) {
@@ -5600,6 +6183,7 @@ function renderOrders() {
     }
   }
   ordersList.set(shop.orders);
+  if (!host.parentElement?.querySelector("#orders-subscriptions")) { const subs = document.createElement("div"); subs.id = "orders-subscriptions"; host.after(subs); marketSubscription.renderList(subs); }
   const purchased = document.querySelector("#purchased-items");
   if (purchased) renderMarketLibrary(purchased, deps);
 }
@@ -5627,7 +6211,6 @@ const ESCROW_LABELS = {
   shipped: "発送済み・受取確認待ち",
   released: "販売者への支払い完了",
   refunded: "購入者へ返金済み",
-  disputed: "問題の確認中・支払い停止",
 };
 const ORDER_STATUS_LABELS = {
   awaiting_payment: "支払い待ち", submitted: "送金を確認中", confirming: "送金を照合中", status_pending: "取引ID保存済み・注文の照合待ち", wallet_unknown: "ウォレット操作の結果未確認", paid: "支払い済み",
@@ -5652,6 +6235,17 @@ async function openOrderDetail(orderId) {
   await loadOrderDetail();
 }
 
+// 代金ロック（goods）は誰でも解除・返金できるので、開いた時と操作の後にCommerceへチェーンの読み直しを頼む。
+// 失敗は黙って無視する（表示は直前の状態のまま）。
+async function syncGoodsEscrowState(orderId, role) {
+  try {
+    const body = role === "buyer"
+      ? await invoke("commerce_escrow_sync", { orderId, accessToken: shopToken(orderId) ?? "" })
+      : await invoke("commerce_seller_escrow_sync", { orderId });
+    return typeof body?.escrow?.state === "string" ? body.escrow.state : null;
+  } catch { return null; }
+}
+
 async function loadOrderDetail() {
   const state = document.querySelector("#order-state");
   const target = document.querySelector("#order-detail");
@@ -5660,11 +6254,16 @@ async function loadOrderDetail() {
   state.textContent = "注文情報を読み込んでいます…";
   target.replaceChildren();
   try {
-    const body = await invoke("commerce_order_status", {
+    let body = await invoke("commerce_order_status", {
       orderId,
       accessToken: shopToken(orderId) ?? "",
     });
     if (detailOrderId !== orderId) return;
+    const open = body?.physicalEscrow?.goods && ["funded", "shipped"].includes(body.physicalEscrow.state);
+    if (open && (await syncGoodsEscrowState(orderId, "buyer")) !== body.physicalEscrow.state) {
+      body = await invoke("commerce_order_status", { orderId, accessToken: shopToken(orderId) ?? "" });
+      if (detailOrderId !== orderId) return;
+    }
     detailOrder = body?.order ?? null;
     renderOrderDetail(body);
     state.textContent = "";
@@ -5715,6 +6314,37 @@ function actionButton(label, kind, onClick) {
   return button;
 }
 
+// 代金ロックの操作は記号と2字の名前だけ。
+const ESCROW_BUTTONS = {
+  goods_confirm: ["receipt", "受取"], goods_release: ["timer", "確定"], goods_reclaim: ["undo", "返金", true],
+  goods_withdraw: ["coins", "引出"], ship: ["truck", "発送"], refund_by_seller: ["undo", "返金", true],
+};
+function escrowButton(action, onClick) {
+  const [glyph, label, danger] = ESCROW_BUTTONS[action];
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = danger ? "head-action" : "approve";
+  button.setAttribute("aria-label", label);
+  button.title = label;
+  button.innerHTML = icon(glyph);
+  const text = document.createElement("span");
+  text.textContent = label;
+  button.append(text);
+  button.onclick = onClick;
+  return button;
+}
+
+// 「1.5」を小数点以下 decimals 桁の最小単位の整数文字列へ。0・負・指数・桁あふれ・小数の桁超えは null。
+function refundAtomicFromDecimal(text, decimals) {
+  if (!Number.isInteger(decimals) || decimals < 0 || decimals > 36) return null;
+  const match = /^(\d{1,30})(?:\.(\d{1,36}))?$/.exec(String(text ?? "").trim());
+  if (!match) return null;
+  const fraction = match[2] ?? "";
+  if (fraction.length > decimals) return null;
+  const atomic = BigInt(match[1] + fraction.padEnd(decimals, "0"));
+  return atomic > 0n ? atomic.toString() : null;
+}
+
 function formatAtomicAmount(atomic, decimals, currency) {
   if (atomic === undefined || atomic === null || atomic === "") return "?";
   try {
@@ -5752,7 +6382,6 @@ function renderOrderDetail(body) {
   if (!target || !order) return;
   const recoveryControls = [];
   const escrow = body.physicalEscrow ?? null;
-  const proposal = body.escrowProposal ?? null;
   const returnRequest = body.returnRequest ?? null;
   const events = body.events ?? [];
   const refunds = body.refunds ?? (body.refund ? [body.refund] : []);
@@ -5764,10 +6393,8 @@ function renderOrderDetail(body) {
   detailRow(dl, "配送", order.fulfillmentStatus ? fulfillmentText(order.fulfillmentStatus) : "発送準備前");
   detailRow(dl, "合計", `${order.amountJpyc.toLocaleString()} JPYC`);
   if (escrow) {
-    detailRow(dl, "発送期限", new Date(escrow.shipBy).toLocaleString("ja-JP"));
-    detailRow(dl, "自動解除予定", new Date(escrow.releaseAt).toLocaleString("ja-JP"));
-    if (escrow.state === "disputed" && escrow.disputeResolutionDeadline)
-      detailRow(dl, "仲裁の解決期限", new Date(escrow.disputeResolutionDeadline).toLocaleString("ja-JP"));
+    if (escrow.shipBy) detailRow(dl, "発送期限", new Date(escrow.shipBy).toLocaleString("ja-JP"));
+    if (escrow.releaseAt) detailRow(dl, "自動解除予定", new Date(escrow.releaseAt).toLocaleString("ja-JP"));
   }
   if (order.trackingNumber) {
     const url = trackingUrl(order.shippingCarrier, order.trackingNumber);
@@ -5952,45 +6579,9 @@ function renderOrderDetail(body) {
   const escrowOrderId = order.id;
   const escrowCurrent = () => overview.isConnected && detailOrderId === escrowOrderId && currentView === "order";
   const runEscrow = (action, extra = {}) => escrowAction(action, extra, { orderId: escrowOrderId, canConfirm: escrowCurrent, blocked: escrowUncertain });
-  let hasAction = false;
-  if (escrow?.state === "shipped") {
-    row.append(actionButton("受取を確認して店舗へ支払う", "primary", () => void runEscrow("confirm")));
-    if (Date.now() >= Date.parse(escrow.releaseAt)) {
-      row.append(actionButton("期限到来の自動解除を実行", "primary", () => void runEscrow("release")));
-    }
-    hasAction = true;
-  }
-  if (escrow?.state === "funded" && Date.now() > Date.parse(escrow.shipBy)) {
-    row.append(actionButton("未発送のため返金する", "danger", () => void runEscrow("refund_unshipped")));
-    hasAction = true;
-  }
-  if (["funded", "shipped"].includes(escrow?.state) && Date.now() < Date.parse(escrow.releaseAt)) {
-    row.append(actionButton("問題を報告して支払いを停止", "danger", () => void runEscrow("dispute")));
-    hasAction = true;
-  }
-  if (escrow?.state === "disputed") {
-    if (proposal?.status === "open") {
-      const openProposal = document.createElement("p");
-      openProposal.className = "meta";
-      const buyerShare = formatAtomicAmount(proposal.buyerAmountAtomic, order.paymentTokenDecimals, order.paymentCurrency);
-      const sellerShare = formatAtomicAmount(proposal.sellerAmountAtomic, order.paymentTokenDecimals, order.paymentCurrency);
-      if (proposal.proposedBy === "buyer") {
-        openProposal.textContent = `自分の配分案（購入者へ ${buyerShare}・店舗へ ${sellerShare}）は店舗の承認待ちです。`;
-        actions.append(openProposal);
-      } else {
-        openProposal.textContent = `店舗の配分案：購入者へ ${buyerShare}・店舗へ ${sellerShare}`;
-        row.append(actionButton("この配分案を承認して解決", "primary", () => void runEscrow("accept_resolution")));
-        actions.append(openProposal);
-      }
-    }
-    actions.append(escrowSplitForm(escrow, runEscrow));
-    // 期限が読めない（RPC不調）だけで確定操作を隠すと期限経過後に詰まる。
-    // 期限不明ならサーバー側のprepare判定に任せてボタンは出す。
-    if (!escrow.disputeResolutionDeadline || Date.now() >= Date.parse(escrow.disputeResolutionDeadline))
-      row.append(actionButton("異議の解決期限が過ぎた場合、異議前の状態へ戻す", "ghost", () => void runEscrow("finalize_expired_dispute")));
-    hasAction = true;
-  }
-  if (!hasAction) {
+  const buyerButtons = escrow ? goodsEscrowButtons("buyer", escrow) : [];
+  for (const name of buyerButtons) row.append(escrowButton(name, () => void runEscrow(name)));
+  if (!buyerButtons.length) {
     const quiet = document.createElement("p");
     quiet.className = "meta";
     quiet.textContent = escrow ? "現在実行できる操作はありません。" : "この注文には代金ロックがありません。";
@@ -6129,6 +6720,10 @@ async function supplementPayment(exception) {
   }
 }
 
+const digitalCheckout = createDigitalCheckout({ invoke });
+const remoteCheckout = createRemoteCheckout({ invoke, theme: () => globalThis.document?.documentElement?.dataset?.theme });
+const purchaseUnlock = createPurchaseUnlock({ invoke });
+const v3Refund = createV3Refund({ invoke });
 const escrowActions = createEscrowActions({ invoke });
 const refundActions = createRefundActions({ invoke });
 let latestSellerEscrowControls = () => {};
@@ -6137,8 +6732,8 @@ function escrowHistoryUncertain({ orderId, role, chainId, submissions, unavailab
   const verified = escrowActions.status({ orderId, role }).verifiedReverted ?? [];
   const hashes = new Set();
   const actions = {
-    buyer: ["confirm", "release", "refund_unshipped", "dispute", "propose_resolution", "accept_resolution", "finalize_expired_dispute"],
-    seller: ["ship", "release", "refund_by_seller", "dispute", "propose_resolution", "accept_resolution", "finalize_expired_dispute"],
+    buyer: ["confirm", "release", "refund_unshipped", "withdraw"],
+    seller: ["ship", "release", "refund_by_seller", "withdraw"],
     automation: ["resolve"],
   };
   let failed = false;
@@ -6152,7 +6747,7 @@ function escrowHistoryUncertain({ orderId, role, chainId, submissions, unavailab
     if (item.status === "failed") failed = true;
     if (!Number.isSafeInteger(chainId) || chainId <= 0 || !["buyer", "seller"].includes(item.actorRole)
       || !verified.some((proof) => proof.chainId === chainId && proof.role === item.actorRole
-        && proof.action === item.action && proof.transactionHash === item.transactionHash)) return true;
+        && commerceEscrowAction(proof.action) === item.action && proof.transactionHash === item.transactionHash)) return true;
   }
   return Boolean(aggregateFailed && (!failed || submissions.length === 20));
 }
@@ -6183,9 +6778,10 @@ async function performEscrowOperation({ orderId, role, action, extra = {}, summa
   if (state) state.textContent = recovering === "failure" ? "失敗した取引の確定情報を確認しています…" : recovering ? "保存した操作を照合しています…" : "操作を準備しています。ウォレットの確認前に注文の状態を確かめます…";
   try {
     let failureHistory;
+    const syncAfter = async () => { if (!recovering) await syncGoodsEscrowState(orderId, role); };
     if (recovering === "failure") failureHistory = await escrowActions.recoverFailure({ orderId, role });
     else if (recovering) await escrowActions.recover({ orderId, role });
-    else await escrowActions.execute({ orderId, role, action, extra: Object.freeze({ ...extra }), summary, canConfirm: () => canConfirm() && !isBlocked() });
+    else { await escrowActions.execute({ orderId, role, action, extra: Object.freeze({ ...extra }), summary, canConfirm: () => canConfirm() && !isBlocked() }); await syncAfter(); }
     if (!canConfirm()) return;
     if (recovering === "failure") {
       if (state) state.textContent = failureHistory.verifiedReverted.length
@@ -6202,53 +6798,11 @@ async function escrowAction(action, extra = {}, context = {}) {
   const orderId = context.orderId ?? detailOrderId;
   if (!orderId) return;
   const canConfirm = context.canConfirm ?? (() => detailOrderId === orderId && currentView === "order");
-  const summary = action === "propose_resolution"
-    ? `購入者の配分案：購入者へ ${extra.buyerAmountAtomic}・店舗へ ${extra.sellerAmountAtomic}（最小単位）`
-    : `購入者エスクロー操作：${action}`;
+  const summary = `購入者エスクロー操作：${commerceEscrowAction(action)}`;
   await performEscrowOperation({ orderId, role: "buyer", action, extra, summary, canConfirm, blocked: context.blocked });
 }
 async function recoverEscrowOperation({ orderId, role, canConfirm }, mode = true) {
   await performEscrowOperation({ orderId, role, canConfirm }, mode);
-}
-
-// 配分案は専用フォームで——WebView2には window.prompt が無い。
-function escrowSplitForm(escrow, execute = escrowAction) {
-  const form = document.createElement("form");
-  form.className = "detail-form";
-  const title = document.createElement("p");
-  title.className = "meta";
-  title.textContent = `ロック中の ${escrow?.amountAtomic ?? "?"}（最小単位）を分ける案を作ります。`;
-  const buyer = document.createElement("input");
-  buyer.type = "number";
-  buyer.min = "0";
-  buyer.required = true;
-  buyer.placeholder = "購入者へ返す額（最小単位）";
-  const seller = document.createElement("input");
-  seller.type = "number";
-  seller.min = "0";
-  seller.required = true;
-  seller.placeholder = "店舗へ支払う額（最小単位）";
-  const submit = document.createElement("button");
-  submit.className = "approve";
-  submit.type = "submit";
-  submit.textContent = "この配分を提案";
-  form.append(title, buyer, seller, submit);
-  form.onsubmit = (event) => {
-    event.preventDefault();
-    const state = document.querySelector("#order-state");
-    if (!/^\d+$/.test(buyer.value) || !/^\d+$/.test(seller.value)) {
-      if (state) state.textContent = "配分は0以上の整数で入力してください。";
-      return;
-    }
-    if (escrow?.amountAtomic && BigInt(buyer.value) + BigInt(seller.value) !== BigInt(escrow.amountAtomic)) {
-      if (state) state.textContent = "合計がロック中の額と一致しません。";
-      return;
-    }
-    void execute("propose_resolution", {
-      buyerAmountAtomic: buyer.value, sellerAmountAtomic: seller.value,
-    });
-  };
-  return form;
 }
 
 function returnForm() {
@@ -6376,7 +6930,7 @@ function renderSellerGate(gate) {
   openWeb.onclick = async () => {
     try {
       const origin = await invoke("hub_origin");
-      await invoke("open_external", { url: `${origin}/v2/market/products/sell` });
+      await openHubPage(`${origin}/market/products/sell`);
     } catch { /* 既定ブラウザが開けなくても致命傷ではない */ }
   };
   const row = document.createElement("div");
@@ -6384,7 +6938,7 @@ function renderSellerGate(gate) {
   row.append(login, openWeb);
   card.append(title, note, row, sellerOnboardingForm());
   const webRows = document.createElement("div");
-  renderWebRows({ document, host: webRows, rows: WEB_ROWS.filter((entry) => entry.path !== "/v2/market/digital"), openWeb: (path) => void openHubWebPath(path) });
+  renderWebRows({ document, host: webRows, rows: WEB_ROWS.filter((entry) => entry.path !== "/market/digital"), openWeb: (path) => void openHubWebPath(path) });
   gate.replaceChildren(card, webRows);
 }
 
@@ -6583,6 +7137,7 @@ async function loadSellerProducts(before) {
         form.elements["fulfillmentType"].value = product.fulfillmentType ?? "seller_shipping";
         form.elements["status"].value = product.status ?? "active";
         form.elements["hubProductId"].value = product.hubProductId ?? "";
+        form.elements["shipsTo"].value = Array.isArray(product.shipsTo) ? product.shipsTo.join(", ") : "";
         form.elements["imageUrl"].value = product.imageUrl ?? "";
         form.elements["gasPayerPolicy"].value = product.gasPayerPolicy ?? "buyer";
         form.elements["gasSponsorThresholdJpy"].value = product.gasSponsorThresholdJpy != null ? String(product.gasSponsorThresholdJpy) : "";
@@ -6609,6 +7164,11 @@ async function loadSellerProducts(before) {
       };
       actions.append(toggle, restock, edit, profileToggle);
       card.append(title, meta, actions, stockForm);
+      if (product.status === "active") {
+        const subscriptionSlot = document.createElement("div");
+        card.append(subscriptionSlot);
+        marketSubscription.renderSellerToggle(subscriptionSlot, { productId: product.id, kind: product.fulfillmentType === "digital" ? "digital" : "goods" });
+      }
       list.append(card);
     }
     if (sellerProductsCursor) {
@@ -6623,8 +7183,7 @@ async function loadSellerProducts(before) {
 }
 
 function orderNeedsAttention(order) {
-  return order.escrowState === "disputed" ||
-    order.returnStatus === "requested" ||
+  return order.returnStatus === "requested" ||
     order.hasOpenPaymentException ||
     order.escrowSubmissionFailed ||
     (order.escrowState === "funded" && order.escrowShipBy && new Date(order.escrowShipBy) <= new Date());
@@ -6708,17 +7267,21 @@ async function loadSellerOrders(before) {
     await Promise.all(fresh.map(async (order) => {
       if (!order.escrowState && order.returnStatus !== "requested") return;
       try {
+        if (order.escrowGoods && ["funded", "shipped"].includes(order.escrowState)) await syncGoodsEscrowState(order.id, "seller");
         const detail = await invoke("commerce_seller_order_detail", { orderId: order.id });
+        if (detail?.order?.id === order.id && detail.physicalEscrow?.state) {
+          order.escrowState = detail.physicalEscrow.state;
+          order.escrowShipBy = detail.physicalEscrow.shipBy ?? order.escrowShipBy;
+          order.escrowReleaseAt = detail.physicalEscrow.releaseAt ?? order.escrowReleaseAt;
+        }
         order.escrowRecoveryUnavailable = detail?.order?.id !== order.id || !Array.isArray(detail?.escrowSubmissions);
         order.escrowSubmissions = order.escrowRecoveryUnavailable ? [] : detail.escrowSubmissions;
-        order.disputeResolutionDeadline = detail?.physicalEscrow?.disputeResolutionDeadline ?? null;
         order.returnReason = detail?.returnRequest?.detail
           ? `${detail.returnRequest.reasonCode ?? ""}：${detail.returnRequest.detail}`
           : (detail?.returnRequest?.reasonCode ?? null);
         order.recentEvents = (detail?.events ?? []).slice(-3).map((e) => e.publicMessage ?? e.eventType);
       } catch {
         order.escrowRecoveryUnavailable = true;
-        order.disputeResolutionDeadline = null;
       }
     }));
     if (!isCurrent()) return;
@@ -6734,7 +7297,7 @@ async function loadSellerOrders(before) {
       const uncertain = () => escrowHistoryUncertain({ orderId, role: "seller", chainId: order.chainId, submissions: order.escrowSubmissions, unavailable: order.escrowRecoveryUnavailable, aggregateFailed: order.escrowSubmissionFailed });
       const escrowButtons = [];
       const runSeller = (action, extra = {}) => sellerEscrow(orderId, action, extra, order, { canConfirm: sellerCurrent, blocked: uncertain });
-      const sellerAction = (label, kind, action) => { const button = actionButton(label, kind, () => void runSeller(action)); escrowButtons.push(button); return button; };
+      const sellerAction = (action) => { const button = escrowButton(action, () => void runSeller(action)); escrowButtons.push(button); return button; };
       const title = document.createElement("strong");
       title.textContent = `${order.productTitle ?? "商品"} × ${order.quantity}`;
       const meta = document.createElement("p");
@@ -6802,56 +7365,35 @@ async function loadSellerOrders(before) {
         ops.append(actionButton("返品を受領した", "primary", () => void sellerReturnReview(order.id, "received")));
       }
       // エスクローが乗る注文のオンチェーン操作。発送確定はDBの追跡登録とは別に要る。
-      if (order.escrowState === "funded") {
-        ops.append(sellerAction("発送をオンチェーン確定", "primary", "ship"));
-      }
-      if (["funded", "shipped"].includes(order.escrowState)) {
-        if (order.escrowState === "shipped" && order.escrowReleaseAt && new Date(order.escrowReleaseAt) <= new Date()) {
-          ops.append(sellerAction("受取期限が過ぎたため代金を回収", "primary", "release"));
-        }
-        ops.append(
-          sellerAction("エスクローから返金", "danger", "refund_by_seller"),
-          sellerAction("問題を報告して支払い停止", "danger", "dispute"),
-        );
-      }
-      if (order.escrowState === "disputed") {
-        if (order.disputeResolutionDeadline) {
-          const deadline = document.createElement("p");
-          deadline.className = "meta";
-          deadline.textContent = `仲裁の解決期限：${new Date(order.disputeResolutionDeadline).toLocaleString("ja-JP")}`;
-          card.append(deadline);
-        }
-        if (order.recentEvents?.length) {
-          const log = document.createElement("details");
-          log.className = "meta";
-          const summary = document.createElement("summary");
-          summary.textContent = "経緯を見る";
-          const items = document.createElement("ul");
-          for (const event of order.recentEvents) {
-            const li = document.createElement("li");
-            li.textContent = event;
-            items.append(li);
-          }
-          log.append(summary, items);
-          card.append(log);
-        }
-        if (order.proposalProposedBy === "buyer") {
-          const proposal = document.createElement("p");
-          proposal.className = "meta";
-          proposal.textContent = `購入者の配分案：購入者へ ${formatAtomicAmount(order.proposalBuyerAmountAtomic, order.paymentTokenDecimals, order.paymentCurrency)}・店舗へ ${formatAtomicAmount(order.proposalSellerAmountAtomic, order.paymentTokenDecimals, order.paymentCurrency)}`;
-          card.append(proposal);
-          ops.append(sellerAction("この配分案を承認して解決", "primary", "accept_resolution"));
-        } else if (order.proposalProposedBy === "seller") {
-          const waiting = document.createElement("p");
-          waiting.className = "meta";
-          waiting.textContent = "自分の配分案は購入者の承認待ちです。";
-          card.append(waiting);
-        }
-        if (!order.disputeResolutionDeadline || Date.now() >= Date.parse(order.disputeResolutionDeadline))
-          ops.append(sellerAction("異議の解決期限が過ぎた場合、異議前の状態へ戻す", "ghost", "finalize_expired_dispute"));
-      }
-      // エスクローに乗らない直払い分の返金。
-      if (!order.escrowState) {
+      for (const name of goodsEscrowButtons("seller", {
+        state: order.escrowState, goods: order.escrowGoods === true || order.escrowGoods === 1,
+        shipBy: order.escrowShipBy, releaseAt: order.escrowReleaseAt, withdrawn: { seller: Boolean(order.escrowSellerWithdrawn) },
+      })) ops.append(sellerAction(name));
+      // デジタル（Marketplace V3）の返金。承認と返金の2回、確認つきで販売者のウォレットから送る。
+      if (!order.escrowState && order.marketplaceV3) {
+        const hint = document.createElement("p"); hint.className = "meta"; hint.setAttribute("role", "status");
+        // 空欄は残り全部。金額を支払い通貨の単位（例 1.5 USDC）で入れると一部返金。
+        const decimals = Number.isInteger(order.paymentTokenDecimals) && order.paymentTokenDecimals >= 0 && order.paymentTokenDecimals <= 36 ? order.paymentTokenDecimals : null;
+        const amount = document.createElement("input");
+        amount.type = "text"; amount.inputMode = "decimal"; amount.placeholder = "全額"; amount.size = 12;
+        amount.setAttribute("aria-label", `返金額（${order.paymentCurrency || "支払い通貨"}）`);
+        if (decimals === null) amount.disabled = true;
+        const refund = ["paid", "partially_refunded"].includes(order.status)
+          ? actionButton("購入者へ返金", "primary", async () => {
+            if (!sellerCurrent()) return;
+            const text = amount.value.trim();
+            const part = text === "" ? undefined : refundAtomicFromDecimal(text, decimals);
+            if (part === null) { hint.textContent = "金額が正しくありません"; return; }
+            refund.disabled = true; hint.textContent = "";
+            try {
+              const done = await v3Refund.refund(orderId, part);
+              hint.textContent = done.revokeHash === null ? "返金済み・取り消し未了" : "送信しました"; await loadSellerOrders();
+            }
+            catch (cause) { hint.textContent = v3RefundErrorText(cause); refund.disabled = false; }
+          }) : null;
+        card.append(hint);
+        if (refund) { const row = document.createElement("div"); row.className = "actions"; row.append(amount, refund); card.append(row); }
+      } else if (!order.escrowState) {
         const refundRow = document.createElement("div"); refundRow.className = "actions";
         refundRow.style.flexWrap = "wrap"; refundRow.style.justifyContent = "flex-start";
         const hint = document.createElement("p"); hint.className = "meta"; hint.setAttribute("role", "status");
@@ -6875,9 +7417,6 @@ async function loadSellerOrders(before) {
         });
       }
       if (ops.childElementCount) card.append(ops);
-      if (order.escrowState === "disputed") {
-        const split = sellerSplitForm(orderId, runSeller); card.append(split); escrowButtons.push(...split.querySelectorAll("button,input"));
-      }
       if (order.escrowState) {
         const recovery = document.createElement("div"); recovery.className = "actions";
         const recover = actionButton("保存した操作を照合", "danger", () => void recoverEscrowOperation({ orderId, role: "seller", canConfirm: sellerCurrent }));
@@ -6988,41 +7527,8 @@ async function sellerReturnReview(orderId, decision) {
 async function sellerEscrow(orderId, action, extra = {}, order = null, context = {}) {
   const purpose = sellerOrdersPurpose, filter = sellerOrdersFilter;
   const canConfirm = context.canConfirm ?? (() => currentView === "market" && !document.querySelector("#market-seller").hidden && sellerOrdersPurpose === purpose && sellerOrdersFilter === filter);
-  const summary = action === "propose_resolution"
-    ? `店舗の配分案：購入者へ ${extra.buyerAmountAtomic}・店舗へ ${extra.sellerAmountAtomic}（最小単位）`
-    : `店舗エスクロー操作：${action}`;
+  const summary = `店舗エスクロー操作：${commerceEscrowAction(action)}`;
   await performEscrowOperation({ orderId, role: "seller", action, extra, summary, canConfirm, blocked: context.blocked });
-}
-
-function sellerSplitForm(orderId, execute = (action, extra) => sellerEscrow(orderId, action, extra)) {
-  const form = document.createElement("form");
-  form.className = "detail-form";
-  const title = document.createElement("p");
-  title.className = "meta";
-  title.textContent = "ロック中の額を購入者と分ける案を作ります（最小単位・合計はロック額と一致させてください）。";
-  const buyer = document.createElement("input");
-  buyer.type = "number";
-  buyer.min = "0";
-  buyer.required = true;
-  buyer.placeholder = "購入者へ返す額";
-  const seller = document.createElement("input");
-  seller.type = "number";
-  seller.min = "0";
-  seller.required = true;
-  seller.placeholder = "店舗へ支払う額";
-  const submit = document.createElement("button");
-  submit.className = "approve";
-  submit.type = "submit";
-  submit.textContent = "この配分を提案";
-  form.append(title, buyer, seller, submit);
-  form.onsubmit = (event) => {
-    event.preventDefault();
-    if (!/^\d+$/.test(buyer.value) || !/^\d+$/.test(seller.value)) return;
-    void execute("propose_resolution", {
-      buyerAmountAtomic: buyer.value, sellerAmountAtomic: seller.value,
-    });
-  };
-  return form;
 }
 
 // 直払い分の返金: 見積(quote) → sellerTransferをウォレット送信 → tx照合。
@@ -7285,7 +7791,7 @@ async function loadSellerWallet() {
         try {
           const origin=new URL(await invoke('hub_origin'));
           if(origin.username||origin.password||!['http:','https:'].includes(origin.protocol)||account!==desktopAccount||generation!==researchAccountGeneration||currentView!=='market')return;
-          await invoke('open_external',{url:new URL('/v2/market/products/sell',origin.origin).href});
+          await openHubPage(new URL('/market/products/sell',origin.origin).href);
         }catch(error){if(account===desktopAccount&&generation===researchAccountGeneration)state.textContent=friendlyError(error);}
         finally{if(setup.isConnected)setup.disabled=false;}
       });
@@ -7402,6 +7908,7 @@ for (const tab of document.querySelectorAll("[data-shop-tab]")) {
     document.querySelector("#market-shop").hidden = current !== "products";
     document.querySelector("#market-games").hidden = true;
     document.querySelector("#market-api").hidden = true;
+    { const p2p = document.querySelector("#market-p2p"); if (p2p) p2p.hidden = true; }
     document.querySelector("#market-listings").hidden = current !== "listings";
     document.querySelector("#market-seller").hidden = current !== "seller";
     syncOwnedEventListings();
@@ -7452,6 +7959,9 @@ document.querySelector("#seller-product-form")?.addEventListener("submit", async
     if (state) state.textContent = "「一定額以上で店舗が負担」には1円以上の閾値が必要です。";
     return;
   }
+  const ships = parseShipsTo(data.get("shipsTo"));
+  if (ships.error) { if (state) state.textContent = "送り先の国はISOの2字（例 JP, US）で、60か国までです。"; return; }
+  const physical = ["seller_shipping", "platform_3pl"].includes(String(data.get("fulfillmentType")));
   try {
     if (state) state.textContent = editingProductId ? "商品を更新しています…" : "商品を登録しています…";
     await invoke("commerce_seller_product_save", {
@@ -7470,6 +7980,8 @@ document.querySelector("#seller-product-form")?.addEventListener("submit", async
           : null,
         imageUrl: String(data.get("imageUrl") ?? "").trim() || null,
         hubProductId: String(data.get("hubProductId") ?? "").trim() || null,
+        // 実物だけ。作成時に空なら送らず（既定は販売者の居住国）、更新時に空なら空にする。
+        ...(physical && (ships.list.length || editingProductId) ? { shipsTo: ships.list } : {}),
       },
     });
     if (state) state.textContent = editingProductId ? "商品を更新しました。" : "商品を登録しました。";
@@ -7868,17 +8380,13 @@ function updateToolbarNavigation() {
   const canRedoVideo = currentView === "videos" && videoWatchIndex + 1 < videoWatchHistory.length;
   const back = document.querySelector("#toolbar-back");
   back.disabled = currentView === "detail" ? !detailTrail.length : !canBackVideo && toolbarTrailIndex === 0;
-  const backLabel = currentView === "detail"
-    ? detailTrail.length > 1 ? "前の詳細に戻る" : `${detailReturn.title || "前の画面"}に戻る`
-    : canBackVideo ? videoWatchIndex > 0 ? "前の動画に戻る" : "動画一覧に戻る"
-    : toolbarTrail[toolbarTrailIndex - 1]?.title ? `${toolbarTrail[toolbarTrailIndex - 1].title}に戻る` : "戻る";
+  // 戻るの名前はどの画面でも「戻る」、記号は同じ左矢印（2026-12-03）。行き先は押す前に決めなくてよい。
+  const backLabel = "戻る";
   back.setAttribute("aria-label", backLabel);
   back.title = backLabel;
   const forward = document.querySelector("#toolbar-forward");
   forward.disabled = !canRedoDetail && !canRedoVideo && toolbarTrailIndex >= toolbarTrail.length - 1;
-  const forwardLabel = canRedoDetail ? "次の詳細に進む"
-    : canRedoVideo ? "次の動画に進む"
-    : toolbarTrail[toolbarTrailIndex + 1]?.title ? `${toolbarTrail[toolbarTrailIndex + 1].title}に進む` : "進む";
+  const forwardLabel = "進む";
   forward.setAttribute("aria-label", forwardLabel);
   forward.title = forwardLabel;
   const comparisonButton = document.querySelector("#toolbar-ai-compare");
@@ -7950,9 +8458,9 @@ document.querySelector('#music-saved').onclick=()=>void openDetail('music_librar
 document.querySelector('#articles-saved').onclick=()=>void openDetail('saved_articles',[],{title:'保存した記事',local:true,data:{}});
 document.querySelector('#articles-drafts').onclick=()=>void openDetail('article_drafts',[],{title:'下書き',local:true,data:{}});
 // シリーズと統計はWeb版のHubの画面（Desktopに専用の画面は無い）。下書きの編集と同じく既定のブラウザで開く。
-for (const [id, path] of [['#articles-series','/v2/articles/series'], ['#articles-stats','/v2/articles/stats']]) {
+for (const [id, path] of [['#articles-series','/articles/series'], ['#articles-stats','/articles/stats']]) {
   document.querySelector(id).onclick = async () => {
-    try { await invoke('open_external', { url: new URL(path, await invoke('hub_origin')).href }); }
+    try { await openHubPage(new URL(path, await invoke('hub_origin')).href); }
     catch (error) { showNotice(friendlyError(error)); }
   };
 }
@@ -8122,7 +8630,7 @@ async function detailForward() {
 // 行き先（外部サービス・Commerce購入等）は null でブラウザへ。
 function detailForHubPath(path) {
   if (typeof path !== "string") return null;
-  const music=path.match(/^\/v2\/music\/works\/([^/?#]+)$/);
+  const music=path.match(/^\/(?:v2\/)?music\/works\/([^/?#]+)$/);
   if(music) {
     try {const id=decodeURIComponent(music[1]);if(!/[\p{Cc}\p{Surrogate}]/u.test(path)&&encodeURIComponent(id)===music[1]&&(/^[A-Za-z0-9_-]{1,128}$/.test(id)||/^music:[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id)))return{name:'music_work',ids:[id],title:'音楽作品'};}catch{}
     return null;
@@ -8142,11 +8650,11 @@ function detailForHubPath(path) {
       return { name: "community", ids: [communityId], title: "コミュニティ" };
     }
   }
-  const gitProposal=path.match(/^\/v2\/research\/(rp_[a-f0-9]{32})\?gitProposal=([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})#git$/);
+  const gitProposal=path.match(/^\/(?:v2\/)?research\/(rp_[a-f0-9]{32})\?gitProposal=([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})#git$/);
   if(gitProposal&&!/[\r\n]/.test(path))return {name:'research_git_proposal',ids:[gitProposal[1],gitProposal[2]],title:'Git提案のレビュー'};
-  const gitCompare=path.match(/^\/v2\/research\/(rp_[a-f0-9]{32})\?commit=([a-f0-9]{40}|[a-f0-9]{64})&base=([a-f0-9]{40}|[a-f0-9]{64})#git$/);
+  const gitCompare=path.match(/^\/(?:v2\/)?research\/(rp_[a-f0-9]{32})\?commit=([a-f0-9]{40}|[a-f0-9]{64})&base=([a-f0-9]{40}|[a-f0-9]{64})#git$/);
   if(gitCompare&&!/[\r\n]/.test(path)&&gitCompare[2].length===gitCompare[3].length)return {name:'research_git_compare',ids:[gitCompare[1],gitCompare[2],gitCompare[3]],title:'Gitの二版比較'};
-  const git=path.match(/^\/v2\/research\/(rp_[a-f0-9]{32})(?:\?commit=([a-f0-9]{40}|[a-f0-9]{64}))?#git$/);
+  const git=path.match(/^\/(?:v2\/)?research\/(rp_[a-f0-9]{32})(?:\?commit=([a-f0-9]{40}|[a-f0-9]{64}))?#git$/);
   if(git && !/[\r\n]/.test(path))return {name:git[2]?'research_git_commit':'research_git_history',ids:git[2]?[git[1],git[2]]:[git[1]],title:git[2]?'コードの変更':'Gitの変更履歴'};
   const research=path.match(/^\/(?:v2\/)?research\/([A-Za-z0-9_-]{1,128})(?:[/?#]|$)/);
   if(research){
@@ -8220,11 +8728,16 @@ function markdownBlocks(markdown) {
 // 利用者記事の本文（詳細と執筆プレビュー）。文法は article-body.mjs（webの
 // lib/article-body.ts と同じ）。Hubpedia は上の markdownBlocks のまま。
 function articleBodyNodes(body) {
-  return renderArticleBodyNodes(document, body ?? "", {
-    openLink: (href, external) => { if (external) void enterBrowser(href); else void openHubPath(href); },
+  const nodes = renderArticleBodyNodes(document, body ?? "", {
+    openLink: (href, external) => { if (openReferralLink(href)) return; if (external) void enterBrowser(href); else void openHubPath(href); },
     hubAsset,
     createYouTubePlayer: createArticleYouTubePlayer,
   });
+  // 紹介リンクを含む記事には「広告」の印を先頭に、リンクには広告向けの rel を付ける。
+  const ad = adBadgeFor(document, body);
+  if (!ad) return nodes;
+  for (const node of nodes) { if (node.nodeType === 1) { if (node.matches?.("a[href]")) node.setAttribute("rel", "sponsored nofollow ugc noopener noreferrer"); markSponsoredLinks(node); } }
+  return [ad, ...nodes];
 }
 
 // [text](url) と **強調** だけを解釈する。Hub内リンクはネイティブ詳細へ、
@@ -8317,8 +8830,7 @@ function threadPostCard(post, context, rerender, jumpTo = () => {}) {
   text.className = "detail-p post-body-text";
   text.textContent = deleted ? "（この投稿は表示できません）" : post.body;
   body.append(text);
-  if (!deleted) addBaitRow(document, text, post.body);
-  const extra = [];
+  if (!deleted) addBaitRow(document, text, post.body);  const extra = [];
   const reference = !deleted ? researchDiscussionReference(post.body) : null;
   const gitReference = !deleted ? researchGitDiscussionReference(post.body) : null;
   for (const [ref, label] of [[reference, reference && `参照した文書の版（v${reference.version}）`], [gitReference, gitReference && `参照したコードの変更（${gitReference.oid?.slice(0, 12)}）`]]) {
@@ -8362,7 +8874,7 @@ function threadPostCard(post, context, rerender, jumpTo = () => {}) {
       const url = origin && context?.thread?.id ? `${origin}/threads/${encodeURIComponent(context.thread.id)}` : "";
       if (!url) return;
       try { await navigator.clipboard.writeText(url); button.classList.add("is-done"); setTimeout(() => button.classList.remove("is-done"), 1600); }
-      catch { await invoke("open_external", { url }).catch(() => undefined); }
+      catch { await openHubPage(url).catch(() => undefined); }
     } });
   }
   const menu = [];
@@ -8742,7 +9254,7 @@ function renderArticleDetail(target, data) {
   who.className = "article-author-name";
   if (article.authorHandle) {
     who.type = "button";
-    who.onclick = () => void openHubPath(`/v2/profile/${encodeURIComponent(article.authorHandle)}`);
+    who.onclick = () => void openHubPath(`/profile/${encodeURIComponent(article.authorHandle)}`);
   }
   who.textContent = authorName;
   const facts = document.createElement("span");
@@ -8766,7 +9278,7 @@ function renderArticleDetail(target, data) {
       chip.type = "button";
       chip.className = "post-tag";
       chip.textContent = `#${tag}`;
-      chip.onclick = () => void openHubPath(`/v2/tag/${encodeURIComponent(tag)}`);
+      chip.onclick = () => void openHubPath(`/tag/${encodeURIComponent(tag)}`);
       tags.append(chip);
     }
     factsLine.append(tags);
@@ -8883,7 +9395,7 @@ async function renderArticleDrafts(target, _data, entry) {
       onOpen: async (draft) => {
         try {
           const origin = await invoke("hub_origin");
-          await invoke("open_external", { url: new URL(draftEditorPath(draft.id), origin).href });
+          await openHubPage(new URL(draftEditorPath(draft.id), origin).href);
         } catch (error) { if (current()) showNotice(friendlyError(error)); }
       },
     }));
@@ -9343,6 +9855,13 @@ function renderCommunityDetail(target, data, entry) {
   moreMenu.addEventListener("keydown", (event) => { if (event.key === "Escape" && moreMenu.open) { event.stopPropagation(); moreMenu.open = false; moreSummary.focus(); } });
   const menuAction = (label, action) => { const button = buttonAction(label, () => { moreMenu.open = false; action(); }); button.className = "community-more-item"; moreList.append(button); return button; };
   if(data.canManage)menuAction("参加申請",()=>void openDetail("community_membership_requests",[community.id],{title:"参加申請"}));
+  if(data.canManage)menuAction("他のハブ",()=>{
+    const open=moreMenu.parentElement?.querySelector(".remote-participation");
+    if(open){open.remove();moreMenu.parentElement?.querySelector(".remote-held")?.remove();return;}
+    const control=remoteParticipationControl({document,invoke:researchEditorOptions(entry).invoke,icon,communityId:community.id,friendlyError,confirmEnable:()=>window.confirm("他のハブの利用者が参加できるようになり、公開投稿は他のハブにも配られます。")});
+    const held=remoteHeldList({document,invoke:researchEditorOptions(entry).invoke,communityId:community.id,friendlyError});
+    moreMenu.after(control.root);control.root.after(held.root);void control.refresh();void held.refresh();
+  });
   if(data.canManage)menuAction("通報",()=>void openDetail("community_reports",[community.id],{title:"通報"}));
   if(data.canManage)menuAction("異議申立ての審査",()=>void openDetail("community_appeals",[community.id],{title:"異議申立て"}));
   if(data.viewerId && membership)menuAction("自分の異議申立て",()=>void openDetail("community_appeal_history",[community.id],{title:"自分の異議申立て"}));
@@ -9517,10 +10036,10 @@ function communityPostCard(message, profiles, handlers) {
   // 投稿の操作行と同じ並び：いいね・返信・共有（リンクをコピー）。共有は読むだけの人にも出す。
   actions.push({ icon: "share", label: "共有（リンクをコピー）", onClick: async (_e, button) => {
     const origin = hubOrigin ?? (await invoke("hub_origin").catch(() => null));
-    const url = origin ? `${origin}/v2/community?community=${encodeURIComponent(handlers.communityId)}&post=${encodeURIComponent(message.id)}` : "";
+    const url = origin ? `${origin}/community?community=${encodeURIComponent(handlers.communityId)}&post=${encodeURIComponent(message.id)}` : "";
     if (!url) return;
     try { await navigator.clipboard.writeText(url); button.classList.add("is-done"); setTimeout(() => button.classList.remove("is-done"), 1600); }
-    catch { await invoke("open_external", { url }).catch(() => undefined); }
+    catch { await openHubPage(url).catch(() => undefined); }
   } });
   const replyTo = message.replyToMessageId ? { label: handlers.parentName?.(message.replyToMessageId) ?? "メッセージ", onClick: () => {
     const target = [...(row.closest("section")?.querySelectorAll("[data-message-id]") ?? [])].find((node) => node.dataset.messageId === message.replyToMessageId);
@@ -9755,7 +10274,7 @@ function renderCommunityStream(target, data, entry, ctx = {}) {
     back.type = "button";
     back.className = "community-thread-back";
     back.innerHTML = icon("back");
-    back.title = "流れに戻る"; back.setAttribute("aria-label", "流れに戻る");
+    back.title = "戻る"; back.setAttribute("aria-label", "戻る");
     back.onclick = () => { if (current()) ctx.onThread?.(null); };
     const root = fullCard(byId.get(threadId));
     root.classList.add("community-thread-root");
@@ -9942,9 +10461,10 @@ function renderMusicCollectionDetail(target, data, entry) {
     actions: {
       playTracks: (tracks, start) => { const index = tracks.findIndex(track => track.id === start.id); const from = index >= 200 ? index : 0; void playMusicTrack(start, tracks.slice(from, from + 200)); },
       playWork: work => void playMusicWork(work),
+      playList: (works, start) => void startMusicList(works, start),
       openWork: work => void playMusicWork(work),
       enqueue: track => enqueueMusicTrack(track, 'next'),
-      openArtist: openMusicArtist, openAlbum: openMusicAlbum } });
+      openArtist: openMusicArtist, openAlbum: openMusicAlbum, startRadio: (seed) => void startMusicRadio(seed) } });
 }
 function musicPageCurrent(entry) {
   const revision = detailRenderRevision, generation = researchAccountGeneration;
@@ -9954,6 +10474,7 @@ function musicPageActions() {
   return {
     playTracks: (tracks, start) => { const index = tracks.findIndex((track) => track.id === start.id); const from = index >= 200 ? index : 0; void playMusicTrack(start, tracks.slice(from, from + 200)); },
     playWork: (work) => void playMusicWork(work),
+    playList: (works, start) => void startMusicList(works, start),
     openWork: (work) => void playMusicWork(work),
     enqueue: (track) => enqueueMusicTrack(track, "next"),
     openArtist: openMusicArtist,
@@ -10035,6 +10556,9 @@ function renderProfileDetail(target, data, entry) {
   // リンク・登録時期・件数（押すとフォロワー/フォロー中の一覧）とタブは profile-view.mjs。
   const profileDeps = { ...profileViewDeps(), onEdit: null, origin: hubOrigin };
   const profileBody = createProfileBody(document, data, profileDeps);
+  profileColumnSource = { body: profileBody, own: data.isCurrentUser === true };
+  profileBody.onChange = () => { if (currentView === "detail" && profileColumnSource?.body === profileBody) renderSidebarContext("detail"); };
+  if (currentView === "detail") renderSidebarContext("detail");
   head.append(renderProfileFacts(document, data, profileDeps),
     renderProfileStats(document, { ...data, postCount: data.posts?.length ?? 0 }, { onConnections: profileBody.showConnections }),
     renderProfileActions(document, data, profileDeps));
@@ -10069,9 +10593,10 @@ function renderProfileDetail(target, data, entry) {
       dm.onclick = async () => {
         dm.disabled = true;
         try {
-          const result = await invoke("hub_client_action", { action: "start_dm", target: profile.id });
           await navigateFrom({ dataset: { view: "messages" }, childNodes: [] });
-          if (result?.conversation_id) await openConversation(result.conversation_id);
+          const opened = await openDmWith(profile.id);
+          dm.disabled = false;
+          if (!opened.ok) dm.replaceChildren(dmOpenErrorMark(opened.error));
         } catch (error) {
           dm.disabled = false;
           dm.textContent = friendlyError(error);
@@ -10101,6 +10626,9 @@ function renderProfileDetail(target, data, entry) {
       const remote = remoteFollowForm({ document, invoke, friendlyError });
       head.append(remote.root);
       void remote.refresh();
+      const remoteCommunities = remoteCommunitiesPanel({ document, invoke, icon, friendlyError });
+      head.append(remoteCommunities.root);
+      void remoteCommunities.refresh();
     }
     if (!isSelf) {
       const addList = document.createElement("button");
@@ -10116,26 +10644,53 @@ function renderProfileDetail(target, data, entry) {
       tip.onclick = () => void openTipDialog(profile);
       actions.append(tip);
 
-      // ミュート・ブロック・通報。状態は一覧を読んでから確定する。
-      const safety = document.createElement("div");
-      safety.className = "detail-form-row";
-      const muteBtn = document.createElement("button");
-      muteBtn.type = "button";
-      muteBtn.className = "head-action";
-      const blockBtn = document.createElement("button");
-      blockBtn.type = "button";
-      blockBtn.className = "head-action";
-      const reportBtn = document.createElement("button");
-      reportBtn.type = "button";
-      reportBtn.className = "head-action";
-      reportBtn.textContent = "通報";
+      // ミュート・ブロック・通報は投稿と同じ「…」の中（2026-11-18、ウェブと揃える）。状態は一覧を読んでから確定する。
       const safetyNote = document.createElement("span");
       safetyNote.className = "meta";
-      safety.append(muteBtn, blockBtn, reportBtn, safetyNote);
-      head.append(safety);
+      const moreWrap = document.createElement("div");
+      moreWrap.className = "post-more-wrap profile-more";
+      const moreBtn = document.createElement("button");
+      moreBtn.type = "button";
+      moreBtn.className = "head-action profile-more-button";
+      moreBtn.innerHTML = icon("more");
+      moreBtn.title = "その他";
+      moreBtn.setAttribute("aria-label", "その他");
+      moreBtn.setAttribute("aria-haspopup", "menu");
+      moreBtn.setAttribute("aria-expanded", "false");
+      const moreList = document.createElement("div");
+      moreList.className = "post-repost-menu post-more-menu";
+      moreList.setAttribute("role", "menu");
+      moreList.hidden = true;
+      const menuItem = (className) => {
+        const item = document.createElement("button");
+        item.type = "button";
+        item.className = className;
+        item.setAttribute("role", "menuitem");
+        moreList.append(item);
+        return item;
+      };
+      const muteBtn = menuItem("profile-menu-mute");
+      const blockBtn = menuItem("profile-menu-block");
+      const reportBtn = menuItem("profile-menu-report is-danger");
+      reportBtn.textContent = "通報";
+      const closeMenu = () => { moreList.hidden = true; moreBtn.setAttribute("aria-expanded", "false"); };
+      moreBtn.onclick = (event) => {
+        event.stopPropagation();
+        moreList.hidden = !moreList.hidden;
+        moreBtn.setAttribute("aria-expanded", String(!moreList.hidden));
+        if (!moreList.hidden) {
+          moreList.querySelector("button:not(:disabled)")?.focus();
+          document.addEventListener("click", closeMenu, { once: true });
+        }
+      };
+      moreWrap.onclick = (event) => event.stopPropagation();
+      moreWrap.onkeydown = (event) => { if (event.key === "Escape") { closeMenu(); moreBtn.focus(); } };
+      moreWrap.append(moreBtn, moreList);
+      actions.append(moreWrap);
+      head.append(safetyNote);
       const paintSafety = (ctrl) => {
-        muteBtn.textContent = ctrl?.muted ? "ミュート中" : "ミュート";
-        blockBtn.textContent = ctrl?.blocked ? "ブロック中" : "ブロック";
+        muteBtn.textContent = ctrl?.muted ? "ミュート解除" : "ミュート";
+        blockBtn.textContent = ctrl?.blocked ? "ブロック解除" : "ブロック";
       };
       let currentControl = null;
       paintSafety(null);
@@ -10159,18 +10714,21 @@ function renderProfileDetail(target, data, entry) {
           map.set(profile.id, next);
           currentControl = next;
           paintSafety(next);
+          safetyNote.textContent = "";
         } catch (error) {
           safetyNote.textContent = friendlyError(error);
         } finally {
           button.disabled = false;
         }
       };
-      muteBtn.onclick = () => void setControl("mute", !currentControl?.muted);
+      muteBtn.onclick = () => { closeMenu(); void setControl("mute", !currentControl?.muted); };
       blockBtn.onclick = () => {
+        closeMenu();
         if (!currentControl?.blocked && !confirm("ブロックするとお互いのフォローが外れます。ブロックしますか？")) return;
         void setControl("block", !currentControl?.blocked);
       };
       reportBtn.onclick = () => {
+        closeMenu();
         const existing = head.querySelector(".report-form");
         if (existing) { existing.remove(); return; }
         head.append(reportForm("profile", profile.id));
@@ -10360,6 +10918,14 @@ function renderTagDetail(target, data) {
       section.append(more);
     }
     nodes.push(section);
+  }
+  // ゲートつき・R-18 は題名と印だけ（本文・抜粋・画像は応答に無い）。
+  const titleRows = tagTitleOnlyRows(data);
+  if (titleRows.length) {
+    nodes.push(detailSection("題名のみ", titleRows.map((row) => {
+      const card = tagTitleOnlyCard(row);
+      return catalogCard({ title: card.title, badge: card.badge, meta: card.meta, onOpen: card.open ? () => void openDetail(card.open.name, card.open.ids, { title: card.title }) : null });
+    })));
   }
   if (nodes.length === 1) {
     nodes.push(emptyState("search", "項目はありません", "別のタグを試してください。"));
@@ -10672,10 +11238,10 @@ function communityGovernanceOptions(entry){
   return{...base,state:entry.governanceState??={},isCurrent,prepared:entry.data,
     onChanged:()=>isCurrent()?renderDetailEntry(entry):Promise.resolve(),
     onOpen:(name,ids,title)=>isCurrent()?openDetail(name,ids,{title,governanceState:entry.governanceState}):Promise.resolve(),
-    openWeb:async path=>{if(!isCurrent())return;try{const origin=new URL(await base.invoke('hub_origin')),url=new URL(path,origin);if(!['http:','https:'].includes(origin.protocol)||origin.username||origin.password||url.origin!==origin.origin||url.pathname!=='/v2/community'||!isCurrent())return;await base.invoke('open_external',{url:url.href});}catch(error){if(isCurrent())showNotice(friendlyError(error));}},
+    openWeb:async path=>{if(!isCurrent())return;try{const origin=new URL(await base.invoke('hub_origin')),url=new URL(path,origin);if(!['http:','https:'].includes(origin.protocol)||origin.username||origin.password||url.origin!==origin.origin||!['/community','/v2/community'].includes(url.pathname)||!isCurrent())return;await base.invoke('browser_open_hub',{url:url.href});}catch(error){if(isCurrent())showNotice(friendlyError(error));}},
   };
 }
-const gitReader=(target,data,entry)=>{target.replaceChildren();const options=researchEditorOptions(entry),controller=researchGitBrowser(target,{projectId:entry.ids[0],oid:entry.ids[1],base:entry.name==='research_git_compare'?entry.ids[2]:undefined},{...options,prepared:data,signedIn:desktopAccount.state==='registered',onComparison:comparison=>{options.state.gitComparison=comparison;},openDiscussion:options.openGitDiscussion,openWeb:path=>void invoke('hub_origin').then(origin=>invoke('open_external',{url:origin+path})).catch(error=>showNotice(friendlyError(error)))});controller.root.dataset.researchSection='コードの変更';if(desktopAccount.state==='registered')controller.root.append(actionButton('Gitの変更提案を見る','ghost',()=>options.openGitProposals(entry.ids[0])));if(desktopAccount.state!=='registered')controller.root.append(actionButton('議論するためDesktopを接続','ghost',options.connectAccount));return controller;};
+const gitReader=(target,data,entry)=>{target.replaceChildren();const options=researchEditorOptions(entry),controller=researchGitBrowser(target,{projectId:entry.ids[0],oid:entry.ids[1],base:entry.name==='research_git_compare'?entry.ids[2]:undefined},{...options,prepared:data,signedIn:desktopAccount.state==='registered',onComparison:comparison=>{options.state.gitComparison=comparison;},openDiscussion:options.openGitDiscussion,openWeb:path=>void invoke('hub_origin').then(origin=>openHubPage(origin+path)).catch(error=>showNotice(friendlyError(error)))});controller.root.dataset.researchSection='コードの変更';if(desktopAccount.state==='registered')controller.root.append(actionButton('Gitの変更提案を見る','ghost',()=>options.openGitProposals(entry.ids[0])));if(desktopAccount.state!=='registered')controller.root.append(actionButton('議論するためDesktopを接続','ghost',options.connectAccount));return controller;};
 function contentLibraryDetail(target,data,entry) {
   target.replaceChildren();const revision=detailRenderRevision,generation=researchAccountGeneration;
   return renderContentLibrary({document,host:target,embedded:true,kind:entry.name==='saved_articles'?'article':'video',invoke:researchEditorOptions(entry).invoke,renderCover:entry.name==='saved_articles'?undefined:mediaItemCover('video'),
@@ -10712,7 +11278,7 @@ const DETAIL_RENDERERS = {
   video_playlists:mediaPlaylistDetail,music_playlists:mediaPlaylistDetail,music_playlist:renderMusicPlaylistDetail,music_artists:renderMusicArtistsDetail,
   music_library:(target,data,entry)=>{
     const options=researchEditorOptions(entry);target.replaceChildren();
-    return renderMusicLibrary({document,host:target,embedded:true,invoke:options.invoke,isCurrent:options.isCurrent,renderCover:mediaItemCover('music'),
+    return renderMusicLibrary({document,host:target,embedded:true,invoke:options.invoke,isCurrent:options.isCurrent,renderCover:mediaItemCover('music'),recentIds:libraryRecentIds,
       onOpen:work=>playMusicWork(work),
       onPlay:(work,queue)=>{
         const start=queue.findIndex(item=>item.id===work.id);
@@ -10729,12 +11295,12 @@ const DETAIL_RENDERERS = {
   community_governance_settings:(target,data,entry)=>{target.replaceChildren();const c=communityGovernanceSettings(target,{communityId:entry.ids[0]},communityGovernanceOptions(entry));target.append(c.root);return c;},
   research_proposal:(target,data,entry)=>{target.replaceChildren();const controller=researchProposalReview(target,{projectId:entry.ids[0],proposalId:entry.ids[1]},{...researchEditorOptions(entry),prepared:data});controller.root.dataset.researchSection='変更提案の比較';return controller;},
   research_git_history:gitReader, research_git_commit:gitReader, research_git_compare:gitReader,
-  research_git_proposals:(target,data,entry)=>{target.replaceChildren();const options=researchEditorOptions(entry);return researchGitProposals(target,{projectId:entry.ids[0]},{...options,prepared:data,openWeb:path=>options.invoke('hub_origin').then(origin=>options.invoke('open_external',{url:origin+path})).catch(error=>showNotice(friendlyError(error)))});},
-  research_git_proposal:(target,data,entry)=>{target.replaceChildren();const options=researchEditorOptions(entry);return researchGitProposals(target,{projectId:entry.ids[0],proposalId:entry.ids[1]},{...options,prepared:data,openWeb:path=>options.invoke('hub_origin').then(origin=>options.invoke('open_external',{url:origin+path})).catch(error=>showNotice(friendlyError(error)))});},
+  research_git_proposals:(target,data,entry)=>{target.replaceChildren();const options=researchEditorOptions(entry);return researchGitProposals(target,{projectId:entry.ids[0]},{...options,prepared:data,openWeb:path=>options.invoke('hub_origin').then(origin=>openHubPage(origin+path)).catch(error=>showNotice(friendlyError(error)))});},
+  research_git_proposal:(target,data,entry)=>{target.replaceChildren();const options=researchEditorOptions(entry);return researchGitProposals(target,{projectId:entry.ids[0],proposalId:entry.ids[1]},{...options,prepared:data,openWeb:path=>options.invoke('hub_origin').then(origin=>openHubPage(origin+path)).catch(error=>showNotice(friendlyError(error)))});},
   research_git_discussion:(target,data,entry)=>{target.replaceChildren();const controller=researchGitDiscussion(target,{projectId:entry.ids[0],oid:entry.ids[1]},{...researchEditorOptions(entry),prepared:data,openThread:thread=>openDetail('thread',[thread.id],{title:thread.title})});controller.root.dataset.researchSection='変更の検証';return controller;},
   research_network_fork:(target,data,entry)=>{target.replaceChildren();return researchFork(target,{project:{id:entry.ids[1]},signedIn:desktopAccount.state==='registered'},{...researchEditorOptions(entry),sourceOrigin:entry.ids[0]});},
   research_project: (target, data, entry) => renderResearchProject(target, data, (projectId, item) => openDetail('research_document', [projectId, item.id], {title:item.title}), (path) => void openHubPath(path), async (path) => {
-    try { await invoke('open_external', {url:`${await invoke('hub_origin')}${path}`}); }
+    try { await openHubPage(`${await invoke('hub_origin')}${path}`); }
     catch(error) { showNotice(friendlyError(error)); }
   }, {...researchEditorOptions(entry),
     uploadPdf:({projectId,title,seriesId})=>researchEditorOptions(entry).invoke('research_pdf_upload',{projectId,titleText:title,seriesId}),
@@ -10742,7 +11308,7 @@ const DETAIL_RENDERERS = {
   research_discussion: (target,data,entry) => researchDiscussion(target,{projectId:entry.ids[0],documentId:entry.ids[1],version:Number(entry.ids[2])},{...researchEditorOptions(entry),prepared:data,openThread:thread=>openDetail('thread',[thread.id],{title:thread.title})}),
   research_revision: (target,data,entry) => renderResearchDocument(target,data,null,researchEditorOptions(entry)),
   research_document: (target, data, entry) => renderResearchDocument(target, data, async (path) => {
-    try { await invoke('open_external', {url:`${await invoke('hub_origin')}${path}`}); }
+    try { await openHubPage(`${await invoke('hub_origin')}${path}`); }
     catch (error) {showNotice(friendlyError(error));}
   }, researchEditorOptions(entry)),
   post: renderPostDetailAny,
@@ -10781,19 +11347,29 @@ function focusSearchInput() {
   input.select();
 }
 
+function mountSwapScreen() {
+  if (!buildFeatures.dex) return;
+  void import("./swap-view.mjs").then(({ mountSwapView }) => mountSwapView({ document, root: document.querySelector("#swap-view-root"), invoke, describeError: friendlyError, isCurrent: () => currentView === "swap" })).catch(() => {});
+}
+
 async function navigateFrom(item, history = {}, progress = {}) {
     const alive = () => progress.alive?.() !== false;
     const shown = () => progress.onShown?.();
     if (!alive()) return;
     const view = item.dataset.view;
+    // 旧い画面名（深いリンクや履歴に残った名前）は新しい場所へ読み替える（destinations.mjs の LEGACY_VIEW_ALIAS）。
+    const legacy = view === "services" ? { view: "search", title: "探す" } : null;
+    if (legacy?.rail) { selectRailView(legacy.rail); if (legacy.tab) openRailWalletTab(legacy.tab); shown(); return; }
+    if (legacy) { await navigateFrom({ dataset: { view: legacy.view, title: legacy.title }, childNodes: [] }, history, progress); return; }
     if (view === "games") { openMarketGames(); return; }
     if(view==="feed"&&(history.replay||history.detailReplay)){const scene=history.detailReplay?detailReturn.socialScene:toolbarTrail[toolbarTrailIndex]?.socialScene;if(scene){socialMode=scene.mode;socialFilter=scene.filter;socialScope=scene.scope;feedScope=scene.feedScope;feedListId=scene.feedListId??null;socialWantedScene=scene;}}
     if (view === currentView && view !== "browser" && !history.replay && !history.detailReplay
         && (view !== "threads" || (item.dataset.boardKey || "") === threadBoardKey)) {
-      if (appsOpen) showView(view, document.querySelector("#toolbar-current").textContent);
       const scroller = viewScroller();
       if (scroller) scroller.scrollTop = 0;
       if (view === "search") focusSearchInput();
+      // 最初の表示が空のまま（ウォレットの返事が来なかった等）なら、もう一度押せば組み直す。
+      if (view === "swap") mountSwapScreen();
       shown();
       return;
     }
@@ -10804,7 +11380,7 @@ async function navigateFrom(item, history = {}, progress = {}) {
     if (view === "code" && !history.replay && !history.detailReplay) {
       const origin = hubOrigin ?? await invoke("hub_origin").catch(() => null);
       if (!alive()) return;
-      if (origin) { await enterBrowser(new URL("/v2/code", origin).href); shown(); return; }
+      if (origin) { await enterBrowser(new URL("/code", origin).href); shown(); return; }
     }
     await exitBrowser();
     if (!alive()) return;
@@ -10835,10 +11411,6 @@ async function navigateFrom(item, history = {}, progress = {}) {
       showView(view, title, history);
       shown();
       await loadMessages();
-    } else if (view === "mail") {
-      showView(view, title, history);
-      shown();
-      await loadMail();
     } else if (view === "profile") {
       showView(view, title, history);
       shown();
@@ -10851,10 +11423,18 @@ async function navigateFrom(item, history = {}, progress = {}) {
       if(restoredVideo)paintRestoredVideoScene();
       if (view === "feed") await loadFeed();
       if (view === "home") await loadHomeSummary();
-      if (view === "ai") { void loadAiStatus(); void subscriptionUsageController?.refresh(); }
+      if (view === "ai") {
+        void loadAiStatus(); void subscriptionUsageController?.refresh();
+        // AIを開いたら、依頼の入力欄にすぐ打てる（2026-12-03）。別の入力欄を操作中なら奪わない。
+        const composerField = document.querySelector("#pi-work-prompt");
+        if (composerField && !composerField.disabled && !document.activeElement?.matches?.("input, textarea, select, [contenteditable=true]")) composerField.focus({ preventScroll: true });
+      }
+      if (view === "me") { renderMeLinks(); mountMeLibrary(); }
       if (view === "node") await loadNode();
+      if (view === "swap") mountSwapScreen();
       if (view === "compute") await loadCompute();
       if (view === "research") await researchWorkspace.load();
+      else if (view === "hubpedia") void researchWorkspace.load();
       if (view === "market" && !history.detailReplay) marketBrowse?.show();
       if (view === "purchased") renderOrders();
       if (view === "music") {
@@ -10872,8 +11452,13 @@ async function navigateFrom(item, history = {}, progress = {}) {
 for (const item of document.querySelectorAll(".nav-item, .mobile-nav-item")) {
   item.onclick = () => navigateFrom(item);
 }
-document.querySelector("#code-open-web").onclick = () => void invoke("hub_origin").then((origin) => enterBrowser(new URL("/v2/code", origin).href)).catch((error) => showNotice(friendlyError(error)));
+document.querySelector("#code-open-web").onclick = () => void invoke("hub_origin").then((origin) => enterBrowser(new URL("/code", origin).href)).catch((error) => showNotice(friendlyError(error)));
 document.querySelector("#threads-board-clear").onclick = () => void navigateFrom({ dataset: { view: "threads", title: "スレッド" }, childNodes: [] });
+// Hub 名の長さ・言語・画面の切り替えで先頭の群の幅が変わったら、中央の欄の位置を置き直す（placeBrowserStrip は下で宣言。native-column.test.mjs は下の区間だけを取り出すので、ここに置く）。
+if (typeof ResizeObserver === "function") {
+  const leadObserver = new ResizeObserver(() => placeBrowserStrip());
+  for (const node of document.querySelectorAll(".app-toolbar .toolbar-navigation, .app-toolbar #toolbar-hub, .app-toolbar #toolbar-rail")) leadObserver.observe(node);
+}
 const desktopShell = document.querySelector(".app-shell");
 /*
  * ブラウザのアドレス欄は一番上の行に置く（帯を1段減らす。2026-10-11 ユーザー指定）。
@@ -10881,9 +11466,17 @@ const desktopShell = document.querySelector(".app-shell");
  * 上の行の空き（戻る・進む・再読込の右から、右端のボタンの左まで）へ合わせる。
  */
 function placeBrowserStrip() {
+  // 右から左の言語では、測った位置を左右反転して同じ計算を通し、CSS 側で left と right を入れ替える。
+  const rtl = document.documentElement.dir === "rtl";
+  const box = (node) => { if (!node) return undefined; const r = node.getBoundingClientRect(); if (!rtl) return r; const w = window.innerWidth; return { left: w - r.right, right: w - r.left, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
   const strip = document.querySelector("#view-browser .browser-strip");
   const header = document.querySelector(".app-toolbar");
   if (!strip || !header) return;
+  // 上の帯の先頭の群（メニュー・戻る/進む・Hub 名）の幅。中央の欄はこの右へ寄って重ならない（desktop-layout-fix.css の --omni-start）。
+  {
+    const lead = [header.querySelector(".toolbar-navigation"), header.querySelector("#toolbar-hub"), header.querySelector("#toolbar-rail")].map(box).filter((rect) => rect && rect.width > 0);
+    if (lead.length) document.documentElement.style.setProperty("--omni-lead", `${Math.round(Math.max(...lead.map((rect) => rect.right)) + 8)}px`);
+  }
   /*
    * 一番上の欄（Hubの検索とブラウザのアドレス欄）は中央の列の真上、最大980px（2026-10-18 所有者:
    * 「検索バーを左に寄せて、右側の戻るとかが一番上に来る方がいい」）。
@@ -10892,8 +11485,8 @@ function placeBrowserStrip() {
    */
   {
     const root = document.documentElement;
-    const bar = header.getBoundingClientRect(), nav = header.querySelector(".toolbar-navigation")?.getBoundingClientRect();
-    const ends = [...header.querySelectorAll("#toolbar-rail")].map((node) => node.getBoundingClientRect()).filter((rect) => rect.width > 0);
+    const bar = box(header), nav = box(header.querySelector(".toolbar-navigation"));
+    const ends = [...header.querySelectorAll("#toolbar-rail")].map((node) => box(node)).filter((rect) => rect.width > 0);
     const endLeft = ends.length ? Math.min(...ends.map((rect) => rect.left)) : bar.right - 150;
     const shell = document.querySelector(".app-shell");
     // 中央がブラウザのときは、上の行の左側を中央のブラウザの操作が使い、右列の操作列は右列の真上の自分の区画へ上げる
@@ -10902,7 +11495,7 @@ function placeBrowserStrip() {
     // 右列の戻る・進む・更新などは右列自身の見出し行に置く（2026-11-02 所有者）。上の行へは上げない。
     const railOpen = Boolean(shell?.classList.contains("rail-open"));
     const railNode = !railOpen ? null : shell.classList.contains("rail-browser-view") ? document.querySelector(".rail-view--browser:not([hidden])") : document.querySelector(".rail .rail-body:not([hidden])");
-    const railBox = railNode?.getBoundingClientRect();
+    const railBox = box(railNode);
     for (const name of ["railBar", "railBarFit"]) if (root.dataset[name]) delete root.dataset[name];
     for (const name of ["--rail-bar-left", "--rail-bar-width", "--rail-bar-top", "--rail-bar-height"]) root.style.removeProperty(name);
     const minLeft = Math.round((nav?.right ?? bar.left + 150) + 48);
@@ -10924,9 +11517,9 @@ function placeBrowserStrip() {
     for (const name of ["--browser-strip-top", "--browser-strip-height", "--browser-strip-left", "--browser-strip-right"]) strip.style.removeProperty(name);
     return;
   }
-  const bar = header.getBoundingClientRect();
-  const start = header.querySelector(".toolbar-navigation")?.getBoundingClientRect();
-  const ends = [...header.querySelectorAll("#toolbar-rail")].map((node) => node.getBoundingClientRect()).filter((rect) => rect.width > 0);
+  const bar = box(header);
+  const start = box(header.querySelector(".toolbar-navigation"));
+  const ends = [...header.querySelectorAll("#toolbar-rail")].map((node) => box(node)).filter((rect) => rect.width > 0);
   let right = ends.length ? Math.min(...ends.map((rect) => rect.left)) : bar.right - 150;
   strip.style.setProperty("--browser-strip-top", `${Math.round(bar.top)}px`);
   strip.style.setProperty("--browser-strip-height", `${Math.round(bar.height)}px`);
@@ -10937,8 +11530,9 @@ function placeBrowserStrip() {
 window.addEventListener("resize", placeBrowserStrip);
 // 画面の切り替え（.app-shell の class）でも置き直す。
 if (desktopShell && typeof MutationObserver === "function") new MutationObserver(placeBrowserStrip).observe(desktopShell, { attributes: true, attributeFilter: ["class"] });
+if (typeof MutationObserver === "function") new MutationObserver(placeBrowserStrip).observe(document.documentElement, { attributes: true, attributeFilter: ["dir"] });
 placeBrowserStrip();
-const columnKeys = { sidebar: "hub.desktop.sidebarWidth.compact", rail: "hub.desktop.railWidth" };
+const columnKeys ={ sidebar: "hub.desktop.sidebarWidth.compact", rail: "hub.desktop.railWidth" };
 const columnLimits = { sidebar: [190, 260], rail: [240, 480] };
 const columnCollapseDistance = 40;
 const nativeColumnBridge = !startupTool && typeof window.__TAURI__?.core?.invoke === "function" && typeof window.__TAURI__?.event?.listen === "function";
@@ -10960,7 +11554,7 @@ function applyColumnWidths() {
   const sidebarVisible = viewport >= 861 && !desktopShell.classList.contains("sidebar-collapsed");
   const browser = desktopShell.classList.contains("browser-active");
   const railOpen = desktopShell.classList.contains("rail-open");
-  const splitList = desktopShell.classList.contains("messages-active") || desktopShell.classList.contains("mail-active");
+  const splitList = desktopShell.classList.contains("messages-active");
   const mainMin = splitList ? 480 : wide ? 600 : 480;
   // 左の記号の帯は 56、メニューで広げると 208（desktop-shell.css の --rail-w）。
   const navWidth = desktopShell.classList.contains("rail-expanded") ? 208 : 56;
@@ -10992,7 +11586,6 @@ function applyColumnWidths() {
 function closeResizedColumn(name) {
   if (name === "sidebar") {
     sidebarCollapsedForRail = false;
-    appsOpen = false;
     desktopShell.classList.add("sidebar-collapsed");
     renderSidebarContext(currentView);
     syncToolbarSidebar();
@@ -11022,7 +11615,7 @@ function beginColumnResize(name, startX) {
   };
   return { finish, move(x) {
     if (done) return false;
-    const width = startWidth + (x - startX) * (name === "sidebar" ? 1 : -1);
+    const width = startWidth + (x - startX) * (name === "sidebar" ? 1 : -1) * (document.documentElement.dir === "rtl" ? -1 : 1);
     if (!Number.isFinite(width)) return true;
     if (width < columnLimits[name][0] - columnCollapseDistance) { finish(false, true); return false; }
     preferredColumnWidth[name] = Math.max(columnLimits[name][0], width); applyColumnWidths(); return true;
@@ -11060,7 +11653,7 @@ for (const [name, id] of [["sidebar", "#sidebar-resizer"], ["rail", "#rail-resiz
   });
   handle.addEventListener("keydown", (event) => {
     const step = event.shiftKey ? 40 : 16;
-    const direction = name === "sidebar" ? 1 : -1;
+    const direction = (name === "sidebar" ? 1 : -1) * (document.documentElement.dir === "rtl" ? -1 : 1);
     const delta = event.key === "ArrowRight" ? step * direction : event.key === "ArrowLeft" ? -step * direction : null;
     if (delta === null && event.key !== "Home" && event.key !== "End") return;
     event.preventDefault();
@@ -11102,6 +11695,10 @@ function setNativeColumnReady(payload) {
   for (const name of ["sidebar", "rail"]) {
     if (payload[name]) columnDomDrag[name]?.();
     nativeColumnReady[name] = payload[name];
+    // pointer-events:none is by design (audits that hit-test this handle with elementFromPoint see the neighbouring element): while the native
+    // splitter (src-tauri/src/native_shell_resize.rs, "Main-window pointer splitters") is placed over this rectangle it takes the mouse drag,
+    // and this DOM separator keeps what the native one cannot do: Tab focus, the focus-visible ring (desktop-layout-fix.css) and the keydown
+    // handler above (arrows, Shift, Home, End). While it has focus the native one steps aside (nativeColumnRect). Not ready: pointer events come back.
     document.querySelector(name === "sidebar" ? "#sidebar-resizer" : "#rail-resizer").style.pointerEvents = payload[name] ? "none" : columnPointerStyle[name];
   }
   if (nativeColumnDrag && !nativeColumnReady[nativeColumnDrag.side]) cancelNativeColumnDrag();
@@ -11213,12 +11810,14 @@ const quickSwitcher = document.querySelector("#quick-switcher");
 const quickQuery = document.querySelector("#quick-switcher-query");
 const quickResults = document.querySelector("#quick-switcher-results");
 const quickDestinations = [
-  ["タイムライン", "feed"], ["通知", "notifications"], ["メッセージ", "messages"], ["AI", "ai"],
+  ["ホーム", "feed"], ["通知", "notifications"], ["メッセージ", "messages"], ["AI", "ai"],
   ["マーケット", "market"], ["ブラウザ", "browser"], ["ウォレット", "wallet"], ["プロフィール", "profile"],
   // 「すべて」から外した行き先も、クイック切替えからは今までどおり開ける。
-  ["コミュニティ", "community"], ["スレッド", "threads"], ["メール", "mail"], ["連絡先", "contacts"], ["動画", "videos"], ["音楽", "music"], ["記事", "articles"],
-  ["ライブラリ", "purchased"], ["検索", "search"], ["ブックマーク", "bookmarks"], ["リスト", "lists"], ["設定", "settings"],
-  ...APP_GROUPS.flatMap(([, links]) => links),
+  ["コミュニティ", "community"], ["スレッド", "threads"], ["連絡先", "contacts"], ["動画", "videos"], ["音楽", "music"], ["記事", "articles"],
+  ["ライブラリ", "purchased"], ["探す", "search"], ["ブックマーク", "bookmarks"], ["リスト", "lists"], ["設定", "settings"], ["自分", "me"],
+  // 旧い「すべて」の一覧にあった行（2026-12-05 に行き先ごとの左の列へ分けた）も、ここから今までどおり開ける。
+  ...["research", "games", "books", "code", "node", "compute", "ranking", "illust"].map((view) => [{ research: "プロジェクトと研究", games: "ゲーム", books: "本", code: "コード", node: "Personal Node", compute: "Compute", ranking: "ランキング", illust: "作品" }[view], view]),
+  ["ストア", "web:/store"], ["仕事", "web:/work"], ["収益", "web:/earnings"], ["広告", "web:/advertising"], ["トークン", "web:/token"], ["意図の実行", "web:/intent"],
 ].filter((item, index, items) => items.findIndex(([, view]) => view === item[1]) === index);
 let quickItems = [];
 let quickActive = 0;
@@ -11239,14 +11838,8 @@ async function openQuickItem(index) {
   if (!item) return;
   const term = quickQuery.value.trim();
   quickSwitcher.close();
-  if (item.view === "apps") {
-    appsOpen = true;
-    desktopShell.classList.remove("sidebar-collapsed");
-    renderSidebarContext(currentView);
-    markRailCurrent(currentView);
-    sidebarContext.querySelector(".sidebar-app-search")?.focus();
-    return;
-  }
+  if (item.view.startsWith("web:") || item.view.startsWith("rail:")) { openDestinationLink(item.view); return; }
+  if (item.view === "wallet") { selectRailView("wallet"); return; }
   const source = document.querySelector(`.icon-rail [data-view="${item.view}"], #primary-nav [data-view="${item.view}"], .account-nav [data-view="${item.view}"]`);
   if (!source) return;
   await navigateFrom(source);
@@ -11267,7 +11860,6 @@ function quickItemsFor(term) {
   const search = { label: term ? `「${term}」をHubで検索` : "Hub内を検索", view: "search" };
   if (term && items.length) items.push(search);
   else items.unshift(search);
-  if (!term) items.push({ label: "すべての機能", view: "apps" });
   return items;
 }
 
@@ -11296,6 +11888,8 @@ function openQuickSwitcher() {
 }
 
 document.querySelector("#toolbar-search").onclick = () => void navigateFrom(document.querySelector('#primary-nav [data-view="search"]'));
+// 狭い幅では短い案内（検索）にして、案内文が欠けないようにする。
+{ const field = document.querySelector("#toolbar-search-input"); const long = field.placeholder; const narrow = matchMedia("(max-width: 1000px)"); const fit = () => { field.placeholder = narrow.matches ? "検索" : long; }; narrow.addEventListener("change", fit); fit(); }
 document.querySelector("#toolbar-search-input").oninput = (event) => {
   if (currentView === "search") {
     document.querySelector("#search-query").value = event.currentTarget.value;
@@ -11310,12 +11904,9 @@ document.querySelector("#search-query").oninput = (event) => {
 // Web検索の送信先は設定の「Web検索」（hub.desktop.webSearchEngine、既定 DuckDuckGo）。web-search.mjs が正本。
 const browserSearchEngine = () => { try { return getWebSearchEngine(window.localStorage); } catch { return getWebSearchEngine(null); } };
 const openWebSearch = (query) => { const url = webSearchUrl(browserSearchEngine(), query); if (url) void enterBrowser(url); return Boolean(url); };
-// 入力中の候補用のHub検索。確定と同じ読み取り（hub_resource search）を1回だけ、語数と長さを検索と同じ上限で。
-const omniboxHubSearch = async (typed) => {
-  const query = String(typed ?? "").normalize("NFKC").trim().toLocaleLowerCase("ja");
-  if (!query || query.length > 100 || query.split(/\s+/u).length > 8 || /[\u0000-\u001f\u007f-\u009f]/u.test(query.replace(/\s/gu, ""))) return null;
-  return invoke("hub_resource", { resource: "search", query, cursor: null, offset: 0, searchFilters: { ...normalizeHubSearchFilters() }, order: "recommended" });
-};
+// 入力中の候補（2026-11-30）。1文字から、Hubの /api/search/suggest（人・スレッド・記事・コミュニティ・Hubpedia）だけを読む。
+// 語は omnibox.mjs の suggestQueryText が40文字までに整える。取り消された問い合わせの返事は omnibox 側で捨てる。
+const omniboxSuggest = (q) => invoke("hub_resource", { resource: "search_suggest", query: q });
 // 1番上の欄は今いる項目を覚えて、その種類の結果から見せる（2026-11-04 所有者）。種類の札「すべて」で Hub 全体に戻る。
 const SEARCH_SCOPE_BY_VIEW = { feed: "posts", articles: "articles", videos: "videos", music: "tracks", market: "listings", community: "communities",
   threads: "threads", hubpedia: "hubpedia", games: "games", books: "books", research: "projects", lists: "lists" };
@@ -11348,7 +11939,9 @@ const toolbarOmnibox = !startupTool && window.__TAURI__?.core?.invoke ? createOm
   document, window,
   form: document.querySelector("#toolbar-search-form"), input: document.querySelector("#toolbar-search-input"),
   getEngine: browserSearchEngine,
-  searchHub: omniboxHubSearch,
+  searchSuggest: omniboxSuggest, debounceMs: 150,
+  // Desktop has a view for the item: open it there. Otherwise (a community slug, a non-ASCII Hubpedia slug) open the web page in the in-app browser.
+  onOpenSuggest: async (href, title) => { if (detailForHubPath(href)) return openHubPath(href, title); return enterBrowser(new URL(href, await invoke("hub_origin")).href); },
   loadPages: async () => { const [saved, visited] = await Promise.all([invoke("browser_favorites").catch(() => []), invoke("browser_history").catch(() => [])]); return [...(Array.isArray(saved) ? saved : []), ...(Array.isArray(visited) ? visited : [])]; },
   onHubSearch: (term) => runHubSearch(term),
   onOpen: (url) => enterBrowser(url),
@@ -11368,10 +11961,32 @@ if (mainWindow) {
     document.querySelector("#window-minimize").onclick = () => void mainWindow.minimize();
     const maximize = document.querySelector("#window-maximize");
     const updateMaximize = async () => {
-      const label = await mainWindow.isMaximized() ? "元に戻す" : "最大化";
+      const maximized = await mainWindow.isMaximized();
+      const label = maximized ? "元に戻す" : "最大化";
       maximize.setAttribute("aria-label", label);
       maximize.title = label;
+      // Windows 11 と同じ：最大化中は「元に戻す」の字（E923）、通常は「最大化」の字（E922）。
+      maximize.querySelector(".caption-glyph").textContent = maximized ? "\uE923" : "\uE922";
     };
+    // 窓が前面でないとき、3つの字は薄くなる（Windows 11 の caption button と同じ）。
+    const strip = document.querySelector(".window-strip");
+    const markActive = () => strip.classList.toggle("window-inactive", !document.hasFocus());
+    window.addEventListener("focus", markActive);
+    window.addEventListener("blur", markActive);
+    markActive();
+    // 動かせる所の右クリックと Alt+Space で、標準の窓メニュー（移動・サイズ変更・最大化・閉じる）を出す。
+    const showSystemMenu = (x, y) => void window.__TAURI__.core.invoke("window_system_menu", { x: Math.round(x * window.devicePixelRatio), y: Math.round(y * window.devicePixelRatio) }).catch(() => {});
+    window.addEventListener("keydown", (event) => {
+      if (event.altKey && event.code === "Space" && !event.ctrlKey && !event.shiftKey && !event.metaKey) { event.preventDefault(); showSystemMenu(window.screenX, window.screenY + 32); }
+    });
+    const dragZones = ".toolbar-location, .app-toolbar, .window-strip, .toolbar-navigation, #browser-navigation, .browser-strip";
+    document.addEventListener("contextmenu", (event) => {
+      const area = event.target?.closest?.(dragZones);
+      if (!area || event.target.closest("button, input, a")) return;
+      if (!area.matches(".toolbar-location") && event.target !== area && !event.target.matches(".toolbar-navigation, #browser-navigation, .browser-strip")) return;
+      event.preventDefault();
+      showSystemMenu(event.screenX, event.screenY);
+    });
     maximize.onclick = async () => { await mainWindow.toggleMaximize(); await updateMaximize(); };
     document.querySelector("#window-close").onclick = () => void mainWindow.close();
     // 窓の移動: 題名の場所に加えて、上の行とブラウザのアドレス行の何も無い所からもつかめる。
@@ -11416,6 +12031,7 @@ if (!startupTool) {
     document,
     isHubUrl: (url) => hubHosts.has(url.host),
     openTab: (url) => void enterBrowser(url),
+    openHub: (url) => void openHubPage(url).catch(() => {}),
     openExternal: (url) => void invoke("open_external", { url }).catch(() => {}),
   });
 }
@@ -11450,7 +12066,7 @@ document.querySelector("#toolbar-ai-compare").onclick = () => {
 const toolbarSidebar = document.querySelector("#toolbar-sidebar");
 const syncToolbarSidebar = () => {
   // 中身の無い画面では開けない（空の列を出さない）。
-  toolbarSidebar.disabled = sidebarEmptyView && !appsOpen;
+  toolbarSidebar.disabled = sidebarEmptyView;
   toolbarSidebar.title = toolbarSidebar.disabled ? "この画面には左の列がありません" : "サイドバーを切り替える";
   const expanded = !desktopShell.classList.contains("sidebar-collapsed");
   toolbarSidebar.setAttribute("aria-expanded", String(expanded));
@@ -11465,7 +12081,6 @@ toolbarSidebar.onclick = () => {
     saveRailChoice(false);
     setDesktopRailOpen(false);
   }
-  if (appsOpen) appsOpen = false;
   desktopShell.classList.toggle("sidebar-collapsed", wasExpanded);
   sidebarCollapsedForRail = false;
   sidebarCollapsedForEmpty = false;
@@ -11501,7 +12116,7 @@ for (const button of document.querySelectorAll(".desktop-rail-toggle")) {
     setDesktopRailOpen(open);
   });
 }
-const wideRail = matchMedia("(min-width: 721px)");
+const wideRail = matchMedia("(min-width: 720px)");
 const compactLayout = matchMedia("(max-width: 860px)");
 let sidebarBeforeCompact = compactLayout.matches ? true : null;
 setDesktopRailOpen(rightRailAvailable(currentView) && !compactLayout.matches && railChoiceFor(currentView));
@@ -11523,21 +12138,9 @@ compactLayout.addEventListener("change", () => {
 });
 renderSidebarContext(currentView);
 if (compactLayout.matches) desktopShell?.classList.add("sidebar-collapsed");
-function toggleAppDirectory() {
-  appsOpen = !appsOpen;
-  if (appsOpen && matchMedia("(max-width: 1179px)").matches) {
-    saveRailChoice(false);
-    setDesktopRailOpen(false);
-  }
-  desktopShell?.classList.toggle("sidebar-collapsed", !appsOpen && matchMedia("(max-width: 860px)").matches);
-  renderSidebarContext(currentView);
-  markRailCurrent(currentView);
-  if (appsOpen) sidebarContext.querySelector(".sidebar-app-search")?.focus();
-}
-for (const button of document.querySelectorAll("#desktop-apps, #toolbar-apps")) button.addEventListener("click", toggleAppDirectory);
 // --- 統一した投稿（docs/hub-unified-post/DESIGN.md 5・6）：作成画面・一覧の行・詳細面 ---
 const unifiedAuthorOpen = (handle) => {
-  const detail = detailForHubPath(`/v2/profile/${encodeURIComponent(handle)}`);
+  const detail = detailForHubPath(`/profile/${encodeURIComponent(handle)}`);
   if (detail) void openDetail(detail.name, detail.ids, { title: detail.title });
 };
 const unifiedReplyPlace = (post) => (post.places ?? []).find((place) => place !== "timeline") ?? "timeline";
@@ -11552,7 +12155,7 @@ function unifiedRowDeps() {
         .then(() => showNotice("リポストしました"), (error) => showNotice(friendlyError(error)));
     },
     onShare: async (post) => {
-      try { const origin = hubOrigin ?? await invoke("hub_origin"); await navigator.clipboard.writeText(`${origin}/v2/post/${post.id}`); showNotice("リンクをコピーしました"); }
+      try { const origin = hubOrigin ?? await invoke("hub_origin"); await navigator.clipboard.writeText(`${origin}/post/${post.id}`); showNotice("リンクをコピーしました"); }
       catch (error) { showNotice(friendlyError(error)); }
     },
     onReact: (post, { action, on }) => invoke("hub_client_action", { action: "react_post", target: post.id, options: { action, on } }),
@@ -11590,11 +12193,91 @@ function syncFeedInlineComposer() {
   feedInlineComposer?.root.remove();
   feedInlineComposer = null;
 }
+// ---- 作品（docs/hub-illustration/DESIGN.md 5）。ギャラリー・閲覧・投稿。画像は Rust が Bearer つきで取り、窓は blob にする。
+const illustBlobs = new Map();
+function illustImageUrl(imageId, variant) {
+  const key = `${imageId}:${variant}`;
+  if (!illustBlobs.has(key)) {
+    illustBlobs.set(key, invoke("hub_illust_image", { imageId, variant }).then((result) => {
+      const type = ["image/webp", "image/jpeg", "image/png"].includes(result?.mimeType) ? result.mimeType : null;
+      if (!type || !Array.isArray(result?.bytes)) return null;
+      if (illustBlobs.size > 400) { const oldest = illustBlobs.keys().next().value; illustBlobs.get(oldest)?.then((url) => url && URL.revokeObjectURL(url)); illustBlobs.delete(oldest); }
+      return URL.createObjectURL(new Blob([new Uint8Array(result.bytes)], { type }));
+    }).catch(() => { illustBlobs.delete(key); return null; }));
+  }
+  return illustBlobs.get(key);
+}
+let illustGallery = null, illustViewerView = null, illustComposeDialog = null, illustComposeInstance = null;
+function illustDeps() {
+  return { invoke, icon, loadImage: illustImageUrl, describeError: friendlyError, signedIn: () => desktopAccount.state === "registered" };
+}
+function mountIllust() {
+  const host = document.querySelector("#illust-host");
+  if (!host) return;
+  if (!illustGallery) {
+    illustGallery = createIllustGallery(document, { ...illustDeps(), openWork: (id) => void illustViewerView.open(id), openTag: (tag) => void illustGallery.showTag(tag) });
+    illustViewerView = createIllustViewer(document, { ...illustDeps(), onTag: (tag) => { illustViewerView.close(); void illustGallery.showTag(tag); }, onAuthor: (handle) => { illustViewerView.close(); void illustGallery.showAuthor(handle); } });
+    host.append(illustGallery.root);
+    document.body.append(illustViewerView.root);
+    const fit = () => illustGallery.setColumns(host.clientWidth || window.innerWidth);
+    new ResizeObserver(fit).observe(host);
+    fit();
+    document.querySelector("#illust-new").onclick = () => openIllustComposer();
+    void illustGallery.load(true);
+  }
+}
+function openIllustComposer() {
+  if (desktopAccount.state !== "registered") { openComposeDialog(); return; }
+  if (!illustComposeDialog) {
+    illustComposeDialog = document.createElement("dialog");
+    illustComposeDialog.id = "illust-compose-dialog";
+    illustComposeDialog.setAttribute("aria-label", "作品を投稿");
+    illustComposeDialog.addEventListener("click", (event) => { if (event.target === illustComposeDialog) illustComposeDialog.close(); });
+    document.body.append(illustComposeDialog);
+  }
+  if (!illustComposeInstance) {
+    illustComposeInstance = createIllustComposer(document, {
+      ...illustDeps(),
+      uploadImage: async (blob, alt) => {
+        const bytes = Array.from(new Uint8Array(await blob.arrayBuffer()));
+        const result = await invoke("hub_upload_illust_image", { image: bytes, altText: alt || null });
+        if (!result?.image?.id) throw new Error("画像を登録できませんでした");
+        return result.image.id;
+      },
+      onPosted: (post) => {
+        illustComposeDialog.close();
+        illustComposeInstance.reset();
+        if (post?.status === "held") showNotice("確認中");
+        if (currentView === "illust") void illustGallery?.load(true);
+      },
+    });
+    illustComposeDialog.append(illustComposeInstance.root);
+  }
+  if (!illustComposeDialog.open) illustComposeDialog.showModal();
+}
+window.addEventListener("hub-account-changed", () => { illustComposeInstance?.root.remove(); illustComposeInstance = null; if (illustGallery && currentView === "illust") void illustGallery.load(true); });
+// 設定：R-18 の表示（年齢確認とオプトインを1つの切り替えにまとめる）。押すと確認1回で記録、外すと即隠れる。
+async function syncAdultSetting() {
+  const box = document.querySelector("#settings-adult");
+  if (!box || box.dataset.bound) return;
+  box.dataset.bound = "1";
+  const paint = (data) => { box.checked = Boolean(data?.enabled && data?.ageConfirmed); };
+  try { paint(await invoke("hub_client", { name: "adult" })); } catch { box.disabled = true; }
+  box.onchange = async () => {
+    const on = box.checked;
+    box.disabled = true;
+    try { paint(await invoke("hub_client_action", { action: "adult_set", options: on ? { enabled: true, ageConfirmed: true } : { enabled: false } })); }
+    catch (error) { box.checked = !on; showNotice(friendlyError(error)); }
+    finally { box.disabled = false; illustGallery && void illustGallery.load(true); }
+  };
+}
+
 function unifiedComposerFor(spec) {
   return createUnifiedComposer(document, {
     icon, invoke, place: spec.place, placeLabel: spec.label, placeIcon: spec.icon,
     replyToPostId: spec.replyToPostId, quoteOfPostId: spec.quoteOfPostId, placeholder: spec.replyToPostId ? "返信" : spec.placeholder, placeChoices: spec.placeChoices,
     variant: spec.variant, avatar: unifiedAvatar,
+    openIllust: spec.place === "timeline" && !spec.replyToPostId && !spec.quoteOfPostId ? () => { postComposeDialog?.close(); openIllustComposer(); } : null,
     prepareImage: processComposerImage,
     uploadImage: async (item) => {
       const [image, thumbnail] = await Promise.all([item.blob.arrayBuffer(), item.thumbnailBlob.arrayBuffer()]);
@@ -11669,13 +12352,14 @@ function renderPostDetailAny(target, data, entry) {
     loadReplies: (post) => invoke("hub_detail", { name: "post_replies", ids: [post.id] }),
     loadRevisions: (post) => invoke("hub_detail", { name: "post_revisions", ids: [post.id] }),
     composer: connected ? (post) => unifiedComposerFor({ place: unifiedReplyPlace(post), label: "返信", icon: "reply", replyToPostId: post.id, placeholder: "返信", variant: "inline", onPosted: refresh }).root : null,
-    postUrl: (post) => (hubOrigin ? `${hubOrigin}/v2/post/${post.id}` : ""),
+    postUrl: (post) => (hubOrigin ? `${hubOrigin}/post/${post.id}` : ""),
     copyText: (text) => navigator.clipboard.writeText(text),
     openExternal: (url) => invoke("open_external", { url }).catch((error) => showNotice(friendlyError(error))),
     renderBody: (body) => articleBodyNodes(body),
     readingLabel: (body) => articleReadingLabel(articleReadingMinutes(body)),
     onPlayAudio: (id) => { void Promise.resolve(playMusicTrack({ id, title: "", artist: "" }, [])).catch((error) => showNotice(friendlyError(error))); },
     onAdsAllowed: (allowed) => { document.body.dataset.adsAllowed = String(allowed); },
+    onLocked: connected ? (post) => void purchaseUnlock.attempt(post.gate?.gateId, () => { if (current()) refresh(); }) : null,
   });
 }
 
@@ -11697,14 +12381,19 @@ function closeLayoutOverlays() {
   saveRailChoice(false);
   setDesktopRailOpen(false);
   if (matchMedia("(max-width: 1040px)").matches) desktopShell?.classList.add("sidebar-collapsed");
-  if (appsOpen) { appsOpen = false; renderSidebarContext(currentView); markRailCurrent(currentView); }
 }
 document.querySelector("#layout-backdrop")?.addEventListener("click", closeLayoutOverlays);
 document.addEventListener("keydown", (event) => {
-  if (event.key === "Escape" && !event.defaultPrevented && !document.querySelector("dialog[open]") &&
-      !(event.target instanceof Element && event.target.closest("dialog")) &&
-      (desktopShell?.classList.contains("rail-open") ||
-      (matchMedia("(min-width: 721px) and (max-width: 1040px)").matches && !desktopShell?.classList.contains("sidebar-collapsed")))) closeLayoutOverlays();
+  // 据え置き（1041 以上）の右列は、右列の中にフォーカスがあるときだけ Esc で閉じる。重ね表示（1040 以下）は従来どおり。
+  if (escapeClosesLayoutOverlay({
+    key: event.key, defaultPrevented: event.defaultPrevented,
+    dialogOpen: Boolean(document.querySelector("dialog[open]")),
+    targetInDialog: event.target instanceof Element && Boolean(event.target.closest("dialog")),
+    railOpen: Boolean(desktopShell?.classList.contains("rail-open")),
+    railDocked: matchMedia("(min-width: 1041px)").matches,
+    focusInRail: Boolean(document.activeElement?.closest?.(".rail")),
+    sidebarOverlayOpen: matchMedia("(min-width: 720px) and (max-width: 1040px)").matches && !desktopShell?.classList.contains("sidebar-collapsed"),
+  })) closeLayoutOverlays();
 });
 
 // 旧ナビは画面遷移の入口として残し、見える内側左列は画面別の内容にする。
@@ -11719,7 +12408,7 @@ for (const item of document.querySelectorAll(".open-view")) {
 // 見え方にするため、グループが2つ以上あるときだけタブを出す。
 let searchOriginLabel='接続中のHub';
 void invoke('hub_origin').then(origin=>{searchOriginLabel=new URL(origin).host;}).catch(()=>{});
-const searchScopeText=state=>`対象: ${searchOriginLabel}の閲覧できるコンテンツ${state.filtered?' · 絞り込み中（他サービスは対象外）':'・接続中の公開曲サービス'}${Object.keys(state.errors).length?' · 一部を取得できません':''}`;
+const searchScopeText=state=>[state.filtered?'絞り込み中':'',Object.keys(state.errors).length?'一部を取得できません':''].filter(Boolean).join(' · ');
 let searchGroups = [];
 let searchGroupFilter = "all";
 let searchLastQuery = "";
@@ -11803,24 +12492,27 @@ const toolbarSearchBinding = bindSearchInput(toolbarSearchInput, {
 mainSearchBindings.push(toolbarSearchBinding);
 let savedSearchStorage = null;
 try { savedSearchStorage = window.localStorage; } catch {}
+async function applySavedSearchValue(value, stillCurrent) {
+  if (!stillCurrent()) return false;
+  for (const binding of mainSearchBindings) { if (!stillCurrent()) return false; binding.cancel(); }
+  if (!stillCurrent()) return false; mainSearchFilters.setValue({ filters: value.filters, order: value.order });
+  if (!stillCurrent()) return false; document.querySelector('#search-query').value = value.query;
+  if (!stillCurrent()) return false; document.querySelector('#toolbar-search-input').value = value.query;
+  if (!stillCurrent()) return false;
+  const searching = submitMainSearch(value.query, { filters: value.filters, order: value.order });
+  if (!stillCurrent()) return false; searchGroupFilter = value.group; renderSearchTabs(); renderSearchResults();
+  await searching;
+  if (!stillCurrent()) return false;
+  return !Object.keys(mainSearch.snapshot().errors ?? {}).length;
+}
 if (!startupTool) {
   savedSearchPanel = createSavedSearches({
     document, storage: savedSearchStorage, getScope: savedSearchScopeSnapshot,
     getValue: () => ({ query: document.querySelector('#search-query').value, group: searchGroupFilter, ...mainSearchFilters.value() }),
     isCurrent: () => currentView === 'search',
-    apply: async (value, stillCurrent) => {
-      if (!stillCurrent()) return false;
-      for (const binding of mainSearchBindings) { if (!stillCurrent()) return false; binding.cancel(); }
-      if (!stillCurrent()) return false; mainSearchFilters.setValue({ filters: value.filters, order: value.order });
-      if (!stillCurrent()) return false; document.querySelector('#search-query').value = value.query;
-      if (!stillCurrent()) return false; document.querySelector('#toolbar-search-input').value = value.query;
-      if (!stillCurrent()) return false;
-      const searching = submitMainSearch(value.query, { filters: value.filters, order: value.order });
-      if (!stillCurrent()) return false; searchGroupFilter = value.group; renderSearchTabs(); renderSearchResults();
-      await searching;
-      if (!stillCurrent()) return false;
-      return !Object.keys(mainSearch.snapshot().errors ?? {}).length;
-    },
+    apply: applySavedSearchValue,
+    onSave: (name, value) => void getAccountSearches().save(name, value),
+    onRemove: (value) => void getAccountSearches().unsave(value),
   });
   document.querySelector('#search-filter-host').append(savedSearchPanel.element);
   if (currentView === 'search') void refreshSavedSearchScope();
@@ -11853,6 +12545,11 @@ if (mediaP2pSettings) mediaP2pHost.append(mediaP2pSettings.element);
 const localTranslateHost = document.querySelector("#settings-local-translate");
 const localTranslateSettings = localTranslateHost ? renderTranslateSettings({ doc: document, root: localTranslateHost, invoke }) : null;
 void localTranslateSettings?.ready?.catch?.(() => undefined);
+// 権限の窓を開くたび、任意の設定を使っているときだけ「詳しい設定」を開いた状態にする。
+{ const advanced = document.querySelector("#pi-work-advanced"), permChip = document.querySelector("#pi-work-perm-chip");
+  if (advanced && permChip) permChip.addEventListener("click", () => { advanced.open = advancedInUse(document); }); }
+// 訳せる手段が無い間は、投稿や記事の翻訳ボタンを出さない。設定で入れた・外したらすぐ追従する。
+if (!startupTool) watchTranslateAvailability({ doc: document, invoke, settingsRoot: localTranslateHost });
 const safeStorage = (() => { try { return window.localStorage; } catch { return null; } })();
 // APIの窓口（api-market-view.mjs、patch-notes-api-market.md）。公開の一覧は自分の写しを持ち、開示の同意は AI の選び手と同じ鍵。
 let apiMarketListings = [];
@@ -11860,6 +12557,21 @@ const apiMarketController = createMarketController({ storage: safeStorage, getLi
 const apiMarketView = createApiMarketView({
   document, host: document.querySelector("#market-api"), getListings: () => apiMarketListings, market: apiMarketController,
   openExternal: (url) => void invoke("open_external", { url }).catch(() => undefined),
+  // AI 以外の窓口：この端末から直接1回呼ぶ。支払いの確認と署名は Rust 側（byok/market.rs）。
+  request: (listing, call) => invoke("api_market_request", { listing: nativeListing(listing), ...call }),
+  plans: {
+    status: (listing) => invoke("market_plans", { listing: nativeListing(listing) }),
+    open: (listing, depositAtomic) => invoke("market_channel_open", { listing: nativeListing(listing), depositAtomic }),
+    requestClose: (listing) => invoke("market_channel_request_close", { listing: nativeListing(listing) }),
+    withdraw: (listing) => invoke("market_channel_withdraw", { listing: nativeListing(listing) }),
+    subscribe: (listing, path, payAgain) => invoke("market_monthly_subscribe", { listing: nativeListing(listing), path, payAgain }),
+  },
+  // マイ API：買ったもの（月額・前払い・今月の支出）と、提供しているものの受け取り（byok/market_mine.rs）。
+  mine: {
+    load: (listings) => invoke("market_mine", { listings: listings.map(nativeListing) }),
+    collect: (listing) => invoke("market_collect", { listing: nativeListing(listing) }),
+  },
+  onPage: (page) => marketView.tree?.select?.(apiTreeRoute(page)),
   // 種別 ai だけ、開示に同意した後に、この窓口を選んだ状態で AI 画面を開く。
   onUse: (listing, model) => {
     document.querySelector('.nav-item[data-view="ai"]')?.click();
@@ -11869,25 +12581,58 @@ const apiMarketView = createApiMarketView({
     input.dispatchEvent(new Event("input", { bubbles: true }));
   },
 });
-const showApiMarket = () => {
-  for (const id of ["#market-shop", "#market-games", "#market-listings", "#market-seller"]) { const node = document.querySelector(id); if (node) node.hidden = true; }
+const showApiMarket = (page = "list") => {
+  for (const id of ["#market-shop", "#market-games", "#market-listings", "#market-seller", "#market-p2p"]) { const node = document.querySelector(id); if (node) node.hidden = true; }
   document.querySelector("#market-api").hidden = false;
-  apiMarketView.render();
+  if (page === "purchased" || page === "sales") apiMarketView.showMine(page); else apiMarketView.showList();
   void Promise.resolve(invoke("hub_resource", { resource: "ai_market", query: "", cursor: null }))
     .then((body) => { apiMarketListings = normalizeListings(body); apiMarketView.render(); })
     .catch(() => { apiMarketListings = []; apiMarketView.render(); });
 };
+// P2P マーケット（p2p-market-view.mjs、docs/hub-p2p-market/DESIGN.md）。出品は売り手の根鍵の署名つきで端末どうしを渡り、買い手の端末が手数料0のエスクローへ直接払う。
+// 注文の控えは端末の localStorage（hub.p2pMarket.orders）だけ。支払いは毎回ウォレットの確認を通る。住所は DM の下書きに空欄で出し、打つのは本人。
+const p2pOwnActor = async () => { try { const identity = await invoke("portability_identity"); return typeof identity?.actorUrl === "string" ? identity.actorUrl : null; } catch { return null; } };
+const p2pMarketView = createP2pMarketView({
+  document, host: document.querySelector("#market-p2p"), invoke, storage: safeStorage, getActor: p2pOwnActor,
+  openDm: async ({ actor, text }) => {
+    // 売り手は完全なアクター URL で決める。決められなければ p2p_dm_unresolved を投げ（画面が既存の誤り表示を出す）、何も開かない。
+    const profileId = await resolveSellerProfileId({ actor, ownActor: await p2pOwnActor(), invoke });
+    await navigateFrom({ dataset: { view: "messages" }, childNodes: [] });
+    const opened = await openDmWith(profileId);
+    if (opened?.ok) { dmInput.value = text; dmInput.focus(); }
+  },
+});
+const showP2pMarket = (tab = "list", listing = null) => {
+  for (const id of ["#market-shop", "#market-games", "#market-listings", "#market-seller", "#market-api"]) { const node = document.querySelector(id); if (node) node.hidden = true; }
+  document.querySelector("#market-p2p").hidden = false;
+  if (listing) void p2pMarketView.openListing(listing); else p2pMarketView.show(tab);
+};
+// 紹介リンク（P2P 出品）を渡されたら、マーケットの P2P で出品を開く。紹介者はメモリだけに置く。違えば false。
+const openReferralLink = (text) => {
+  const ref = parseReferralLink(text);
+  if (!ref) return false;
+  if (currentView !== "market") document.querySelector('.nav-item[data-view="market"]')?.click();
+  showP2pMarket("list", ref);
+  marketView.tree?.select?.({ page: "p2p" });
+  return true;
+};
 const settingsPanels = {
-  appearance: createAppearanceSettings({ document, storage: safeStorage }),
+  appearance: createAppearanceSettings({ document, storage: safeStorage, osDark: () => invoke("os_prefers_dark") }),
   identity: createIdentityPanel({ document, invoke }),
   cache: createCachePanel({ document, invoke }),
-  storage: createStoragePanel({ document, invoke, openExternal: (url) => invoke("open_external", { url }) }),
+  storage: createStoragePanel({ document, invoke, openExternal: (url) => openHubPage(url) }),
   browser: createBrowserPanel({ document, invoke, storage: safeStorage, onWebSearchChange: () => window.dispatchEvent(new Event("hub-web-search-changed")) }),
   ai: createAiConnectionsPanel({ document, invoke, storage: safeStorage, listen: window.__TAURI__?.event?.listen ? (name, callback) => window.__TAURI__.event.listen(name, callback) : null }),
   about: createAboutPanel({ document, invoke, getVersion: () => window.__TAURI__.app.getVersion() }),
 };
 // 言語は「表示」の先頭の行（i18n.mjs）。
-settingsPanels.appearance.element.prepend(createLanguageSetting({ document, i18n: hubI18n }));
+settingsPanels.appearance.element.prepend(createLanguageRow({ document, i18n: hubI18n }).element);
+// 言語のチップは上の帯にも置く。どの画面からでも チップ → 言語 の2回で切り替わる（2026-12-03）。
+// 上の帯は接続するHub（2026-12-07）。言語は 設定 > 外観 の先頭。
+document.querySelector("#toolbar-hub")?.append(createHubSwitch({ document, network: hubNetwork, onPicked: () => { if (currentView !== "feed") showView("feed"); },
+  // P2P は場の選び方：マーケットのP2Pを開く（旧・左の木の「P2P」の行）。
+  onP2p: () => { if (currentView !== "market") document.querySelector('.nav-item[data-view="market"]')?.click(); showP2pMarket("list"); },
+  p2pActive: () => currentView === "market" && document.querySelector("#market-p2p")?.hidden === false }).element);
 for (const [id, panel] of [["appearance", settingsPanels.appearance], ["identity", settingsPanels.identity], ["cache", settingsPanels.cache], ["browser", settingsPanels.browser], ["ai", settingsPanels.ai], ["about", settingsPanels.about]]) {
   document.querySelector(`#settings-${id}`)?.append(panel.element);
 }
@@ -11897,6 +12642,21 @@ document.querySelector("#settings-local-data")?.append(createLocalDataPanel({
   document, invoke,
   openWallet: () => document.querySelector('[data-settings-panel="wallet"] .open-view[data-open-view="wallet"]')?.click(),
 }).element);
+// 翻訳と Web 検索の鍵も AI の設定に置く。作業記録の一括削除はいつも最後。
+document.querySelector("#settings-ai")?.append(...["#settings-ai-translate", "#settings-ai-web-search"].map((id) => document.querySelector(id)).filter(Boolean));
+const aiUsagePanel = createAiUsagePanel({ document, invoke });
+document.querySelector("#settings-ai")?.append(aiUsagePanel.element);
+const walletAutoApprove = createAutoApprovePanel({ document, invoke });
+document.querySelector("#settings-ai")?.append(walletAutoApprove.element);
+Promise.resolve(invoke("harness_market_released")).then((released) => { walletAutoApprove.show(released === true); if (released === true) void walletAutoApprove.refresh(); }).catch(() => undefined);
+// AIの財布：スイッチ・アドレス・上限。資金は財布の普通の送金で入れる（アドレスをコピーして財布を開く）。
+const aiWalletPanel = createAiWalletPanel({
+  document, invoke,
+  copy: (text) => navigator.clipboard.writeText(text),
+  onSend: (address) => { void navigator.clipboard.writeText(address).catch(() => undefined); document.querySelector('[data-settings-panel="wallet"] .open-view[data-open-view="wallet"]')?.click(); },
+});
+document.querySelector("#settings-ai")?.append(aiWalletPanel.element);
+Promise.resolve(invoke("harness_market_released")).then((released) => { if (released === true) void aiWalletPanel.refresh(); else aiWalletPanel.element.hidden = true; }).catch(() => { aiWalletPanel.element.hidden = true; });
 document.querySelector("#settings-ai")?.append(createAiRecordsPanel({
   document, invoke, onDeleted: () => document.dispatchEvent(new CustomEvent("hub-ai-records-deleted")),
 }).element);
@@ -11904,12 +12664,19 @@ const settingsNav = createSettingsNav({
   document,
   onSelect: (section) => {
     if (section === "notifications" || section === "privacy") void loadSettingsPanel();
-    if (section === "device") { void localTranslateSettings?.redraw?.().catch(() => undefined); void mediaP2pSettings?.refresh(); void settingsPanels.cache.refresh(); void settingsPanels.storage.refresh(); }
+    if (section === "device") { void mediaP2pSettings?.refresh(); void settingsPanels.cache.refresh(); void settingsPanels.storage.refresh(); }
     if (section === "advanced") { void settingsPanels.identity.refresh(); void settingsPanels.about.refresh(); }
     if (section === "browser") void settingsPanels.browser.refresh();
-    if (section === "ai") void settingsPanels.ai.refresh();
+    if (section === "ai") { void settingsPanels.ai.refresh(); void localTranslateSettings?.redraw?.().catch(() => undefined); void aiUsagePanel.refresh(); if (!aiWalletPanel.element.hidden) void aiWalletPanel.refresh(); }
   },
 });
+// 作業の画面の「＋ 接続を追加」は、設定の AI を開く（接続の追加はそこ1か所）。
+async function openAiConnectionSettings() {
+  await navigateFrom({ dataset: { view: "settings", title: "設定" }, childNodes: [] });
+  settingsNav.select("ai");
+}
+document.querySelector("#pi-work-connection-add")?.addEventListener("click", openAiConnectionSettings);
+document.querySelector("#pi-work-noconn-add")?.addEventListener("click", openAiConnectionSettings);
 document.addEventListener("hub-settings-section", () => { if (currentView === "settings") renderSidebarContext("settings"); });
 // 設定の検索（ラベルと説明の部分一致）。結果を押すとその節へ移り、その行を示す。
 const settingsSearchInput = document.querySelector("#settings-search");
@@ -11944,6 +12711,37 @@ const NOTIFICATION_PREF_HINTS = {
     return settingRow(document, { label: `${label}の通知`, desc: NOTIFICATION_PREF_HINTS[key], control: input, keywords: "通知 お知らせ", key: `notify-${key}` });
   }));
 })();
+// Windows の通知（端末ごとの設定・既定は入）。判断は windows-toast.mjs、中身は Rust が件数だけで作る。
+const windowsToastGate = createToastGate({
+  isEnabled: () => readToastEnabled(localStorage),
+  isWindowActive: () => document.visibilityState === "visible" && document.hasFocus(),
+  show: (kind, count) => invoke("windows_toast_show", { kind, count }),
+});
+(() => {
+  const box = document.querySelector("#settings-notifications");
+  if (box) {
+    const input = document.createElement("input");
+    input.type = "checkbox";
+    input.setAttribute("role", "switch");
+    input.checked = readToastEnabled(localStorage);
+    input.addEventListener("change", () => { writeToastEnabled(localStorage, input.checked); windowsToastGate.reset(); });
+    box.prepend(settingRow(document, { label: "Windows の通知", control: input, keywords: "通知 トースト Windows", key: "notify-windows-toast" }));
+  }
+  if (startupTool || !window.__TAURI__?.event?.listen) return;
+  for (const name of ["hub-account-changed", "hub-origin-changed"]) window.addEventListener(name, () => windowsToastGate.reset());
+  void window.__TAURI__.event.listen("hub-toast-activated", (event) => {
+    const view = toastTargetView(event.payload);
+    if (view) void navigateFrom({ dataset: { view }, childNodes: [] });
+  });
+  const tick = async () => {
+    if (!readToastEnabled(localStorage)) { windowsToastGate.reset(); return; }
+    const snapshot = homeAccountSnapshot();
+    if (snapshot.state !== "registered") { windowsToastGate.reset(); return; }
+    await pollToastCounts({ gate: windowsToastGate, load: () => invoke("hub_client", { name: "me_summary" }), isCurrent: () => homeAccountCurrent(snapshot) });
+  };
+  setInterval(() => void tick(), TOAST_POLL_MS);
+  setTimeout(() => void tick(), 5000);
+})();
 const settingsStates = () => [document.querySelector("#settings-state"), document.querySelector("#settings-state-safety")].filter(Boolean);
 const settingsSaves = () => [document.querySelector("#settings-save"), document.querySelector("#settings-save-safety")].filter(Boolean);
 function setSettingsState(text, warning = false) {
@@ -11951,6 +12749,7 @@ function setSettingsState(text, warning = false) {
 }
 let settingsLoaded = false;
 async function loadSettingsPanel() {
+  void refreshDmSettings();
   if (settingsLoaded) return;
   for (const save of settingsSaves()) save.disabled = true;
   try {
@@ -11959,15 +12758,42 @@ async function loadSettingsPanel() {
       input.checked = Boolean(data?.notifications?.[input.dataset.prefKey]);
       input.disabled = false;
     }
-    document.querySelector("#settings-dm").value = data?.directMessages ?? "mutuals";
     document.querySelector("#settings-muted").value = (data?.contentSafety?.terms ?? []).join("\n");
     document.querySelector("#settings-sensitive").checked = Boolean(data?.contentSafety?.showSensitive);
+    rankChoiceState.choice = normalizeRankChoice(data?.rankingChoice);
+    rankChoiceMounts.settings = mountRankChoice(document.querySelector("#settings-rank-choice"), { choice: rankChoiceState.choice, onChange: saveRankChoice });
     setSettingsState("");
     settingsLoaded = true;
     for (const save of settingsSaves()) save.disabled = false;
   } catch (error) {
     setSettingsState(accountNeeded(error) ? "Desktopを接続すると設定できます。" : friendlyError(error), !accountNeeded(error));
   }
+}
+
+// 並べ方の選択。サーバー（プロフィール）が保存する。設定画面とフィードの上の帯は同じ値を見る。
+async function saveRankChoice(choice) {
+  rankChoiceState.choice = normalizeRankChoice(choice);
+  for (const mount of Object.values(rankChoiceMounts)) mount?.set(rankChoiceState.choice);
+  try {
+    await invoke("hub_client_action", { action: "update_settings", options: { rankingChoice: rankChoiceOptions(rankChoiceState.choice) } });
+    if (currentView === "feed" && socialMode === "legacy" && (feedScope === "recommended" || feedScope === "popular")) void loadFeed();
+  } catch (error) {
+    setSettingsState(friendlyError(error), true);
+  }
+}
+function syncFeedRankChoice() {
+  const root = document.querySelector("#feed-rank-choice");
+  if (!root) return;
+  const applies = socialMode === "legacy" && (feedScope === "recommended" || feedScope === "popular");
+  if (!applies) { root.hidden = true; return; }
+  if (rankChoiceState.loaded) { root.hidden = !rankChoiceMounts.feed; return; }
+  if (rankChoiceState.loading) return;
+  rankChoiceState.loading = true;
+  void Promise.resolve(invoke("hub_client", { name: "settings" })).then((data) => {
+    rankChoiceState.choice = normalizeRankChoice(data?.rankingChoice);
+    rankChoiceMounts.feed = mountRankChoice(root, { choice: rankChoiceState.choice, onChange: saveRankChoice });
+    root.hidden = false;
+  }).catch(() => { root.hidden = true; }).finally(() => { rankChoiceState.loaded = true; rankChoiceState.loading = false; });
 }
 
 // 通知とプライバシーは同じ設定を一度に保存する。どちらの保存ボタンからでも、全部を送る。
@@ -11983,7 +12809,6 @@ const saveSettings = async () => {
       action: "update_settings",
       options: {
         notifications,
-        directMessages: document.querySelector("#settings-dm").value,
         mutedTerms: document.querySelector("#settings-muted").value.split("\n").map((s) => s.trim()).filter(Boolean),
         showSensitive: document.querySelector("#settings-sensitive").checked,
       },
@@ -12022,7 +12847,7 @@ const aiPayPanel = document.querySelector("#ai-pay-panel");
 const aiPayOptions = document.querySelector("#ai-pay-options");
 const aiResult = document.querySelector("#ai-result");
 // 有料実行は既定で無効（所有者決定 2026-10-15）。カードは index.html で hidden。
-if (AI_PAID_EXECUTION) document.querySelector("#ai-tools").hidden = false;
+if (JKAMMA_AI_WORKER_SALES) document.querySelector("#ai-tools").hidden = false;
 
 function aiToolKind() {
   const tool = aiTools.catalog?.tools?.find((item) => item.id === aiToolSelect.value);
@@ -12138,7 +12963,7 @@ function aiRenderPay(required, params) {
 }
 
 async function aiPay(entry, display, params, description) {
-  if (!AI_PAID_EXECUTION) return;
+  if (!JKAMMA_AI_WORKER_SALES) return;
   aiSetState(aiRunState, "署名の確認を待っています…");
   const outcome = await invoke("ai_pay_and_call", {
     ...params,
@@ -12166,7 +12991,7 @@ function aiHandleOutcome(outcome, params) {
 }
 
 document.querySelector("#ai-catalog-load").onclick = async () => {
-  if (!AI_PAID_EXECUTION) return;
+  if (!JKAMMA_AI_WORKER_SALES) return;
   aiSetState(aiCatalogState, "読み込み中…");
   const catalog = await invoke("ai_catalog").catch((error) => ({ error: friendlyError(error) }));
   if (!catalog || catalog.error || !Array.isArray(catalog.tools)) {
@@ -12207,7 +13032,7 @@ aiPrompt.oninput = () => { aiRunButton.disabled = !aiPrompt.value.trim() || !aiT
 aiProviderSelect.onchange = () => { aiRunButton.disabled = !aiPrompt.value.trim() || !aiToolKind(); };
 
 aiRunButton.onclick = async () => {
-  if (!AI_PAID_EXECUTION) return;
+  if (!JKAMMA_AI_WORKER_SALES) return;
   const params = aiCallParams();
   if (!params) return;
   aiRunButton.disabled = true;
@@ -12253,8 +13078,11 @@ function renderBrowserExternalOutcome(operation, transition) {
   };
   browserHint.replaceChildren(message,check);browserHint.hidden=false;
 }
-async function enterBrowser(url, history = {}) {
-  const external=url!==undefined&&url!==null&&currentView!=='browser';
+// Hub web pages (this Hub or another Hub) open in a focused in-app tab in the separate Hub profile
+// (2026-12-12, owner-approved), not in the OS browser. Rust remembers the origin and sends browser-open-request.
+function openHubPage(url) { return invoke("browser_open_hub", { url }); }
+async function enterBrowser(url, history = {}, { hub = false } = {}) {
+  const external=!hub&&url!==undefined&&url!==null&&currentView!=='browser';
   const transition = ++browserTransition;
   for (const control of document.querySelectorAll(".nav-item.on, .mobile-nav-item.on")) control.classList.remove("on");
   document.querySelector('.nav-item[data-view="browser"]')?.classList.add("on");
@@ -12336,12 +13164,12 @@ if (!startupTool) {
     if (Number.isSafeInteger(requestId) && requestId > 0) void invoke("desktop_control_metrics_report", { requestId, snapshot: controlMetrics.snapshot() }).catch(() => {});
   });
   // emit_to(MAIN_LABEL) はバーwebviewにも届くので、アプリ本体側だけが応答する。
-  await window.__TAURI__.event.listen("browser-open-request", (event) => void enterBrowser(event.payload?.url));
+  // Hub の URL は内蔵ブラウザで開かない。P2P 出品の紹介リンクだけは、P2P マーケットの出品として開く。
+  await window.__TAURI__.event.listen("browser-open-request", (event) => { const url = event.payload?.url; if (event.payload?.hub === true && typeof url === "string") return void enterBrowser(url, {}, { hub: true }); if (typeof url === "string" && openReferralLink(url)) return; void enterBrowser(url); });
   await window.__TAURI__.event.listen("browser-closed", () => {
     if (browserActive) navigateFrom({ dataset: { view: "home" }, childNodes: [] });
   });
-  // Web版Hub宛の遷移はRust側で止まる。開けなかったURLだけ覚えておき、
-  // 「既定のブラウザで開く」へ渡す。
+  // 右列はHubを表示しない。止めたURLだけ覚えておき、Hubのタブ（専用プロファイル）で開く。
   const blocked = document.querySelector("#browser-blocked");
   const blockedOpen = document.querySelector("#browser-blocked-open");
   let blockedUrl = null;
@@ -12351,7 +13179,7 @@ if (!startupTool) {
   });
   if (blockedOpen) {
     blockedOpen.onclick = () => {
-      if (blockedUrl) void invoke("open_external", { url: blockedUrl }).catch(() => undefined);
+      if (blockedUrl) void openHubPage(blockedUrl).catch(() => undefined);
     };
   }
 }
@@ -12422,9 +13250,6 @@ const feed = {
   list: document.querySelector("#feed-list")
 };
 let feedLoadFailed = false;
-// Web /v2 のフィードと同じ並びを既定にする——違う既定だと、
-// 同じハブを開いても違う投稿が並ぶ。
-let feedScope = "recommended";
 
 // アバターや投稿画像の src を Hub 起点へ揃える。hubOrigin は非同期で
 // 届くので、相対URLは届いてから確定する。
@@ -12684,7 +13509,7 @@ function postCard(post, { primaryDetail = false, replyProfile = null, onOpen = n
     showNotice("この画面はアプリ版ではまだ開けません。");
   };
   if (authorHandle) {
-    authorLink.onclick = (event) => { event.stopPropagation(); void openHubPath(`/v2/profile/${encodeURIComponent(authorHandle)}`); };
+    authorLink.onclick = (event) => { event.stopPropagation(); void openHubPath(`/profile/${encodeURIComponent(authorHandle)}`); };
   }
 
   // 引用・リポスト・返信元の札。Webの投稿カードと同じものを出す——
@@ -12726,8 +13551,9 @@ function postCard(post, { primaryDetail = false, replyProfile = null, onOpen = n
   body.className = "post-body";
   const paintBody = () => {
     body.textContent = post.body;
-    renderContentReferenceLinks(body,post.body,{isCurrent:linksCurrent,open:(reference,event)=>{const anchor=event.currentTarget;return openSharedContentReference(reference.href,()=>linksCurrent()&&body.isConnected&&body.contains(anchor),event);},compact:true,openUrl:(href,event)=>{const hubHost=/^(hub\.jkamma\.com|localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(href).hostname);const outside=event?.ctrlKey||event?.metaKey||event?.shiftKey||event?.button===1;const go=()=>outside?void invoke("open_external",{url:href}).catch(()=>undefined):void enterBrowser(href);if(hubHost)return void invoke("open_external",{url:href}).catch(()=>undefined);confirmLeave(document,event?.currentTarget,href,{open:go,hubHosts:["hub.jkamma.com"]});}});
+    renderContentReferenceLinks(body,post.body,{isCurrent:linksCurrent,open:(reference,event)=>{const anchor=event.currentTarget;return openSharedContentReference(reference.href,()=>linksCurrent()&&body.isConnected&&body.contains(anchor),event);},compact:true,openUrl:(href,event)=>{if(openReferralLink(href))return;const hubHost=/^(hub\.jkamma\.com|localhost|127\.0\.0\.1|\[::1\])$/.test(new URL(href).hostname);const outside=event?.ctrlKey||event?.metaKey||event?.shiftKey||event?.button===1;const go=()=>outside?void invoke("open_external",{url:href}).catch(()=>undefined):void enterBrowser(href);if(hubHost)return void openHubPage(href).catch(()=>undefined);confirmLeave(document,event?.currentTarget,href,{open:go,hubHosts:["hub.jkamma.com"]});}});
     decoratePostLinks(body);
+    { const ad = adBadgeFor(document, post.body); if (ad) { body.prepend(ad); markSponsoredLinks(body); } }
   };
   paintBody();
 
@@ -12764,7 +13590,7 @@ function postCard(post, { primaryDetail = false, replyProfile = null, onOpen = n
       chip.type = "button";
       chip.className = "post-tag";
       chip.textContent = `#${tag}`;
-      chip.onclick = (event) => { event.stopPropagation(); void openHubPath(`/v2/tag/${encodeURIComponent(tag)}`); };
+      chip.onclick = (event) => { event.stopPropagation(); void openHubPath(`/tag/${encodeURIComponent(tag)}`); };
       tags.append(chip);
     }
   }
@@ -12793,27 +13619,14 @@ function postCard(post, { primaryDetail = false, replyProfile = null, onOpen = n
     return button;
   };
   const replyBtn = actionButton("reply", "返信");
+  // 2026-12-08: リポストは1回押すだけ（もう一度で取り消し）。引用は隣の独立したボタン。
   const repostBtn = actionButton("repost", "リポスト");
-  const repostWrap = document.createElement("div");
-  repostWrap.className = "post-repost-wrap";
-  const repostMenu = document.createElement("div");
-  repostMenu.className = "post-repost-menu";
-  repostMenu.setAttribute("role", "menu");
-  repostMenu.hidden = true;
-  const repostOption = document.createElement("button");
-  repostOption.type = "button";
-  repostOption.setAttribute("role", "menuitem");
-  const quoteOption = document.createElement("button");
-  quoteOption.type = "button";
-  quoteOption.setAttribute("role", "menuitem");
-  quoteOption.textContent = "引用";
-  repostMenu.append(repostOption, quoteOption);
-  repostWrap.append(repostBtn, repostMenu);
+  const quoteBtn = actionButton("quote", "引用");
   const likeBtn = actionButton("heart", "いいね", state.liked);
   const bookmarkBtn = actionButton("bookmark", "ブックマーク", state.bookmarked);
   const shareBtn = actionButton("share", "共有");
   // 2026-11-05 所有者「インスタグラムの並びの方がいいかも」：左に いいね・返信・リポスト・共有、右端に保存。
-  actions.append(likeBtn, replyBtn, repostWrap, shareBtn, bookmarkBtn);
+  actions.append(likeBtn, replyBtn, repostBtn, quoteBtn, shareBtn, bookmarkBtn);
   // 並びは 本文 → 画像 → 引用・リポスト元の札（札は本文の後ろ）。
   content.append(head);
   // 返信の行の「返信先 @handle」。ハブが親のハンドルを付けたときだけ（親が非表示・匿名なら付かない）。
@@ -12825,7 +13638,7 @@ function postCard(post, { primaryDetail = false, replyProfile = null, onOpen = n
     const target = document.createElement("a");
     target.href = "#";
     target.textContent = `@${replyToHandle}`;
-    target.onclick = (event) => { event.preventDefault(); event.stopPropagation(); void openHubPath(`/v2/profile/${encodeURIComponent(replyToHandle)}`); };
+    target.onclick = (event) => { event.preventDefault(); event.stopPropagation(); void openHubPath(`/profile/${encodeURIComponent(replyToHandle)}`); };
     replyTo.append(target);
     content.append(replyTo);
   }
@@ -12873,10 +13686,8 @@ function postCard(post, { primaryDetail = false, replyProfile = null, onOpen = n
     repostBtn.querySelector(".post-action-count").textContent = state.repostCount || "";
     repostBtn.classList.toggle("is-reposted", Boolean(state.repostId));
     repostBtn.querySelector("svg").outerHTML = icon("repost");
-    const repostLabel = state.repostId ? "リポストを取り消す" : "リポスト";
-    repostBtn.title = repostLabel;
-    repostBtn.setAttribute("aria-label", "リポストの操作");
-    repostOption.textContent = repostLabel;
+    repostBtn.title = state.repostId ? "リポストを取り消す" : "リポスト";
+    repostBtn.setAttribute("aria-pressed", String(Boolean(state.repostId)));
     likeBtn.querySelector(".post-action-count").textContent = state.likeCount || "";
     likeBtn.classList.toggle("is-liked", state.liked);
     likeBtn.querySelector("svg").outerHTML = icon("heart", state.liked);
@@ -12967,22 +13778,8 @@ function postCard(post, { primaryDetail = false, replyProfile = null, onOpen = n
     paintActions();
     void flushLike();
   };
-  const closeRepostMenu = () => {
-    repostMenu.hidden = true;
-    repostBtn.setAttribute("aria-expanded", "false");
-  };
-  repostBtn.setAttribute("aria-haspopup", "menu");
-  repostBtn.setAttribute("aria-expanded", "false");
   repostBtn.onclick = (event) => {
     event.stopPropagation();
-    repostMenu.hidden = !repostMenu.hidden;
-    repostBtn.setAttribute("aria-expanded", String(!repostMenu.hidden));
-    if (!repostMenu.hidden) repostOption.focus();
-  };
-  repostMenu.onclick = (event) => event.stopPropagation();
-  repostOption.onclick = (event) => {
-    event.stopPropagation();
-    closeRepostMenu();
     if (state.pending) return;
     const before = { repostId: state.repostId, repostCount: state.repostCount };
     if (state.repostId) {
@@ -13007,22 +13804,22 @@ function postCard(post, { primaryDetail = false, replyProfile = null, onOpen = n
   shareBtn.onclick = async (event) => {
     event.stopPropagation();
     const origin = hubOrigin ?? (await invoke("hub_origin").catch(() => null));
-    const url = origin ? `${origin}/v2/posts/${encodeURIComponent(post.id)}` : "";
+    const url = origin ? `${origin}/posts/${encodeURIComponent(post.id)}` : "";
     if (!url) return;
     try {
       await navigator.clipboard.writeText(url);
       shareBtn.classList.add("is-done");
       setTimeout(() => shareBtn.classList.remove("is-done"), 1600);
     } catch {
-      // コピーが通らない環境では既定ブラウザで投稿ページを開く——行き先は同じ。
-      await invoke("open_external", { url }).catch(() => undefined);
+      // コピーが通らない環境では投稿ページをHubのタブで開く——行き先は同じ。
+      await openHubPage(url).catch(() => undefined);
     }
   };
 
   const quoteBox = document.createElement("form");
   quoteBox.className = "post-quote-compose";
   quoteBox.hidden = true;
-  quoteBox.innerHTML = `<label class="post-quote-prompt">コメントを付けて引用<textarea maxlength="500" rows="3" placeholder="コメントを書く"></textarea></label><div class="post-quote-target"><strong></strong><p></p></div><div class="post-quote-bar"><span class="post-quote-note" aria-live="polite"></span><button class="ghost post-quote-cancel" type="button">キャンセル</button><button class="approve post-quote-submit" type="submit" disabled>引用して投稿</button></div>`;
+  quoteBox.innerHTML = `<textarea maxlength="500" rows="3" aria-label="引用の本文"></textarea><div class="post-quote-target"><strong></strong><p></p></div><div class="post-quote-bar"><span class="post-quote-note" aria-live="polite"></span><button class="ghost post-quote-cancel" type="button">キャンセル</button><button class="approve post-quote-submit" type="submit" disabled>引用して投稿</button></div>`;
   quoteBox.querySelector(".post-quote-target strong").textContent = `${post.authorName || "（名無し）"}${post.authorHandle ? ` @${post.authorHandle}` : ""}`;
   quoteBox.querySelector(".post-quote-target p").textContent = post.body || (post.referenced ? `${post.referenced.title || "元の投稿"}: ${post.referenced.body || "本文なし"}` : post.images?.length ? "画像を含む投稿" : "本文のない投稿");
   const quoteText = quoteBox.querySelector("textarea");
@@ -13038,7 +13835,8 @@ function postCard(post, { primaryDetail = false, replyProfile = null, onOpen = n
     quoteText.value = "";
     quoteNote.textContent = "";
     quoteSubmit.disabled = true;
-    repostBtn.focus();
+    quoteBtn.setAttribute("aria-expanded", "false");
+    quoteBtn.focus();
   };
   quoteBox.onsubmit = async (event) => {
     event.preventDefault();
@@ -13051,6 +13849,7 @@ function postCard(post, { primaryDetail = false, replyProfile = null, onOpen = n
       await invoke("hub_client_action", { action: "quote_post", target: post.id, text: comment });
       state.repostCount += 1;
       quoteBox.hidden = true;
+      quoteBtn.setAttribute("aria-expanded", "false");
       quoteText.value = "";
       quoteStatus.textContent = "引用を投稿しました。";
       setTimeout(() => { quoteStatus.textContent = ""; }, 4000);
@@ -13062,9 +13861,11 @@ function postCard(post, { primaryDetail = false, replyProfile = null, onOpen = n
       paintActions();
     }
   };
-  quoteOption.onclick = (event) => {
+  quoteBtn.setAttribute("aria-expanded", "false");
+  quoteBtn.onclick = (event) => {
     event.stopPropagation();
-    closeRepostMenu();
+    if (!quoteBox.hidden) { quoteBox.querySelector(".post-quote-cancel").click(); return; }
+    quoteBtn.setAttribute("aria-expanded", "true");
     quoteBox.hidden = false;
     replyBox.hidden = true;
     replyBtn.setAttribute("aria-expanded", "false");
@@ -13107,7 +13908,7 @@ function postCard(post, { primaryDetail = false, replyProfile = null, onOpen = n
     event.stopPropagation();
     replyBox.hidden = !replyBox.hidden;
     replyBtn.setAttribute("aria-expanded", String(!replyBox.hidden));
-    if (!replyBox.hidden) { quoteBox.hidden = true; closeRepostMenu(); replyText.focus(); }
+    if (!replyBox.hidden) { quoteBox.hidden = true; quoteBtn.setAttribute("aria-expanded", "false"); replyText.focus(); }
   };
   content.append(quoteStatus, quoteBox, replyBox);
   card.append(avatar, content);
@@ -13124,7 +13925,7 @@ function postCard(post, { primaryDetail = false, replyProfile = null, onOpen = n
     copyLink: () => shareBtn.click(),
     openWeb: async () => {
       const origin = hubOrigin ?? (await invoke("hub_origin").catch(() => null));
-      if (origin) await invoke("open_external", { url: `${origin}/v2/posts/${encodeURIComponent(post.id)}` }).catch(() => undefined);
+      if (origin) await openHubPage(`${origin}/posts/${encodeURIComponent(post.id)}`).catch(() => undefined);
     },
   };
   return card;
@@ -13243,6 +14044,7 @@ function fuseSocialSources(status){
  rows.sort((a,b)=>b.date-a.date);list.append(...rows.map(row=>row.node));
  for(const button of socialBar.children)button.setAttribute("aria-current",button.dataset.socialFilter?button.dataset.socialFilter===socialFilter?"page":"false":button.dataset.socialScope===socialScope?"page":"false");
 }
+const peerPosts=createPeerPosts({document,invoke,formatTime:iso=>relTime(iso)});
 socialStreamController=createSocialStream({document,invoke,getContext:()=>socialVerifiedContext?{...socialVerifiedContext,filter:socialFilter,scope:socialScope}:null,isCurrent:()=>currentView==="feed"&&socialMode==="mixed",renderPost:postCard,formatTime:relTime,onOpenThread:item=>openDetail("thread",[item.id],{title:item.title}),onOpenCommunityPost:item=>openDetail("community",[item.communityId],{title:item.communityName,targetSelection:{messageId:item.id}}),onStatus:fuseSocialSources});
 async function loadMixedSocialFeed(){
  mixedPublicationUpdates?.dispose();mixedPublicationUpdates=null;
@@ -13250,6 +14052,9 @@ async function loadMixedSocialFeed(){
  const revision=++feedLoadRevision,snapshot=homeAccountSnapshot(),filter=socialFilter,scope=socialScope;
  const current=()=>revision===feedLoadRevision&&homeAccountCurrent(snapshot)&&currentView==="feed"&&socialMode==="mixed"&&filter===socialFilter&&scope===socialScope;
  feedMore.hidden=feedFresh.hidden=true;feed.state.textContent="タイムラインを読み込んでいます…";
+ // Hub が届かない・遅いとき、フォロー中の作者の公開投稿を仲間の端末から集めて足す（署名は Rust が確認済み。設定がオフなら何も起きない）。
+ let primaryDone,primaryFailed;const primary=new Promise((resolve,reject)=>{primaryDone=resolve;primaryFailed=reject;});primary.catch(()=>{});
+ void fillWhenOriginFails({primary,load:options=>peerPosts.load(options),current,show:(items,why)=>{const note=document.createElement("p");note.className="meta peer-post-note";note.textContent="Hubに届かないため、仲間の端末から受け取った投稿を表示しています。";feed.list.append(note,...items.map(item=>peerPosts.card(item)));if(why==="failed")feed.state.textContent="";}}).catch(()=>{});
  try{
   await hubNetwork.ready;if(!current())return;const captured=await captureHomeScope(snapshot);if(!captured||!current())throw Error("social_stream_auth_unavailable");
   let viewer=null;if(snapshot.state==="registered"){const me=await invoke("hub_client",{name:"me_summary"});if(!current()||!validHomeProfileId(me?.profile?.id)||!await confirmHomeScope(captured))throw Error("social_stream_scope_changed");viewer=me.profile.id;paintComposerAvatar(me.profile);}
@@ -13269,8 +14074,8 @@ async function loadMixedSocialFeed(){
    const federated=await invoke("hub_client",{name:"federated_feed"}).catch(()=>null);if(!current())return;
    socialExternal.push(...(federated?.items??[]).map(item=>({date:Date.parse(item.published)||0,card:()=>activityPubCard(item)})));
   }
-  fuseSocialSources(socialStreamController.status());
- }catch(error){if(!current())return;socialVerifiedContext=null;socialStreamController.invalidate();feed.state.textContent=friendlyError(error);}
+  fuseSocialSources(socialStreamController.status());primaryDone();
+ }catch(error){primaryFailed(error);if(!current())return;socialVerifiedContext=null;socialStreamController.invalidate();feed.state.textContent=friendlyError(error);}
 }
 for(const name of ["hub-account-changed","hub-origin-changed"])window.addEventListener(name,()=>{socialVerifiedContext=null;socialStreamController.invalidate();socialExternal=[];socialWantedScene=null;for(const entry of toolbarTrail)delete entry.socialScene;delete detailReturn.socialScene;if(name==="hub-origin-changed"&&currentView==="feed")void loadFeed();});
 
@@ -13596,11 +14401,7 @@ document.addEventListener("keydown", (event) => {
 for (const dialog of document.querySelectorAll("dialog")) {
   dialog.addEventListener("click", (event) => {
     if (event.target !== dialog) return;
-    if (dialog.id === "wallet-confirm-dialog") {
-      document.querySelector("#wallet-confirm-deny")?.click();
-    } else {
-      dialog.close();
-    }
+    dialog.close();
   });
 }
 
@@ -13610,7 +14411,6 @@ const FEED_TAB_KEY = "hub.desktop.feedTab.v1";
 const FEED_BASE_TABS = [["recommended", "おすすめ"], ["following", "フォロー中"], ["popular", "人気"]];
 const FEED_LIST_ID = /^[A-Za-z0-9_-]{1,80}$/;
 const feedTabLists = { epoch: null, items: [], loading: false };
-let feedListId = null;
 const feedTabKey = () => feedScope === "list" && feedListId ? `list:${feedListId}` : feedScope;
 try {
   const saved = localStorage.getItem(FEED_TAB_KEY) ?? "";
@@ -13651,6 +14451,7 @@ function renderFeedTabs() {
   const title = document.querySelector("#view-feed .page-title");
   if (title) title.textContent = { thread: "スレッド", community: "コミュニティ" }[kind] ?? "タイムライン";
   if (["post", "all"].includes(kind)) loadFeedTabLists();
+  if (typeof syncFeedRankChoice === "function") syncFeedRankChoice();
 }
 function selectFeedTab(key) {
   if (currentView === "feed" && socialMode === "legacy" && key === feedTabKey() && typeof feedLive !== "undefined" && feedLive) { void feedLive?.refreshNow(); return; }
@@ -14077,10 +14878,8 @@ const ERROR_TEXT = {
   wallet_method_unsupported: "この操作には対応していません",
   wallet_params_invalid: "指定が正しくありません",
   gas_estimate_failed: "手数料を見積もれませんでした。残高を確認してください",
-  mail_link_required: "メールはWeb版で有効化してから使えます",
   desktop_account_signed_out: "Desktopを接続してください",
   desktop_account_not_registered: "Desktopを接続してください",
-  mailbox_required: "先にメールアドレスを作成してください",
   address_unavailable: "このアドレスは使用されています",
   invalid_local_part: "アドレスの形が正しくありません",
   invalid_action: "その操作には対応していません",
@@ -14099,7 +14898,6 @@ const ERROR_TEXT = {
   request_too_large: "内容が大きすぎます",
   invalid_json: "送信内容の形式が正しくありません",
   assertion_replayed: "認証票を取り直します。もう一度試してください",
-  mail_request_failed: "メールを読み込めませんでした",
   internal_error: "内部エラーが起きました",
   not_found: "見つかりませんでした",
   credential_store_unavailable: "この端末の保管庫を使えません",
@@ -14347,31 +15145,13 @@ async function loadHomeExtras(parentScope = null) {
   });
   else notifBox.replaceChildren(railEmpty('Desktopを接続すると表示されます'));
 
-  if (captured.state === 'registered') void invoke("hub_client", { name: "conversations" }).then(async data => {
+  void invoke("dm_conversations").then(async list => {
     if (!current() || !await confirmHomeScope(captured) || !current()) return;
-    const profiles = new Map((data.profiles ?? []).map((p) => [p.id, p]));
-    const latest = new Map();
-    for (const message of data.messages ?? []) {
-      const current = latest.get(message.conversationId);
-      if (!current || message.createdAt > current.createdAt) latest.set(message.conversationId, message);
-    }
-    const items = (data.conversations ?? []).slice(0, 4);
+    const items = (Array.isArray(list) ? list : []).filter(row => row.state !== "blocked").slice(0, 4);
     msgBox.replaceChildren(...(items.length
-      ? items.map((conversation) => {
-          const peer = conversationPeer(conversation, profiles, data.currentProfileId);
-          const message = latest.get(conversation.id);
-          return railRow(
-            peer.displayName || "（名無し）",
-            message?.previewText || (message ? "（暗号化されたメッセージ）" : ""),
-            message?.createdAt,
-            homeOpen("messages"));
-        })
+      ? items.map((row) => railRow(row.displayName || row.handle || "（名無し）", row.lastText || "", row.lastAt, homeOpen("messages")))
       : [railEmpty("会話はまだありません")]));
-  }).catch(async error => {
-    if (current() && await confirmHomeScope(captured) && current()) msgBox.replaceChildren(
-      railEmpty(accountNeeded(error) ? "Desktopを接続すると表示されます" : friendlyError(error)));
-  });
-  else msgBox.replaceChildren(railEmpty('Desktopを接続すると表示されます'));
+  }).catch(() => { if (current()) msgBox.replaceChildren(railEmpty("会話を読み込めませんでした")); });
 
   const card = document.createElement("div");
   card.className = "card device-card";
@@ -14699,182 +15479,22 @@ function toggleFeedSources() {
   renderSidebarContext(currentView);
 }
 
-// --- メッセージ ---
-// 会話一覧＋選んだ会話のスレッド。開いた会話は既読にしてから本文を引き直す。
-let messagesData=null,dmController=null,dmDraftRevision=0,dmScopeKey=null,dmDraftOwner=null,dmReturnConversationId=null,dmPreserveDrafts=false,dmLoadPending=false;
-const dmDrafts=new Map();
-function saveDmDraft(){
-  if(!activeConversationId||!dmDraftOwner)return;
-  const value={text:document.querySelector('#thread-input').value,images:[...dmAttachment.images],revision:dmDraftRevision};
-  if(value.text||value.images.length)dmDrafts.set(activeConversationId,value);else dmDrafts.delete(activeConversationId);
-}
-function switchDmDraft(id){
-  if(id===activeConversationId)return;
-  saveDmDraft();activeConversationId=id;dmReturnConversationId=id;
-  const draft=dmDrafts.get(id);document.querySelector('#thread-input').value=draft?.text??'';
-  dmAttachment.replaceImages(draft?.images??[]);dmDraftRevision++;
-}
-function clearDmPrivate(){
-  const images=new Set([...dmDrafts.values()].flatMap(draft=>draft.images));for(const image of dmAttachment?.images??[])images.add(image);
-  for(const image of images)URL.revokeObjectURL(image.previewUrl);dmDrafts.clear();dmDraftOwner=null;dmReturnConversationId=null;
-  dmAttachment?.replaceImages([]);document.querySelector('#thread-input').value='';dmDraftRevision++;clearDmImageCache();
-}
+// --- メッセージ（端末どうしの DM） ---
+// Tor の onion で端末から端末へ。運営者のサーバーは本文も既読も運ばない（docs/hub-dm-p2p/DESIGN.md）。
+// 会話は peerKey で識別する。命令は dm_*、イベントは dm://message・dm://status・dm://key-changed。
+let nativeDm=null,dmSnap=null,dmScopeKey=null,dmReturnConversationId=null,dmRefreshTimer=null;
+let activeConversationId=null;
+let dmFocusedConversationId=null;
 async function getDmScope(){
   const scope=await articleEditorScope();
-  if(scope?.key!==dmScopeKey){clearDmPrivate();dmScopeKey=scope?.key??null;}
+  dmScopeKey=scope?.key??null;
   return scope;
 }
-function closeDmView(){dmFocusedConversationId=null;saveDmDraft();dmPreserveDrafts=true;try{dmController?.invalidate('view');}finally{dmPreserveDrafts=false;}}
+function closeDmView(){dmFocusedConversationId=null;dmReturnConversationId=activeConversationId;}
 
+function dmOpenErrorMark(code){return dmView.openErrorView(document,code);}
 
-function profileOf(profiles, id) {
-  return profiles.get(id) ?? { displayName: "（不明）", handle: "" };
-}
-
-function conversationPeer(conversation, profiles, selfId) {
-  const peerId = conversation.participantIds.find((id) => id !== selfId) ?? conversation.participantIds[0];
-  return profileOf(profiles, peerId);
-}
-
-function conversationCard(conversation, profiles, selfId, latestByConversation) {
-  const peer = conversationPeer(conversation, profiles, selfId);
-  const unread = conversation.unreadCountByProfileId?.[selfId] ?? 0;
-  const card = document.createElement("button");
-  card.className = "conversation" + (unread ? " unread" : "");
-  card.type = "button";
-  const avatar = document.createElement("span");
-  avatar.className = "post-avatar";
-  avatar.textContent = (peer.displayName || peer.handle || "?").trim().slice(0, 1).toUpperCase();
-  paintAvatar(avatar, peer.displayName || peer.handle);
-  const content = document.createElement("span");
-  content.className = "conversation-content";
-  const head = document.createElement("span");
-  head.className = "conversation-head";
-  const name = document.createElement("strong");
-  name.textContent = peer.displayName || "（名無し）";
-  name.title = name.textContent;
-  const when = document.createElement("span");
-  when.className = "meta when";
-  when.textContent = relTime(conversation.lastMessageAt);
-  head.append(name, when);
-  const preview = document.createElement("span");
-  preview.className = "meta conversation-preview";
-  const latest = latestByConversation.get(conversation.id);
-  const line = latest?.previewText || (latest?.images?.length ? "（画像）" : latest ? "（暗号化されたメッセージ）" : "");
-  // 自分が最後に送った会話は X と同じく「あなた: 」を前に付ける。
-  preview.textContent = line && latest?.senderProfileId === selfId ? `あなた: ${line}` : line;
-  content.append(head, preview);
-  card.append(avatar, content);
-  if (unread) {
-    const badge = document.createElement("b");
-    badge.className = "nav-badge";
-    badge.textContent = unread > 99 ? "99+" : String(unread);
-    card.append(badge);
-  }
-  card.dataset.conversationId = conversation.id;
-  const ticket=dmController?.capture();
-  card.onclick=()=>{if(card.isConnected&&dmController?.isTicketCurrent(ticket))void openConversation(conversation.id,ticket);};
-  return card;
-}
-
-// DM の画像は <img> に Bearer を付けられないので、Rust 側が取った
-// バイト列から blob を作る。同じ画像を取り直さないよう id で覚える。
-const dmImageUrls=new Map();let dmImageEpoch=0;
-function clearDmImageCache(){dmImageEpoch++;for(const item of dmImageUrls.values())if(item.url)URL.revokeObjectURL(item.url);dmImageUrls.clear();}
-function dmImageUrl(imageId,ticket){
-  if(!dmController?.isTicketCurrent(ticket))return Promise.reject(Error('dm_scope_changed'));
-  const epoch=dmImageEpoch,key=JSON.stringify([dmDraftOwner,imageId]);let cached=dmImageUrls.get(key);
-  if(!cached){
-    cached={url:null,promise:null};const item=cached;
-    item.promise=invoke('hub_dm_image',{imageId,variant:'thumbnail'}).then(result=>{
-      if(epoch!==dmImageEpoch||!dmController?.isTicketCurrent(ticket))throw Error('dm_scope_changed');
-      item.url=URL.createObjectURL(new Blob([new Uint8Array(result.bytes)],{type:result.mimeType||'image/webp'}));return item.url;
-    }).catch(error=>{if(dmImageUrls.get(key)===item)dmImageUrls.delete(key);throw error;});dmImageUrls.set(key,item);
-  }
-  return cached.promise;
-}
-
-function messageBubble(message, profiles, selfId) {
-  const ticket=dmController?.capture();
-  const own = message.senderProfileId === selfId;
-  const row = document.createElement("div");
-  row.className = "bubble-row" + (own ? " own" : "");
-  const bubble = document.createElement("div");
-  bubble.className = "bubble";
-  const bubbleText = message.previewText || (message.images?.length ? "" : "（暗号化されたメッセージ）");
-  if (detectBait(bubbleText).flagged) { const inner = document.createElement("span"); inner.textContent = bubbleText; bubble.append(inner); addBaitRow(document, inner, bubbleText); } else bubble.textContent = bubbleText;
-  if (message.images?.length) {
-    const images = document.createElement("div");
-    images.className = "post-images";
-    for (const image of message.images) {
-      const img = document.createElement("img");
-      img.alt = image.altText || "";
-      img.loading = "lazy";
-      if (image.width > 0 && image.height > 0) { img.width = image.width; img.height = image.height; }
-      void dmImageUrl(image.id,ticket).then((url) => { if(img.isConnected&&dmController?.isTicketCurrent(ticket))img.src=url; }).catch(() => { img.remove(); });
-      images.append(img);
-    }
-    bubble.append(images);
-  }
-  const when = document.createElement("span");
-  when.className = "meta when";
-  when.textContent = relTime(message.createdAt);
-  if (message.createdAt) bubble.title = new Date(message.createdAt).toLocaleString("ja-JP");
-  bubble.append(when);
-  // 相手の吹き出しには顔を添える（連なりの最後の 1 つだけ見せ、ほかは場所だけ取る）。
-  if (!own) {
-    const sender = profiles.get(message.senderProfileId);
-    const face = document.createElement("span");
-    face.className = "post-avatar bubble-avatar";
-    face.setAttribute("aria-hidden", "true");
-    if (sender?.avatarUrl) {
-      const img = document.createElement("img");
-      hubAsset(img, sender.avatarUrl);
-      img.alt = "";
-      face.classList.add("has-image");
-      face.append(img);
-    } else {
-      face.textContent = (sender?.displayName || sender?.handle || "?").trim().slice(0, 1).toUpperCase();
-      paintAvatar(face, sender?.displayName || sender?.handle);
-    }
-    row.append(face);
-  }
-  row.append(bubble);
-  return row;
-}
-
-// 同じ人の連なりは角を詰め、日が替わるところに日付の区切りを入れる（Web §4.11）。
-// readByPeer: 相手の未読が 0（相手がこの会話を読み終えている）。最後の吹き出しが自分のものなら、その下に「既読」を出す。
-function threadNodes(messages, profiles, selfId, readByPeer = false) {
-  const dayOf = (message) => { const at = new Date(message.createdAt); return Number.isNaN(at.getTime()) ? "" : at.toDateString(); };
-  const nodes = [];
-  messages.forEach((message, index) => {
-    const day = dayOf(message), prev = messages[index - 1], next = messages[index + 1];
-    if (!prev || dayOf(prev) !== day) {
-      const divider = document.createElement("p");
-      divider.className = "msg-date";
-      const at = new Date(message.createdAt);
-      divider.textContent = Number.isNaN(at.getTime()) ? "" : at.toLocaleDateString("ja-JP", { year: "numeric", month: "long", day: "numeric", weekday: "short" });
-      if (divider.textContent) nodes.push(divider);
-    }
-    const row = messageBubble(message, profiles, selfId);
-    const joinsPrev = prev && prev.senderProfileId === message.senderProfileId && dayOf(prev) === day;
-    const joinsNext = next && next.senderProfileId === message.senderProfileId && dayOf(next) === day;
-    row.classList.add(joinsPrev ? "grp-mid" : "grp-first");
-    if (!joinsNext) row.classList.add("grp-last");
-    nodes.push(row);
-  });
-  const last = messages.at(-1);
-  if (readByPeer && last && last.senderProfileId === selfId) {
-    const seen = document.createElement("p");
-    seen.className = "msg-read";
-    seen.textContent = "既読";
-    nodes.push(seen);
-  }
-  return nodes;
-}
-
-// 会話が未選択のときの右の面。共通の空の状態（createState）を出す。
+// 会話が未選択のときの右の面。記号だけを出す。
 function threadIdleState() {
   return createState(document, {
     kind: "empty",
@@ -14886,772 +15506,93 @@ function threadIdleState() {
 }
 
 function renderThread() {
-  const state = document.querySelector("#thread-state");
-  const list = document.querySelector("#thread-list");
-  const form = document.querySelector("#thread-form");
-  if (!messagesData?.conversations?.length) {
-    state.textContent = "";
-    const empty = emptyState("bubble", "会話はまだありません", "相手のプロフィールからメッセージを始められます。");
-    const find = document.createElement("button");
-    find.type = "button";
-    find.className = "btn-primary";
-    find.textContent = "相手を探す";
-    find.onclick = () => void navigateFrom({ dataset: { view: "search", title: "検索" }, childNodes: [] });
-    empty.append(find);
-    list.replaceChildren(empty);
-    form.hidden = true;
-    return;
+  const snap=dmSnap;
+  const state=document.querySelector("#thread-state");
+  const list=document.querySelector("#thread-list");
+  const form=document.querySelector("#thread-form");
+  if(!snap)return;
+  const row=[...snap.conversations,...snap.requests].find(item=>item.peerKey===snap.active);
+  if(!row){state.textContent="";list.replaceChildren(threadIdleState());form.hidden=true;return;}
+  const isRequest=snap.requests.includes(row);
+  state.replaceChildren(document.createTextNode(dmView.threadTitle(snap)));
+  if(snap.keyChanged.has(row.peerKey)){
+    const warn=document.createElement("span");warn.className="dm-key-warning";warn.title="鍵が変わりました";warn.setAttribute("aria-label","鍵が変わりました");
+    warn.append(dmView.svg(document,"warn"));state.append(warn);
   }
-  if (!activeConversationId) {
-    state.textContent = "";
-    list.replaceChildren(threadIdleState());
-    form.hidden = true;
-    return;
+  // 通話の入口：受け入れた相手だけ。窓に WebRTC とマイクの道があるときだけ出す。
+  if(!isRequest&&typeof RTCPeerConnection==="function"&&navigator.mediaDevices?.getUserMedia){
+    state.append(dmView.renderCallButtons(document,{onVoice:()=>void startDmCall(row.peerKey,"audio"),onVideo:()=>void startDmCall(row.peerKey,"video")}));
   }
-  const profiles = new Map(messagesData.profiles.map((profile) => [profile.id, profile]));
-  const conversation = messagesData.conversations.find((item) => item.id === activeConversationId);
-  const peer = conversation ? conversationPeer(conversation, profiles, messagesData.currentProfileId) : null;
-  state.textContent = peer ? `${peer.displayName} との会話${conversation.isE2ee ? "（E2E）" : ""}` : "";
-  const messages = messagesData.messages.filter((item) => item.conversationId === activeConversationId);
-  const readByPeer = Boolean(peer?.id) && conversation?.unreadCountByProfileId?.[peer.id] === 0;
-  list.replaceChildren(...threadNodes(messages, profiles, messagesData.currentProfileId, readByPeer));
-  list.scrollTop = list.scrollHeight;
-  form.hidden = conversation?.isE2ee!==false;
-  if(conversation?.isE2ee)state.textContent+=' · この暗号化会話では送信できません';
-  // 会話を開いたら入力欄に合わせる（同じ会話の描き直しでは奪わない）。
+  const nodes=dmView.renderThread(document,snap,{relTime});
+  if(isRequest){
+    const bar=document.createElement("div");bar.className="dm-request-bar";
+    for(const [name,label,action] of [["accept","受け入れる",()=>nativeDm.accept(row.peerKey)],["block","ブロック",()=>nativeDm.block(row.peerKey)]]){
+      const button=document.createElement("button");button.type="button";button.className="dm-icon-btn dm-"+name;button.title=label;button.setAttribute("aria-label",label);
+      button.append(dmView.svg(document,name));button.onclick=()=>void action();bar.append(button);
+    }
+    nodes.push(bar);
+  }
+  list.replaceChildren(...nodes);
+  list.scrollTop=list.scrollHeight;
+  form.hidden=isRequest;
   if(!form.hidden&&dmFocusedConversationId!==activeConversationId&&currentView==='messages'){dmFocusedConversationId=activeConversationId;dmInput.focus({preventScroll:true});}
-  // E2EE の会話には画像を付けられない（暗号化できない画像を平文で置くことになる）。
-  if (dmAttachment) {
-    dmAttachment.element.hidden = Boolean(conversation?.isE2ee);
-    if (conversation?.isE2ee) dmAttachment.clear();
-  }
-  for (const card of document.querySelectorAll("#messages-list .conversation")) {
-    card.classList.toggle("active", card.dataset.conversationId === activeConversationId);
-  }
 }
 
-let activeConversationId = null;
-let dmFocusedConversationId = null;
-
-async function openConversation(id,ticket){
-  if(currentView!=='messages'||!dmController)return false;
-  if(ticket&&!dmController.isTicketCurrent(ticket))return false;
-  document.querySelector(".app-shell")?.classList.add("dm-thread-open");
-  if(!messagesData?.conversations?.some(item=>item.id===id)){
-    if(!await dmController.load(id)||currentView!=='messages'){document.querySelector(".app-shell")?.classList.remove("dm-thread-open");return false;}ticket=dmController.capture();
+function renderDm(snap){
+  dmSnap=snap;activeConversationId=snap.active;
+  if(snap.error&&!snap.conversations.length&&!snap.requests.length&&!snap.loading){
+    document.querySelector('#messages-list').replaceChildren(statePanel('alert','会話を読み込めませんでした','',()=>loadMessages()));
+  }else{
+    document.querySelector('#messages-list').replaceChildren(...dmView.renderConversationList(document,snap,{
+      onSelect:key=>void openConversation(key),onAccept:key=>void nativeDm.accept(key),onBlock:key=>void nativeDm.block(key),paintAvatar,relTime,
+    }));
   }
-  const opened=await dmController.select(id,ticket);
+  setBadge('nav-badge-messages',snap.unread);
+  renderThread();
+  if(currentView==='messages')renderSidebarContext(currentView);
+}
+
+async function openConversation(peerKey){
+  if(currentView!=='messages'||!nativeDm)return false;
+  dmMessaging.groups.close();
+  document.querySelector(".app-shell")?.classList.add("dm-thread-open");
+  if(!dmSnap?.conversations.concat(dmSnap?.requests??[]).some(row=>row.peerKey===peerKey))await nativeDm.load();
+  const opened=await nativeDm.select(peerKey);
   if(!opened)document.querySelector(".app-shell")?.classList.remove("dm-thread-open");
   return opened;
 }
-async function loadMessages(conversation){
-  if(currentView!=='messages'||!dmController)return false;
-  return dmController.load(conversation??activeConversationId??dmReturnConversationId);
+async function loadMessages(peerKey){
+  if(currentView!=='messages'||!nativeDm)return false;
+  void dmMessaging.load();
+  const ok=await nativeDm.load();
+  const target=peerKey??activeConversationId??dmReturnConversationId;
+  if(ok&&target)await nativeDm.select(target);
+  return ok;
+}
+// プロフィールから始める。失敗は鍵の記号つきの短い言葉で、会話一覧の上に出す。
+async function openDmWith(profileId){
+  const notice=document.querySelector('#messages-state');
+  notice.replaceChildren();
+  const result=await nativeDm.openWith(profileId);
+  if(result.ok)document.querySelector(".app-shell")?.classList.add("dm-thread-open");
+  else notice.replaceChildren(dmOpenErrorMark(result.error));
+  return result;
 }
 
-// --- メール（独立した Mail サービス） ---
-// DM とは別系統。読み書きはすべて mail_* コマンド経由で、認証は
-// jkamma-mail assertion をRust側が要求ごとに発行する（ワーカーが
-// jti の使い回しを禁じているため）。送信は必ず preview → 本人確認 →
-// send の2段。届いたか不明な送信は「送信状況を確認」で再確認してから
-// にしか再送しない——Web版 email-workspace と同じ手順。
-const mailState = {
-  mailbox: undefined,   // undefined=未読込、null=無し
-  folder: "inbox",
-  messages: [],
-  drafts: [],
-  draftId: null,
-  nextCursor: null,
-  selected: null,
-  attachments: [],
-  composing: false,
-  replyTo: null,
-  sendAttempt: null,
-  previewing: false,
-  busy: false,
-};
-const MAIL_UNRESOLVED = "送信済みの可能性があります。送信状況を確認してから再試行してください。";
-const mailEl = (id) => document.querySelector(id);
-const mailNeedsAccount = (error) => /desktop_account_signed_out|desktop_account_not_registered|desktop_not_connected|desktop_account_unauthorized|desktop_account_state_invalid|desktop_account_key_invalid/.test(String(error));
-const mailNeedsLink = (error) => String(error).includes("mail_link_required");
-
-function mailNotice(text) {
-  const node = mailEl("#mail-notice");
-  node.textContent = text || "";
-}
-
-function mailPreviewState(text) {
-  mailEl("#mail-preview-state").textContent = text || "";
-}
-
-// 現在の下書きの指紋。preview はこの指紋に縛る——内容が変わったら
-// 確認済みの preview は破棄して取り直す（内容ずれの送信を防ぐ）。
-function mailDraftKey() {
-  return JSON.stringify({
-    replyTo: mailState.replyTo,
-    to: mailEl("#mail-to").value,
-    subject: mailEl("#mail-subject").value,
-    text: mailEl("#mail-text").value,
-  });
-}
-
-function mailInvalidatePreview() {
-  mailState.previewing = false;
-  mailState.sendAttempt = null;
-  mailPreviewState("");
-  renderMailPane();
-}
-
-// 「届いたか不明」な送信がある間は、一覧移動も新規作成も止める。
-// 開き直して送信状況の確認へ誘導する（二重送信防止）。
-function mailUnresolvedAttempt() {
-  if (mailState.sendAttempt?.status !== "unknown") return false;
-  mailState.previewing = true;
-  mailPreviewState(MAIL_UNRESOLVED);
-  mailNotice(MAIL_UNRESOLVED);
-  renderMailPane();
-  return true;
-}
-
-async function loadMail() {
-  const state = mailEl("#mail-state");
-  const gate = mailEl("#mail-gate");
-  const setup = mailEl("#mail-setup");
-  const main = mailEl("#mail-main");
-  state.classList.remove("warning");
-  state.textContent = "読み込み中…";
-  gate.replaceChildren();
-  setup.hidden = true;
-  main.hidden = true;
-  mailEl("#mail-compose").hidden = true;
-  mailState.busy = true;
-  try {
-    const data = await invoke("mail_mailbox");
-    mailState.mailbox = data?.mailbox ?? null;
-    state.textContent = "";
-    if (!mailState.mailbox) {
-      setup.hidden = false;
-      mailEl("#mail-setup-state").textContent = "";
-      renderMailPane();
-      return;
-    }
-    mailEl("#mail-address").textContent = mailState.mailbox.address ?? "";
-    mailEl("#mail-compose").hidden = false;
-    main.hidden = false;
-    await loadMailFolder(true);
-    renderMailPane();
-  } catch (error) {
-    state.textContent = "";
-    if (mailNeedsAccount(error)) {
-      gate.append(connectCard("メールを使うには、この端末をHubアカウントへ接続してください。"));
-    } else if (mailNeedsLink(error)) {
-      gate.append(noticeCard("message", "メールはWeb版で有効化してから使えます", "Web版のメール画面でAccountにメールを接続すると、この画面でも送受信できます。"));
-    } else {
-      state.textContent = friendlyError(error);
-      state.classList.add("warning");
-      state.append(" ", retryButton(loadMail));
-    }
-  } finally {
-    mailState.busy = false;
-    if (currentView === "mail") renderSidebarContext("mail");
-  }
-}
-
-// 一覧。ワーカーのページングキーは before（createdAt の境界値）で、
-// nextCursor が返るのは末尾まで読み切っていないときだけ——
-// 50件ちょうどのときだけ「もっと見る」を出す。
-async function loadMailFolder(reset) {
-  const list = mailEl("#mail-list");
-  const moreWrap = mailEl("#mail-more-wrap");
-  if (reset) {
-    mailState.messages = [];
-    mailState.drafts = [];
-    mailState.nextCursor = null;
-    list.replaceChildren(skeletonPost(), skeletonPost());
-  }
-  try {
-    // 下書きは MailDraft 表の別エンドポイント——ページングはない（ワーカー側100件上限）。
-    if (mailState.folder === "drafts") {
-      const data = await invoke("mail_drafts");
-      mailState.drafts = Array.isArray(data?.drafts) ? data.drafts : [];
-      moreWrap.hidden = true;
-      renderMailList();
-      return;
-    }
-    const data = await invoke("mail_messages", { folder: mailState.folder, cursor: reset ? null : mailState.nextCursor });
-    const fresh = Array.isArray(data?.messages) ? data.messages : [];
-    mailState.messages = reset ? fresh : [...mailState.messages, ...fresh];
-    mailState.nextCursor = data?.nextCursor ?? null;
-    moreWrap.hidden = !(fresh.length >= 50 && mailState.nextCursor);
-    renderMailList();
-  } catch (error) {
-    list.replaceChildren();
-    if (mailNeedsAccount(error)) {
-      list.append(connectCard());
-    } else if (mailNeedsLink(error)) {
-      list.append(noticeCard("message", "メールはWeb版で有効化してから使えます", "Web版のメール画面でAccountにメールを接続すると、この画面でも送受信できます。"));
-    } else {
-      const state = document.createElement("p");
-      state.className = "meta warning";
-      state.textContent = friendlyError(error);
-      state.append(" ", retryButton(() => loadMailFolder(reset)));
-      list.append(state);
-    }
-  }
-}
-
-function renderMailList() {
-  const list = mailEl("#mail-list");
-  if (mailState.folder === "drafts") {
-    if (!mailState.drafts.length) {
-      list.replaceChildren(emptyState("message", "下書きはありません"));
-      return;
-    }
-    list.replaceChildren(...mailState.drafts.map((item) => {
-      const wrap = document.createElement("div");
-      wrap.className = "mail-draft-row";
-      const row = document.createElement("button");
-      row.type = "button";
-      row.className = `mail-item${mailState.draftId === item.id ? " active" : ""}`;
-      const head = document.createElement("span");
-      head.className = "mail-item-head";
-      const who = document.createElement("strong");
-      who.textContent = item.to ? `宛先: ${item.to}` : "宛先なし";
-      const when = document.createElement("span");
-      when.className = "when";
-      when.textContent = relTime(item.updatedAt);
-      head.append(who, when);
-      const subject = document.createElement("span");
-      subject.className = "mail-item-subject";
-      subject.textContent = item.subject || "（件名なし）";
-      const preview = document.createElement("span");
-      preview.className = "mail-item-preview";
-      preview.textContent = item.text ?? "";
-      row.append(head, subject, preview);
-      row.onclick = () => mailOpenDraft(item);
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.className = "mail-item-delete";
-      remove.textContent = "削除";
-      remove.onclick = (event) => { event.stopPropagation(); void mailDeleteDraft(item.id); };
-      wrap.append(row, remove);
-      return wrap;
-    }));
-    return;
-  }
-  if (!mailState.messages.length) {
-    list.replaceChildren(emptyState("message", "メールはありません"));
-    return;
-  }
-  list.replaceChildren(...mailState.messages.map((item) => {
-    const row = document.createElement("button");
-    row.type = "button";
-    const unread = !item.readAt && item.direction === "inbound";
-    row.className = `mail-item${unread ? " unread" : ""}${mailState.selected?.id === item.id ? " active" : ""}`;
-    const head = document.createElement("span");
-    head.className = "mail-item-head";
-    const who = document.createElement("strong");
-    who.textContent = item.direction === "inbound" ? item.sender : `宛先: ${item.recipient}`;
-    const when = document.createElement("span");
-    when.className = "when";
-    when.textContent = relTime(item.createdAt);
-    head.append(who, when);
-    const subject = document.createElement("span");
-    subject.className = "mail-item-subject";
-    subject.textContent = item.subject || "（件名なし）";
-    const preview = document.createElement("span");
-    preview.className = "mail-item-preview";
-    preview.textContent = item.textBody ?? "";
-    row.append(head, subject, preview);
-    row.onclick = () => void openMail(item.id);
-    return row;
+// 設定：1つの切り替えと3つの範囲。Tor の準備ができるまで点を黄にして数秒ごとに見直す。
+function paintDmSettings(status){
+  const host=document.querySelector('#settings-dm-control');if(!host)return;
+  host.replaceChildren(dmView.renderDmSettings(document,status,{
+    onToggle:async on=>paintDmSettings(on?await nativeDm.enable(status?.visibility??'mutuals'):await nativeDm.disable()),
+    onVisibility:async value=>paintDmSettings(await nativeDm.setVisibility(value)),
   }));
+  clearTimeout(dmRefreshTimer);
+  if(status?.enabled&&!status.torReady)dmRefreshTimer=setTimeout(()=>{if(currentView==='settings')void refreshDmSettings();},3000);
 }
-
-// 一覧・本文・作成・確認の4面を排他で出す。Web版の3ペイン+モーダルと
-// 同じ情報量を、この画面幅に合わせて右ペイン内で切り替える。
-function renderMailPane() {
-  const reading = !!mailState.selected && !mailState.previewing;
-  const composing = mailState.composing && !mailState.previewing;
-  mailEl("#mail-message").hidden = !reading;
-  mailEl("#mail-form").hidden = !composing;
-  mailEl("#mail-preview").hidden = !mailState.previewing;
-  const state = mailEl("#mail-reader-state");
-  state.hidden = reading || composing || mailState.previewing;
-  // 狭い窓では詳細を開いている間だけ一覧を隠す（desktop-layouts.css）。戻る操作は読んでいるときだけ。
-  document.querySelector(".app-shell")?.classList.toggle("mail-reader-open", reading || composing || mailState.previewing);
-  mailEl("#mail-main").classList.toggle("is-reading", reading);
-}
-mailEl("#mail-reader-back").onclick = () => {
-  if (mailUnresolvedAttempt()) return;
-  mailState.selected = null;
-  mailState.composing = false;
-  mailInvalidatePreview();
-  renderMailList();
-  renderMailPane();
-};
-
-async function openMail(id) {
-  if (mailState.busy || mailUnresolvedAttempt()) return;
-  mailState.composing = false;
-  mailInvalidatePreview();
-  mailState.busy = true;
-  mailNotice("");
-  try {
-    const result = await invoke("mail_message", { messageId: id });
-    mailState.selected = result?.message ?? null;
-    mailState.attachments = result?.attachments ?? [];
-    if (mailState.selected && !mailState.selected.readAt) {
-      await invoke("mail_message_action", { messageId: id, action: "read" }).catch(() => undefined);
-      const item = mailState.messages.find((m) => m.id === id);
-      if (item) item.readAt = new Date().toISOString();
-    }
-    renderMailList();
-    renderMailReader();
-  } catch (error) {
-    mailNotice(friendlyError(error));
-  } finally {
-    mailState.busy = false;
-    renderMailPane();
-  }
-}
-
-function renderMailReader() {
-  const box = mailEl("#mail-message");
-  box.replaceChildren();
-  const selected = mailState.selected;
-  if (!selected) return;
-  const head = document.createElement("div");
-  head.className = "mail-head";
-  const who = document.createElement("strong");
-  who.textContent = selected.direction === "inbound" ? selected.sender : `宛先: ${selected.recipient}`;
-  const when = document.createElement("span");
-  when.className = "meta";
-  when.textContent = new Date(selected.createdAt).toLocaleString("ja-JP");
-  head.append(who, when);
-  const subject = document.createElement("h3");
-  subject.className = "mail-subject";
-  subject.textContent = selected.subject || "（件名なし）";
-  const actions = document.createElement("div");
-  actions.className = "mail-actions";
-  const mk = (label, run, cls = "head-action") => {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = cls;
-    button.textContent = label;
-    button.disabled = mailState.busy;
-    button.onclick = run;
-    return button;
-  };
-  actions.append(
-    mk("一覧に戻る", () => { mailState.selected = null; renderMailList(); renderMailPane(); }),
-    mk("返信", mailBeginReply),
-    mk("保管", () => void mailMove("archive")),
-  );
-  if (selected.direction === "inbound" && selected.folder !== "spam") {
-    actions.append(mk("迷惑メール", () => void mailMove("spam")));
-  }
-  if (selected.folder === "spam" || selected.folder === "trash") {
-    actions.append(mk("受信に戻す", () => void mailMove("inbox")));
-  }
-  actions.append(mk("削除", () => void mailMove("trash")));
-  const body = document.createElement("p");
-  body.className = "mail-body";
-  body.textContent = selected.textBody ?? "";
-  box.append(head, subject, actions, body);
-  if (mailState.attachments.length) {
-    const list = document.createElement("ul");
-    list.className = "mail-attachments";
-    for (const item of mailState.attachments) {
-      const li = document.createElement("li");
-      const name = document.createElement("span");
-      name.className = "mail-attachment-name";
-      name.textContent = item.filename || "添付ファイル";
-      const size = document.createElement("small");
-      size.className = "meta";
-      size.textContent = `${item.mediaType} · ${Math.max(1, Math.round((item.byteSize ?? 0) / 1024)).toLocaleString("ja-JP")} KB`;
-      li.append(name, size);
-      // clean のものだけ保存口を出す。検査中・不通過は受け取れない。
-      if (item.scanStatus === "clean") {
-        li.append(mk("保存", () => void mailSaveAttachment(item), "approve"));
-      } else {
-        const note = document.createElement("em");
-        note.className = "meta";
-        note.textContent = item.scanStatus === "pending" ? "安全検査中のためまだ受け取れません" : "検査を通らなかったため受け取れません";
-        li.append(note);
-      }
-      list.append(li);
-    }
-    box.append(list);
-  }
-}
-
-async function mailMove(action) {
-  if (mailState.busy || mailState.sendAttempt?.status === "unknown" || !mailState.selected) return;
-  mailState.busy = true;
-  mailNotice("");
-  try {
-    await invoke("mail_message_action", { messageId: mailState.selected.id, action });
-    mailState.selected = null;
-    mailState.attachments = [];
-    await loadMailFolder(true);
-  } catch (error) {
-    mailNotice(friendlyError(error));
-  } finally {
-    mailState.busy = false;
-    renderMailPane();
-    renderMailList();
-  }
-}
-
-async function mailSaveAttachment(item) {
-  if (!mailState.selected || item.scanStatus !== "clean" || mailState.busy) return;
-  mailState.busy = true;
-  mailNotice("");
-  try {
-    const result = await invoke("mail_attachment_download", { messageId: mailState.selected.id, attachmentId: item.id });
-    if (result?.saved) mailNotice(`添付ファイル「${result.filename}」を保存しました。`);
-  } catch (error) {
-    mailNotice(friendlyError(error));
-  } finally {
-    mailState.busy = false;
-  }
-}
-
-function mailBeginCompose() {
-  if (mailState.busy || mailUnresolvedAttempt()) return;
-  mailInvalidatePreview();
-  mailState.selected = null;
-  mailState.replyTo = null;
-  mailState.draftId = null;
-  mailEl("#mail-form-title").textContent = "新しいメール";
-  mailEl("#mail-to").value = "";
-  mailEl("#mail-to").readOnly = false;
-  mailEl("#mail-subject").value = "";
-  mailEl("#mail-subject").readOnly = false;
-  mailEl("#mail-text").value = "";
-  mailState.composing = true;
-  renderMailList();
-  renderMailPane();
-}
-
-function mailBeginReply() {
-  if (!mailState.selected || mailState.busy || mailUnresolvedAttempt()) return;
-  mailInvalidatePreview();
-  const original = mailState.selected;
-  mailState.replyTo = original.id;
-  mailState.draftId = null;
-  mailEl("#mail-form-title").textContent = "返信";
-  mailEl("#mail-to").value = original.direction === "inbound" ? original.sender : original.recipient;
-  mailEl("#mail-to").readOnly = true;
-  mailEl("#mail-subject").value = /^re:/i.test(original.subject) ? original.subject : `Re: ${original.subject}`;
-  mailEl("#mail-subject").readOnly = true;
-  mailEl("#mail-text").value = "";
-  mailState.selected = null;
-  mailState.composing = true;
-  renderMailList();
-  renderMailPane();
-}
-
-function mailDiscardCompose() {
-  if (mailUnresolvedAttempt()) return;
-  mailInvalidatePreview();
-  mailState.composing = false;
-  mailState.replyTo = null;
-  mailState.draftId = null;
-  renderMailPane();
-}
-
-// 下書きは宛先・件名・本文が未確定のまま保存できる。返信の下書きは
-// inReplyTo を付けてサーバ側へ保存するので、開き直しても返信の文脈が残る。
-async function mailSaveDraft() {
-  if (mailState.busy || mailUnresolvedAttempt()) return;
-  const id = mailState.draftId ?? crypto.randomUUID();
-  mailState.busy = true;
-  mailNotice("");
-  try {
-    const result = await invoke("mail_draft_save", {
-      draftId: id,
-      to: mailEl("#mail-to").value,
-      subject: mailEl("#mail-subject").value,
-      text: mailEl("#mail-text").value,
-      inReplyTo: mailState.replyTo,
-    });
-    if (result?.draft?.id !== id) throw new Error("draft_invalid");
-    mailState.draftId = id;
-    mailNotice("下書きを保存しました。");
-    if (mailState.folder === "drafts") await loadMailFolder(true).catch(() => undefined);
-  } catch (error) {
-    mailNotice(friendlyError(error));
-  } finally {
-    mailState.busy = false;
-  }
-}
-
-async function mailDeleteDraft(id) {
-  if (mailState.busy || mailUnresolvedAttempt()) return;
-  mailState.busy = true;
-  mailNotice("");
-  try {
-    await invoke("mail_draft_delete", { draftId: id });
-    if (mailState.draftId === id) mailState.draftId = null;
-    await loadMailFolder(true);
-  } catch (error) {
-    mailNotice(friendlyError(error));
-  } finally {
-    mailState.busy = false;
-  }
-}
-
-// 下書きを開くと、サーバ側のドラフトidを保持してコンポーザーに載せる。
-// 宛先・件名は通常の作成と同じ編集系に戻す（返信下書きは宛先固定のまま）。
-function mailOpenDraft(item) {
-  if (mailState.busy || mailUnresolvedAttempt()) return;
-  mailInvalidatePreview();
-  mailNotice("");
-  mailState.selected = null;
-  mailState.attachments = [];
-  mailState.draftId = item.id;
-  mailState.replyTo = item.inReplyTo ?? null;
-  mailEl("#mail-form-title").textContent = item.inReplyTo ? "返信" : "新しいメール";
-  mailEl("#mail-to").value = item.to ?? "";
-  mailEl("#mail-to").readOnly = Boolean(item.inReplyTo);
-  mailEl("#mail-subject").value = item.subject ?? "";
-  mailEl("#mail-subject").readOnly = false;
-  mailEl("#mail-text").value = item.text ?? "";
-  mailState.composing = true;
-  renderMailList();
-  renderMailPane();
-}
-
-// 送信前の確認。preview は送る内容の写し——この段階ではまだ送らない。
-async function mailPreviewSend() {
-  if (mailState.busy) return;
-  const draftKey = mailDraftKey();
-  if (mailState.sendAttempt?.status === "unknown" && mailState.sendAttempt.draftKey === draftKey) {
-    mailState.previewing = true;
-    mailPreviewState(MAIL_UNRESOLVED);
-    renderMailPane();
-    return;
-  }
-  mailState.busy = true;
-  mailState.sendAttempt = null;
-  mailState.previewing = true;
-  mailPreviewState("");
-  mailEl("#mail-preview-to").textContent = "";
-  mailEl("#mail-preview-subject").textContent = "";
-  mailEl("#mail-preview-text").textContent = "";
-  mailEl("#mail-preview-expiry").textContent = "";
-  renderMailPane();
-  try {
-    const result = mailState.replyTo
-      ? await invoke("mail_reply_preview", { messageId: mailState.replyTo, text: mailEl("#mail-text").value })
-      : await invoke("mail_compose_preview", { to: mailEl("#mail-to").value, subject: mailEl("#mail-subject").value, text: mailEl("#mail-text").value });
-    const preview = result?.preview;
-    if (!preview || typeof preview.id !== "string" || typeof preview.expiresAt !== "string" || Date.parse(preview.expiresAt) <= Date.now()) {
-      throw new Error("preview_invalid");
-    }
-    mailState.sendAttempt = { preview, idempotencyKey: crypto.randomUUID(), draftKey, status: "ready" };
-    mailEl("#mail-preview-to").textContent = preview.to ?? "";
-    mailEl("#mail-preview-subject").textContent = preview.subject ?? "";
-    mailEl("#mail-preview-text").textContent = preview.text ?? "";
-    mailEl("#mail-preview-expiry").textContent = `有効期限: ${new Date(preview.expiresAt).toLocaleString("ja-JP")}。送信すると相手へ送信され、取り消せません。`;
-    mailEl("#mail-preview-send").textContent = "この内容で送信";
-  } catch (error) {
-    mailPreviewState(friendlyError(error));
-  } finally {
-    mailState.busy = false;
-    renderMailPane();
-  }
-}
-
-function mailClosePreview() {
-  if (mailState.busy) return;
-  const keepUnknown = mailState.sendAttempt?.status === "unknown";
-  mailState.previewing = false;
-  mailPreviewState("");
-  if (!keepUnknown) mailState.sendAttempt = null;
-  if (keepUnknown) mailNotice(MAIL_UNRESOLVED);
-  renderMailPane();
-}
-
-// 「届いたか不明」のまま終わった送信の確かめ直し。
-async function mailCheckSendStatus() {
-  if (mailState.busy) return;
-  const attempt = mailState.sendAttempt;
-  if (attempt?.status !== "unknown") return;
-  mailState.busy = true;
-  mailNotice("");
-  try {
-    const result = await invoke("mail_send_status", { intentId: attempt.preview.id });
-    const delivery = result?.delivery;
-    if (!delivery || delivery.previewId !== attempt.preview.id) throw new Error("status_invalid");
-    if (delivery.state === "confirmed") { await mailFinishAccepted("メールは送信済みです。"); return; }
-    if (delivery.state === "awaiting_confirmation") {
-      mailState.sendAttempt = { ...attempt, status: "ready" };
-      mailPreviewState("送信前の確認が残っています。内容を確認して送信してください。");
-      mailEl("#mail-preview-send").textContent = "この内容で送信";
-      return;
-    }
-    if (delivery.state === "failed") {
-      mailState.sendAttempt = null;
-      mailPreviewState("メールを送信できませんでした。内容を確認して再試行してください。");
-      return;
-    }
-    if (delivery.state === "expired") {
-      mailState.sendAttempt = null;
-      mailPreviewState("送信前の確認が期限切れです。内容を確認して再試行してください。");
-      return;
-    }
-    mailPreviewState(MAIL_UNRESOLVED);
-    mailNotice(MAIL_UNRESOLVED);
-  } catch {
-    mailPreviewState(MAIL_UNRESOLVED);
-    mailNotice(MAIL_UNRESOLVED);
-  } finally {
-    mailState.busy = false;
-    renderMailPane();
-  }
-}
-
-async function mailConfirmSend() {
-  if (mailState.busy) return;
-  const attempt = mailState.sendAttempt;
-  if (attempt?.status === "unknown") {
-    mailState.previewing = true;
-    mailPreviewState(MAIL_UNRESOLVED);
-    mailEl("#mail-preview-send").textContent = "送信状況を確認";
-    renderMailPane();
-    return;
-  }
-  if (!attempt || mailDraftKey() !== attempt.draftKey) {
-    mailInvalidatePreview();
-    mailNotice("内容が変更されたため、送信前の確認をやり直してください。");
-    return;
-  }
-  if (Date.parse(attempt.preview.expiresAt) <= Date.now()) {
-    mailState.sendAttempt = null;
-    mailPreviewState("送信前の確認が期限切れです。内容を確認し直してください。");
-    renderMailPane();
-    return;
-  }
-  mailState.busy = true;
-  mailNotice("");
-  try {
-    const result = mailState.replyTo
-      ? await invoke("mail_reply_send", { messageId: mailState.replyTo, previewId: attempt.preview.id, idempotencyKey: attempt.idempotencyKey })
-      : await invoke("mail_compose_send", { previewId: attempt.preview.id, idempotencyKey: attempt.idempotencyKey });
-    if (result?.receipt?.status !== "accepted") {
-      // 送信したか不明——受領済みの可能性があるので同じ内容を再送せず、
-      // 状況確認へ切り替える（Web版と同じ判断）。
-      mailState.sendAttempt = { ...attempt, status: "unknown" };
-      mailPreviewState(MAIL_UNRESOLVED);
-      mailNotice(MAIL_UNRESOLVED);
-      mailEl("#mail-preview-send").textContent = "送信状況を確認";
-      return;
-    }
-    await mailFinishAccepted("送信を受け付けました。");
-  } catch (error) {
-    const code = String(error);
-    if (["confirmation_required", "preview_already_used", "preview_expired", "preview_mismatch", "preview_not_found"].some((k) => code.includes(k))) {
-      mailState.sendAttempt = null;
-      mailPreviewState(friendlyError(error));
-    } else {
-      mailState.sendAttempt = { ...attempt, status: "unknown" };
-      mailPreviewState(MAIL_UNRESOLVED);
-      mailNotice(MAIL_UNRESOLVED);
-      mailEl("#mail-preview-send").textContent = "送信状況を確認";
-    }
-  } finally {
-    mailState.busy = false;
-    renderMailPane();
-  }
-}
-
-// 送信が確定したら作成を畳んで送信済みフォルダへ——Web版と同じ流れ。
-// 対応する下書きがあれば消す。消せなくても送信自体は成立しているので無視する。
-async function mailFinishAccepted(message) {
-  const sentDraftId = mailState.draftId;
-  mailState.sendAttempt = null;
-  mailState.previewing = false;
-  mailState.composing = false;
-  mailState.replyTo = null;
-  mailState.draftId = null;
-  mailState.selected = null;
-  mailState.attachments = [];
-  mailEl("#mail-to").value = "";
-  mailEl("#mail-subject").value = "";
-  mailEl("#mail-text").value = "";
-  mailState.folder = "sent";
-  for (const tab of document.querySelectorAll("[data-mail-folder]")) {
-    const on = tab.dataset.mailFolder === "sent";
-    tab.classList.toggle("on", on);
-    tab.setAttribute("aria-pressed", String(on));
-  }
-  if (sentDraftId) await invoke("mail_draft_delete", { draftId: sentDraftId }).catch(() => undefined);
-  try {
-    await loadMailFolder(true);
-    mailNotice(message);
-  } catch {
-    mailNotice(`${message} 送信済み一覧を更新できませんでした。`);
-  }
-  renderMailPane();
-}
-
-async function mailCreateMailbox() {
-  const input = mailEl("#mail-local-part");
-  const state = mailEl("#mail-setup-state");
-  const localPart = input.value.trim().toLowerCase();
-  if (localPart.length < 3) {
-    state.textContent = "3文字以上で入れてください";
-    return;
-  }
-  mailState.busy = true;
-  state.classList.remove("warning");
-  state.textContent = "";
-  try {
-    const result = await invoke("mail_mailbox_create", { localPart });
-    mailState.mailbox = result?.mailbox ?? null;
-    input.value = "";
-    await loadMail();
-  } catch (error) {
-    state.textContent = friendlyError(error);
-    state.classList.add("warning");
-  } finally {
-    mailState.busy = false;
-  }
-}
-
-mailEl("#mail-refresh").onclick = () => void loadMail();
-mailEl("#mail-compose").onclick = () => mailBeginCompose();
-mailEl("#mail-create").onclick = () => void mailCreateMailbox();
-mailEl("#mail-more").onclick = () => void loadMailFolder(false);
-mailEl("#mail-form").onsubmit = (event) => { event.preventDefault(); void mailPreviewSend(); };
-mailEl("#mail-discard").onclick = () => mailDiscardCompose();
-mailEl("#mail-draft-save").onclick = () => void mailSaveDraft();
-mailEl("#mail-preview-back").onclick = () => mailClosePreview();
-mailEl("#mail-preview-send").onclick = () => void (mailState.sendAttempt?.status === "unknown" ? mailCheckSendStatus() : mailConfirmSend());
-for (const tab of document.querySelectorAll("[data-mail-folder]")) {
-  tab.onclick = () => {
-    if (mailState.busy || mailUnresolvedAttempt()) return;
-    mailState.selected = null;
-    mailState.attachments = [];
-    mailState.composing = false;
-    mailInvalidatePreview();
-    mailState.folder = tab.dataset.mailFolder;
-    for (const other of document.querySelectorAll("[data-mail-folder]")) {
-      const on = other === tab;
-      other.classList.toggle("on", on);
-      other.setAttribute("aria-pressed", String(on));
-    }
-    void loadMailFolder(true);
-    renderMailPane();
-  };
-}
-// 本文・宛先・件名を触ったら確認済み preview は破棄——内容ずれの
-// 送信を防ぐため、確認は常に今の内容に対して取り直す。
-for (const id of ["#mail-to", "#mail-subject", "#mail-text"]) {
-  mailEl(id).oninput = () => { if (mailState.sendAttempt) mailInvalidatePreview(); };
+async function refreshDmSettings(){
+  if(!nativeDm||!document.querySelector('#settings-dm-control'))return;
+  void dmMessaging.load();
+  paintDmSettings(await nativeDm.loadStatus());
 }
 
 // --- 右列 ---
@@ -15669,11 +15610,10 @@ function renderRailNowPlaying() {
   box.replaceChildren();
   if (!track) return;
   // 操作は右列の中で完結させる。共有の再生エンジン（再生待ち・音声）を直接呼び、中央の再生欄や画面には触れない。
-  const adjacent = (step) => musicQueue.adjacentMusicQueueTrack(musicPlayer.queue, musicPlayer.currentId, step);
   const controls = [
-    { glyph: "⏮", disabled: !adjacent(-1), label: "前の曲", onClick: () => { const prev = adjacent(-1); if (prev) void playMusicTrack(prev); } },
+    { glyph: "⏮", disabled: !musicHasStep(-1), label: "前の曲", onClick: () => { musicStep(-1); } },
     { glyph: musicAudio.paused ? "▶" : "Ⅱ", primary: true, disabled: !musicPlayer.currentId && musicPlayer.queue.length === 0, label: musicAudio.paused ? "再生" : "一時停止", onClick: () => { void toggleMusicPlayback(); } },
-    { glyph: "⏭", disabled: !adjacent(1), label: "次の曲", onClick: () => { const next = adjacent(1); if (next) void playMusicTrack(next); } },
+    { glyph: "⏭", disabled: !musicHasStep(1), label: "次の曲", onClick: () => { musicStep(1); } },
   ];
   box.append(railPanels.railNowPlaying(document, { track, paused: musicAudio.paused, controls }));
   // 再生待ち：いま流れている曲より後ろを数件。押すとその曲から再生する。
@@ -15730,7 +15670,7 @@ function initRailMusic() {
   const mediaCover = (work) => createMusicArtwork(document, work, { hubAsset, className: "mw-art mw-art-row" });
   let resolver = null;
   return createRailMusic({
-    document, host: document.querySelector("#rail-music"), ytHost: document.querySelector("#rail-music-yt"), hubAsset: (img, url) => hubAsset(img, url),
+    document, host: document.querySelector("#rail-music"), ytHost: document.querySelector("#rail-music-yt"), topHost: document.querySelector("#rail-music-top"), hubAsset: (img, url) => hubAsset(img, url),
     deps: {
       getTracks: () => railMusicTracks, getWorks: () => railMusicWorks, isHubOriginalWork, empty: () => railMusicEmpty(),
       loadCatalog: async (query) => {
@@ -15738,7 +15678,8 @@ function initRailMusic() {
         if (stream.status === "rejected" && catalog.status === "rejected") throw stream.reason;
         return { tracks: stream.status === "fulfilled" && Array.isArray(stream.value?.tracks) ? stream.value.tracks : [], works: catalog.status === "fulfilled" && Array.isArray(catalog.value?.works) ? catalog.value.works : [] };
       },
-      playTrack: (track, queue) => playMusicTrack(track, queue),
+      playTrack: (track, queue) => Array.isArray(queue) && queue.some((item) => musicQueue.toMixedEntry(item)?.kind === "work") ? startMusicList(queue, track) : playMusicTrack(track, queue),
+      playList: (works, start) => startMusicList(works, start),
       enqueue: (track) => enqueueMusicTrack(track, "next"),
       // 共有の音声エンジンの状態（右列の再生カード用）。操作は下の再生バーと同じ関数を呼ぶ。
       player: {
@@ -15746,7 +15687,7 @@ function initRailMusic() {
           const track = musicPlayer.queue.find(item => item.id === musicPlayer.currentId) ?? null;
           return { track, queue: musicPlayer.queue, paused: musicAudio.paused || musicAudio.ended, currentTime: musicAudio.currentTime || 0,
             duration: Number.isFinite(musicAudio.duration) ? musicAudio.duration : 0,
-            hasPrev: Boolean(musicQueue.adjacentMusicQueueTrack(musicPlayer.queue, musicPlayer.currentId, -1)), hasNext: Boolean(musicQueue.adjacentMusicQueueTrack(musicPlayer.queue, musicPlayer.currentId, 1)) };
+            hasPrev: musicHasStep(-1), hasNext: musicHasStep(1) };
         },
         subscribe: (fn) => {
           const events = ["timeupdate", "loadedmetadata", "play", "pause", "ended", "emptied"];
@@ -15754,9 +15695,11 @@ function initRailMusic() {
           return () => { for (const name of events) musicAudio.removeEventListener(name, fn); };
         },
         toggle: () => { void toggleMusicPlayback(); },
-        prev: () => { const track = musicQueue.adjacentMusicQueueTrack(musicPlayer.queue, musicPlayer.currentId, -1); if (track) void playMusicTrack(track); },
-        next: () => { const track = musicQueue.adjacentMusicQueueTrack(musicPlayer.queue, musicPlayer.currentId, 1); if (track) void playMusicTrack(track); },
+        prev: () => { musicStep(-1); },
+        next: () => { musicStep(1); },
         seek: (seconds) => { if (Number.isFinite(musicAudio.duration) && Number.isFinite(seconds)) musicAudio.currentTime = seconds; },
+        ...musicModeEngine,
+        remove: (id) => removeMusicQueueTrack(id),
       },
       posts: ({ host, work, isCurrent }) => {
         if (typeof work?.id !== "string" || !MUSIC_WORK_ID.test(work.id)) return null;
@@ -15792,7 +15735,8 @@ function initRailMusic() {
       },
       download: (work) => HUB_MUSIC_WORK_ID.test(String(work?.id ?? "")) ? { allowed: musicDownloadAllowed(work), open: () => openMusicDownload(work) } : null,
       openExternal: (url) => musicMenuDeps.openExternal(url),
-      youtube: { play: (work, panel) => musicYoutube.play({ work, panel }), stop: () => musicYoutube.stop(), isPlaying: (id) => musicYoutube.isPlaying(id), active: () => musicYoutube.active(), subscribe: (fn) => musicYoutube.subscribe(fn) },
+      radio: (seed) => void startMusicRadio(seed),
+      youtube: { play: (work, panel, queue = null) => { if (Array.isArray(queue) && queue.length > 1) adoptMusicList(queue, work); return musicYoutube.play({ work, panel, queue: null }); }, stop: () => musicYoutube.stop(), next: () => musicYoutube.next(), prev: () => musicYoutube.prev(), hasNext: () => musicYoutube.hasNext(), hasPrev: () => musicYoutube.hasPrev(), position: () => musicYoutube.position(), seek: (seconds) => musicYoutube.seek(seconds), isPlaying: (id) => musicYoutube.isPlaying(id), active: () => musicYoutube.active(), subscribe: (fn) => musicYoutube.subscribe(fn) },
       nav: { visit: (route) => railNav.visit("music", "m" + (++railNavSeq), { route }) },
       collection: ({ host, kind, name, artist, actions, isCurrent }) => {
         const seed = [...railMusicTracks, ...railMusicWorks, ...musicPlayer.queue];
@@ -15803,7 +15747,7 @@ function initRailMusic() {
       },
       library: ({ host, actions, isCurrent }) => {
         const options = accountOptions();
-        return renderMusicLibrary({ document, host, embedded: true, invoke: options.invoke, renderCover: mediaCover,
+        return renderMusicLibrary({ document, host, embedded: true, invoke: options.invoke, renderCover: mediaCover, recentIds: libraryRecentIds,
           isCurrent: () => options.generation === researchAccountGeneration && isCurrent(),
           onOpen: (work) => actions.open(work), onPlay: (work, queue) => actions.play(work, queue), onQueue: (work) => actions.enqueue(work) });
       },
@@ -15876,7 +15820,7 @@ window.addEventListener('hub-account-changed',()=>{railReader.clear();document.q
 // 右列の戻る・進む：一覧 ⇄ 詳細。行が作り直されて開けない詳細は捨てる（false）。
 // 音楽は右列の中の掘り下げ（rail-music.mjs）。履歴の各項目が描く内容そのものを持つ。
 railNav.handle("music", (entry) => { railMusic?.show(entry.key === "list" ? { type: "list" } : entry.data?.route); return true; });
-for (const view of ["messages", "mail", "search"]) railNav.handle(view, (entry) => {
+for (const view of ["messages", "search"]) railNav.handle(view, (entry) => {
   if (entry.key === "list") { railReader.close(view); return true; }
   const { row, item } = entry.data ?? {};
   if (!row?.isConnected) return false;
@@ -16038,28 +15982,8 @@ function loadRailNotifications() {
   return railNotifications.load();
 }
 window.addEventListener("hub-account-changed", () => { railNotifications.invalidate("account"); railNotificationsData = null; });
-// 右列の「メッセージ」は DM とメールを1枚にまとめる。読み書きの経路は別（hub_client / mail_*）のまま、切り替えだけを内側に置く。
-const RAIL_MESSAGES_TAB_KEY = "hub.desktop.railMessagesTab.v1";
-let railMessagesTab = "dm";
-try { if (localStorage.getItem(RAIL_MESSAGES_TAB_KEY) === "mail") railMessagesTab = "mail"; } catch {}
-const railMessagesTabs = createRailSubTabs(document, {
-  label: "メッセージの種類", selected: railMessagesTab, tabs: [["dm", "DM"], ["mail", "メール"]],
-  onSelect(name) {
-    railMessagesTab = name;
-    try { localStorage.setItem(RAIL_MESSAGES_TAB_KEY, name); } catch {}
-    paintRailMessagesTabs();
-    paintRailNav();
-    if (railView === "messages") void loadRail("messages");
-  },
-});
-document.querySelector("#rail-messages-tabs")?.replaceChildren(railMessagesTabs.element);
-function paintRailMessagesTabs() {
-  document.querySelector("#rail-messages").hidden = railMessagesTab !== "dm";
-  document.querySelector("#rail-mail").hidden = railMessagesTab !== "mail";
-}
-paintRailMessagesTabs();
 // 右列の「タイムライン」：投稿・スレッド・グループの3つを切り替える（rail-timeline.mjs）。戻る・進む・読み込みの記録は "posts" の1本。
-const railNavKey = () => railView === "messages" && railMessagesTab === "mail" ? "mail" : railView;
+const railNavKey = () => railView;
 const railTimeline = createRailTimeline({
   document, invoke,
   deps: {
@@ -16084,16 +16008,17 @@ const railChat = createRailChat({
   document, invoke,
   deps: {
     relTime, hubAsset, icon, paintAvatar, friendlyError,
-    getScope: () => articleEditorScope(), getDmScope: () => getDmScope(),
+    getScope: () => articleEditorScope(),
     uploadImages: (files, ctx) => uploadChannelImages(files, ctx),
-    uploadDmImages: (items, ctx) => uploadDmImages(items, ctx),
-    processImage: (file) => processComposerImage(file),
+    // 非公開グループは端末どうしのグループ（dm_group_*）。サーバーの conversations（410 dm_moved_to_device）は読まない。
+    nameOfPerson: (key) => { const row = dmSnap?.conversations.find((item) => item.peerKey === key); return row?.displayName || row?.handle || ""; },
+    listen: window.__TAURI__?.event?.listen ? (name, handler) => window.__TAURI__.event.listen(name, (event) => handler(event.payload)) : null,
     openContent: (type, item) => openCommunityContent(type, item),
     isActive: () => desktopShell.classList.contains("rail-open") && railView === "posts",
     // 新着のリアルタイム（Rust が WebSocket を持ち、窓へは id だけの `hub-realtime` を渡す）。無ければ定期取得。
     realtime: window.__TAURI__?.event?.listen ? { invoke: (name, args) => invoke(name, args), listen: (name, handler) => window.__TAURI__.event.listen(name, (event) => handler(event.payload)) } : null,
     openCentral: (group) => group.kind === "private"
-      ? navigateFrom({ dataset: { view: "messages" }, childNodes: [] }).then(() => openConversation(group.id))
+      ? (navigateFrom({ dataset: { view: "messages" }, childNodes: [] }), void dmMessaging.groups.load().then(() => dmMessaging.groups.select(group.id)))
       : openDetail("community", [group.id], { title: group.title }),
   },
 });
@@ -16141,7 +16066,6 @@ window.addEventListener("hub-account-changed", () => railVideo.reset());
 async function loadRail(name) {
   if (name === "video") return railVideo.load();
   if (name === "posts") return railTimeline.load();
-  if (name === "messages" && railMessagesTab === "mail") name = "mail";
   if (name === "wallet") return loadRailWallet();
   if (name === "notifications") return loadRailNotifications();
   if (name === "messages" && desktopAccount.state !== "registered") {
@@ -16150,12 +16074,12 @@ async function loadRail(name) {
     return;
   }
   if (railLoaded.has(name)) return;
-  const box = document.querySelector({ notifications: "#rail-notifications", messages: "#rail-messages", mail: "#rail-mail", music: "#rail-music" }[name]);
+  const box = document.querySelector({ notifications: "#rail-notifications", messages: "#rail-messages", music: "#rail-music" }[name]);
   if (!box) return;
   const revision = (railLoadRevision.get(name) ?? 0) + 1;
   railLoadRevision.set(name, revision);
   const current = () => railLoadRevision.get(name) === revision &&
-    (!["notifications", "messages", "mail"].includes(name) || desktopAccount.state === "registered");
+    (!["notifications", "messages"].includes(name) || desktopAccount.state === "registered");
   railLoaded.add(name);
   railNav.reset(name);
   box.replaceChildren(railPanels.railState(document, "loading"));
@@ -16173,37 +16097,26 @@ async function loadRail(name) {
       railMusic?.showList();
       renderRailNowPlaying();
     }
-    if (name === "mail") {
-      const data = await invoke("mail_messages", { folder: "inbox", cursor: null });
-      if (!current()) return;
-      box.replaceChildren(...railPanels.railMailRows(document, data, {
-        relTime,
-        onOpen: (item, row) => void railReader.show("mail", row, {
-          title: item.subject || "（件名なし）", body: item.textBody ?? "",
-          open: () => navigateFrom({ dataset: { view: "mail" }, childNodes: [] }).then(() => openMail(item.id)),
-        }),
-      }));
-    }
     if (name === "messages") {
-      const data = await invoke("hub_client", { name: "conversations" });
+      const list = await invoke("dm_conversations");
       if (!current()) return;
-      box.replaceChildren(...railPanels.railConversationRows(document, data, {
-        ...rowOptions, peerOf: conversationPeer,
-        onOpen: (conversation, peer, message, row) => void railReader.show("messages", row, {
-          title: peer.displayName || "メッセージ",
-          body: message?.previewText || (message?.images?.length ? "画像が添付されています。" : "暗号化されたメッセージは中央の会話で確認できます。"),
-          open: () => navigateFrom({ dataset: { view: "messages" }, childNodes: [] }).then(() => openConversation(conversation.id)),
+      box.replaceChildren(...railPanels.railDmRows(document, list, {
+        relTime,
+        onOpen: (row, element) => void railReader.show("messages", element, {
+          title: row.displayName || row.handle || "メッセージ",
+          body: row.lastText || "",
+          open: () => navigateFrom({ dataset: { view: "messages" }, childNodes: [] }).then(() => openConversation(row.peerKey)),
         }),
       }));
     }
   } catch (error) {
     if (!current()) return;
     railLoaded.delete(name);
-    box.replaceChildren((name === "mail" ? mailNeedsAccount(error) : accountNeeded(error))
-      ? railPanels.railSignedOut(document, name === "mail" ? "messages" : name, () => void connectDesktopAccount())
-      : name === "mail" && mailNeedsLink(error)
-        ? railPanels.railState(document, "empty", { title: "メールはWeb版で有効化してから使えます", detail: "Web版のメール画面でAccountにメールを接続すると、ここにも並びます。" })
-        : railLoadError(friendlyError(error), () => void loadRail(name), name === "messages" || name === "mail"));
+    box.replaceChildren(name === "messages"
+      ? railLoadError(friendlyError(error), () => void loadRail(name), true)
+      : accountNeeded(error)
+        ? railPanels.railSignedOut(document, name, () => void connectDesktopAccount())
+        : railLoadError(friendlyError(error), () => void loadRail(name), false));
   }
 }
 
@@ -16218,7 +16131,7 @@ function renderRailMusic() {
 function refreshRailActivity(force = false) {
   if (force && railView === "video") { void railVideo.refresh(); return; }
   if (force && railView === "posts") { void (railChat.isOpen ? railChat.refresh() : railTimeline.refresh()); return; }
-  if (force) { railLoaded.delete(railView); if (railView === "messages") railLoaded.delete("mail"); }
+  if (force) { railLoaded.delete(railView); }
   if (!["search", "ai"].includes(railView)) void loadRail(railView);
 }
 
@@ -16246,10 +16159,12 @@ function syncRailView() {
   railView = railPreferredView === "ai" && currentView === "ai" ? "search" : railPreferredView;
   const open = desktopShell.classList.contains("rail-open");
   document.querySelector("#rail-view-title").textContent = RAIL_VIEW_NAMES[railView] ?? "";
+  if (open && railView === "ai") refreshPiWorkConnection();
   document.querySelector("#rail-refresh").hidden = ["browser", "search", "ai"].includes(railView);
   desktopShell.classList.toggle("rail-browser-view", railView === "browser");
   document.querySelector("#rail-ai-new").hidden = railView !== "ai";
   document.querySelector("#rail-ai-history").hidden = railView !== "ai";
+  document.querySelector("#rail-ai-more").hidden = railView !== "ai";
   document.querySelector("#rail-ai-conv").hidden = railView !== "ai";
   if (railView !== "ai") {
     document.querySelector("#rail-ai-workspace-host")?.classList.remove("history-open");
@@ -16257,7 +16172,6 @@ function syncRailView() {
   }
   document.querySelector("#rail-open-ai-full").hidden = railView !== "ai";
   for (const pane of document.querySelectorAll(".rail-view")) pane.hidden = pane.dataset.railView !== railView;
-  paintRailMessagesTabs();
   if (open && railView === "video") railVideo.show(); else railVideo.release();
   paintRailNav();
   syncRailMarkAll();
@@ -16364,8 +16278,9 @@ if (!startupTool) {
     if (!link || !railBrowser) return null;
     const items = [{ label: "右列で開く", run: () => void railBrowser.openInRail(link) }];
     const hub = (() => { try { const url = new URL(link); return url.host === "hub.jkamma.com" || url.origin === hubOrigin; } catch { return false; } })();
-    if (!hub) items.push({ label: "新しいタブで開く", run: () => void enterBrowser(link) });
-    items.push({ label: "既定のブラウザで開く", run: () => void invoke("open_external", { url: link }).catch(() => {}) }, "-",
+    items.push({ label: "新しいタブで開く", run: () => void (hub ? openHubPage(link).catch(() => {}) : enterBrowser(link)) });
+    if (!hub) items.push({ label: "既定のブラウザで開く", run: () => void invoke("open_external", { url: link }).catch(() => {}) });
+    items.push("-",
       { label: "リンクのアドレスをコピー", run: () => void navigator.clipboard?.writeText(link).catch(() => {}) });
     return items;
   });
@@ -16411,12 +16326,7 @@ async function loadAiStatus() {
   }
 }
 
-// DM コンポーザーの添付UI。E2EE 会話では renderThread で隠す。
-const dmAttachment=imageAttachmentControl(document.querySelector('#thread-state'),()=>{dmDraftRevision++;saveDmDraft();},{
-  capture:()=>dmController?.capture(),current:ticket=>Boolean(dmController?.isTicketCurrent(ticket))});
-document.querySelector('#thread-attach').append(dmAttachment.element);
-const dmInput=document.querySelector('#thread-input'),dmForm=document.querySelector('#thread-form');dmInput.maxLength=280;
-dmInput.addEventListener('input',()=>{dmDraftRevision++;saveDmDraft();});
+const dmInput=document.querySelector('#thread-input'),dmForm=document.querySelector('#thread-form');dmInput.maxLength=4000;
 // Enter で送る・Shift+Enter で改行。変換中の Enter（確定）では送らない（IME）。
 dmInput.addEventListener('keydown',event=>{
   if(event.key!=='Enter'||event.shiftKey||event.isComposing||event.keyCode===229)return;
@@ -16424,48 +16334,63 @@ dmInput.addEventListener('keydown',event=>{
   if(dmForm.querySelector('button[type=submit]').disabled)return;
   dmForm.requestSubmit();
 });
-const dmResult=document.createElement('p');dmResult.className='meta';dmResult.setAttribute('role','status');dmForm.after(dmResult);
-const dmRecovery=document.createElement('div');dmRecovery.className='detail-form-row';
-const dmCheck=actionButton('送信結果を確認','head-action',()=>dmController.recheck());
-const dmRetry=actionButton('同じ送信を再試行','head-action',()=>dmController.retrySame());dmRecovery.append(dmCheck,dmRetry);dmResult.after(dmRecovery);
-dmController=createDmController({invoke,getScope:getDmScope,isCurrent:()=>currentView==='messages',
-  getDraft:()=>({text:dmInput.value,images:[...dmAttachment.images],revision:dmDraftRevision}),
-  onSelection:switchDmDraft,
-  onData:(data,meta)=>{
-    if(!data){
-      if(!dmPreserveDrafts)clearDmPrivate();messagesData=null;activeConversationId=null;dmAttachment.replaceImages([]);dmInput.value='';
-      for(const id of ['messages-list','thread-list','thread-state'])document.getElementById(id).replaceChildren();
-      if(currentView==='messages'&&!dmPreserveDrafts)document.querySelector('#thread-list').append(connectState('会話を開くには、Hubへの接続と閲覧権限を確認してください。'));
-      dmForm.hidden=true;setBadge('nav-badge-messages',0);return;
-    }
-    const owner=JSON.stringify([dmScopeKey,data.currentProfileId]);if(dmDraftOwner&&dmDraftOwner!==owner)clearDmPrivate();dmDraftOwner=owner;
-    switchDmDraft(meta.conversationId);messagesData=data;
-    const profiles=new Map(data.profiles.map(profile=>[profile.id,profile])),latest=new Map();
-    for(const message of data.messages){const prior=latest.get(message.conversationId);if(!prior||message.createdAt>prior.createdAt)latest.set(message.conversationId,message);}
-    document.querySelector('#messages-list').replaceChildren(...(data.conversations.length?data.conversations.map(conversation=>conversationCard(conversation,profiles,data.currentProfileId,latest)):[emptyState('bubble','会話はまだありません')]));
-    setBadge('nav-badge-messages',data.messageCount);renderThread();
-    if(currentView==='messages'||currentView==='mail')renderSidebarContext(currentView);
-  },
-  onState:value=>{
-    dmForm.querySelector('button[type=submit]').disabled=value.pending||!activeConversationId||Boolean(value.attemptState);
-    dmCheck.hidden=dmRetry.hidden=!value.uncertain;dmCheck.disabled=value.pending;dmRetry.disabled=value.pending||!value.retryAvailable;
-    const detail={loading:'会話を読み込んでいます…',preparing:'送信を準備しています…',sending:'送信中…',reading:'既読を確認しています…',sent:'送信を確認しました。',unknown:'送信結果が不明です。再送せず、結果を確認してください。',read_error:'既読を確認できませんでした。最新の未読状態を表示しています。',rejected:'送信は確認できませんでした。内容と接続を確認してください。',conflict:'送信済みメッセージと内容が一致しません。再送せず、会話を確認してください。',error:'会話を読み込めませんでした。接続と投稿権限を確認してください。',idle:''};
-    if(value.phase==='loading')dmLoadPending=true;else if(value.phase!=='error')dmLoadPending=false;
-    const loadError=value.phase==='error'&&dmLoadPending;
-    // 読み込み中の知らせは会話一覧の側（#messages-state）だけに出す。送信欄の下には送信の状態だけを出す。
-    // 読み込みの失敗は、会話一覧の側に共通の .state-panel と二番手の再試行で置く。
-    dmResult.textContent=value.phase==='loading'||loadError?'':detail[value.phase]??'';document.querySelector('#messages-state').textContent=value.phase==='loading'?detail.loading:'';
-    document.querySelector('#thread-state').hidden=value.phase==='loading'&&!activeConversationId;
-    if(loadError){document.querySelector('#messages-list').replaceChildren(statePanel('alert','会話を読み込めませんでした','接続と投稿権限を確認してください。',()=>loadMessages()));
-      const threadList=document.querySelector('#thread-list');if(!activeConversationId&&!threadList.childElementCount)threadList.append(threadIdleState());}
-  },
-  onSent:()=>{void loadHomeSummary();},
-  onClearDraft:captured=>{
-    if(dmInput.value!==captured.text||dmDraftRevision!==captured.revision||dmAttachment.images.length!==captured.images.length||dmAttachment.images.some((item,i)=>item!==captured.images[i]))return;
-    dmDrafts.delete(activeConversationId);dmInput.value='';dmAttachment.clear();dmDraftRevision++;
-  },
-  uploadFiles:(items,ctx)=>uploadDmImages(items,ctx)
+nativeDm=createNativeDm({
+  invoke,
+  listen:window.__TAURI__?.event?.listen?(name,handler)=>window.__TAURI__.event.listen(name,event=>handler(event.payload)):null,
+  onChange:renderDm,
 });
+void nativeDm.attach();
+// グループ・端末の連携・ファイル・スタンプ・受信設定（docs/hub-desktop-messaging/TELEGRAM_CLASS.md）。
+const dmMessaging=createMessaging({
+  document,invoke,
+  listen:window.__TAURI__?.event?.listen?(name,handler)=>window.__TAURI__.event.listen(name,event=>handler(event.payload)):null,
+  contacts:()=>dmSnap?dmSnap.conversations:[],activePeer:()=>dmSnap?.active??null,
+  qrSvg:text=>walletQrSvg(text,{scale:4}),writeClipboard:text=>navigator.clipboard?.writeText(text),relTime,
+  nameOfPerson:key=>{const row=dmSnap?.conversations.find(item=>item.peerKey===key);return row?.displayName||row?.handle||"";},
+  onGroupActive:active=>{
+    document.querySelector('.messages-layout')?.classList.toggle('dm-group-active',active);
+    if(active){document.querySelector(".app-shell")?.classList.add("dm-thread-open");if(dmSnap?.active)nativeDm.close();}
+    else if(!dmSnap?.active)document.querySelector(".app-shell")?.classList.remove("dm-thread-open");
+  },
+});
+document.querySelector('#messages-groups')?.replaceChildren(dmMessaging.mounts.groupList);
+document.querySelector('#messages-group-thread')?.replaceChildren(dmMessaging.mounts.groupThread);
+document.querySelector('#messages-files')?.replaceChildren(dmMessaging.mounts.files);
+document.querySelector('#messages-stickers')?.replaceChildren(dmMessaging.mounts.stickers);
+document.querySelector('#settings-dm-devices')?.replaceChildren(dmMessaging.mounts.devices);
+document.querySelector('#settings-dm-receipts')?.replaceChildren(dmMessaging.mounts.receipts);
+document.querySelector('#settings-dm-relay')?.replaceChildren(dmMessaging.mounts.relay);
+document.querySelector('#thread-form')?.prepend(...dmMessaging.composerButtons());
+void dmMessaging.attach();
+// 通話（docs/hub-calls/DESIGN.md）。呼び出しは DM の通路の中だけを通る。履歴は端末の中の一行だけ。
+let pendingDmCall=null;
+const dmCallPeerName=peerKey=>{const row=dmSnap?[...dmSnap.conversations,...dmSnap.requests].find(item=>item.peerKey===peerKey):null;return row?.displayName||row?.handle||"";};
+const dmCallUi=dmView.createCallUi(document,{
+  onAccept:async()=>{if(await dmCall.accept()==="notice"){pendingDmCall={accept:true};dmCallUi.showNotice();}},onDecline:()=>dmCall.decline(),onMute:()=>dmCall.toggleMute(),onCamera:()=>dmCall.toggleCamera(),onHangup:()=>dmCall.hangup(),onDismiss:()=>dmCall.dismiss(),
+  onNoticeContinue:async()=>{dmCallUi.hideNotice();await dmCall.acknowledgeNotice();const next=pendingDmCall;pendingDmCall=null;if(next?.accept)void dmCall.accept();else if(next)void dmCall.start(next.peerKey,next.media);},
+  onNoticeCancel:()=>{dmCallUi.hideNotice();pendingDmCall=null;},
+});
+document.querySelector("#hub-shell").append(dmCallUi.root);
+const dmCall=createCallController({
+  invoke,
+  createPeer:config=>new RTCPeerConnection(config),
+  getUserMedia:constraints=>navigator.mediaDevices.getUserMedia(constraints),
+  onChange:snap=>dmCallUi.update(snap,{peerName:dmCallPeerName(snap.peerKey)}),
+  onLogged:peerKey=>void nativeDm.refreshCalls(peerKey),
+});
+// 窓を読み直したあとにマイクの門が開いたままにならないよう、起動のたびに閉じる。匿名モードに入ったら通話は切る。
+void Promise.resolve(invoke("dm_call_media",{open:false})).catch(()=>{});
+if(window.__TAURI__?.core?.invoke&&window.__TAURI__?.event?.listen)void window.__TAURI__.event.listen("anon_status",event=>{const status=event.payload;if(status?.requested===true||(typeof status?.state==="string"&&status.state!=="off"))dmCall.abort();});
+if(window.__TAURI__?.event?.listen)void dmCall.attach((name,handler)=>window.__TAURI__.event.listen(name,event=>handler(event.payload)));
+async function startDmCall(peerKey,media){
+  const result=await dmCall.start(peerKey,media);
+  if(result.error==="notice"){pendingDmCall={peerKey,media};dmCallUi.showNotice();}
+}
+dmForm.onsubmit=event=>{
+  event.preventDefault();
+  const text=dmInput.value;if(!text.trim())return;
+  dmInput.value='';void nativeDm.send(text);
+};
 // 中央のDM欄と右列のグループ欄で共有する、DM画像のアップロード。
 async function uploadDmImages(items,ctx){
   const imageIds=[];
@@ -16477,10 +16402,7 @@ async function uploadDmImages(items,ctx){
   }
   return imageIds;
 }
-dmForm.onsubmit=event=>{event.preventDefault();void dmController.send();};
 document.querySelector("#thread-back").onclick=()=>setDmThreadShown(false);
-window.addEventListener('hub-account-changed',()=>{dmController.invalidate('account');dmScopeKey=null;if(currentView==='messages')void loadMessages();});
-window.addEventListener('hub-origin-changed',()=>{dmController.invalidate('scope');dmScopeKey=null;if(currentView==='messages')void loadMessages();});
 
 // Public page links are previews; the existing composer remains the only submit path.
 async function contentShareContext(){
@@ -16518,7 +16440,7 @@ function attachDetailAiHandoff(entry,data,target,current){
   if(!kind||typeof id!=='string'||!id)return;
   const item={post:data?.post,article:data?.article,video:data?.video??data,music:data?.work??data}[kind];
   if(!item||typeof item!=='object'||kind==='post'&&item.audience!=='public')return;
-  const href={post:`/v2/posts/${id}`,article:`/v2/articles/${id}`,video:`/v2/videos/${id}`,music:`/v2/music/works/${encodeURIComponent(id)}`}[kind];
+  const href={post:`/posts/${id}`,article:`/articles/${id}`,video:`/videos/${id}`,music:`/music/works/${encodeURIComponent(id)}`}[kind];
   const text=()=>{
     const facts=[item.channel,item.category,item.artist,item.album,item.genre,item.seller].filter(value=>typeof value==='string'&&value).join(' / ');
     return [facts,kind==='post'||kind==='article'?item.body:item.description].filter(value=>typeof value==='string'&&value).join('\n\n');
@@ -16553,6 +16475,22 @@ async function draftPostFromAiAnswer(answer){
   return true;
 }
 
+// AI の下書きを既存の作成欄に書き込む。公開はしない。書きかけがあれば上書きしない。
+async function openAiDraft(draft){
+  try{
+    if(draft.kind==='post')return await draftPostFromAiAnswer(draft.body);
+    showView('articles','記事');
+    const form=document.querySelector('#articles-create');
+    if(form.hidden)document.querySelector('#articles-create-toggle')?.click();
+    const title=form.elements.namedItem('title'),body=form.elements.namedItem('body');
+    if(!title||!body)throw Error('article_form_missing');
+    if(title.value.trim()||body.value.trim()){showNotice('記事欄に書きかけの内容があるため、上書きしませんでした。');body.focus();return false;}
+    title.value=draft.title;body.value=draft.body;
+    for(const field of [title,body])field.dispatchEvent(new Event('input',{bubbles:true}));
+    return true;
+  }catch{showNotice('下書きを開けませんでした。');return false;}
+}
+
 // --- プロフィール ---
 let profileRequest=0;
 window.addEventListener('hub-account-changed',()=>{
@@ -16582,7 +16520,7 @@ function profileViewDeps() {
     openCommunity: (community) => void openDetail("community", [community.id], { title: community.name }),
     openUrl: (url) => void enterBrowser(url),
     copyText: (text) => navigator.clipboard.writeText(text),
-    onEdit: (handle) => void openHubPath(`/v2/profile/${encodeURIComponent(handle)}`),
+    onEdit: (handle) => void openHubPath(`/profile/${encodeURIComponent(handle)}`),
     onBookmarks: () => document.querySelector('#primary-nav [data-view="bookmarks"]')?.click(),
     onLists: () => document.querySelector('#primary-nav [data-view="lists"]')?.click(),
     onManageChannel: () => void openVideoStudio(),
@@ -16608,11 +16546,11 @@ function openProfileWork(item) {
       return openDetail("commerce_product", [item.id], { local: true, data: data.product, title: item.title });
     }).catch((error) => showNotice(friendlyError(error)));
     // 売ります・買います／仕事は個別の頁が無い。アプリ内にはこの画面が無いので、Webの一覧を既定のブラウザで開く。
-    if (raw.source === "classified") return void openHubWebPath("/v2/market");
-    if (raw.source === "work") return void openHubWebPath("/v2/work");
+    if (raw.source === "classified") return void openHubWebPath("/market");
+    if (raw.source === "work") return void openHubWebPath("/work");
     return void openDetail("listing", [item.id], { title: item.title });
   }
-  if (item.kind === "code") return void openHubPath(`/v2/code/${encodeURIComponent(item.owner)}/${encodeURIComponent(item.name)}`, item.name);
+  if (item.kind === "code") return void openHubPath(`/code/${encodeURIComponent(item.owner)}/${encodeURIComponent(item.name)}`, item.name);
 }
 // 行の中身は、その種類の各画面（タグ詳細の種類別・検索結果）と同じ catalogCard。
 function profileWorkRow(item) {
@@ -16627,11 +16565,21 @@ function profileWorkRow(item) {
   if (item.kind === "market") return catalogCard({ title: item.title, body: raw.summary, meta: [item.meta, { game: "ゲーム", product: "商品", classified: "売ります・買います", work: "仕事" }[raw.source] ?? "", when], onOpen: open });
   return null;
 }
+// 左の列のプロフィールの木が読む本文（本人の画面と、ほかの人のプロフィールの詳細）。
+let profileColumnSource = null;
+// 「自分」の行の行き先：Desktopに画面があるものはそこへ、無いものは Web 版を既定のブラウザで開く（Webと同じ行き先）。
+function openProfileMine(id) {
+  if (id === "bookmarks" || id === "lists") return void mineGo(id);
+  if (id === "channel") return void openVideoStudio();
+  if (id === "drafts") { mineGo("articles"); setTimeout(() => mineClick("#articles-drafts"), 0); return; }
+  const path = { creator: "/creator", series: "/articles/series", stats: "/articles/stats" }[id];
+  if (path) void openHubWebPath(path);
+}
 // 本人の空のタブから、その種類を作る画面へ。既存の入口のボタンを押すだけ（新しい作成画面は作らない）。
 function createProfileWork(kind) {
   if (kind === "videos") return void openVideoStudio();
   if (kind === "articles") return void openPostComposer();
-  const [view, button] = { articles: ["articles", "#articles-create-toggle"], music: ["music", "#music-add-external"], research: ["research", "#research-create-web"], market: ["market", '[data-shop-tab="listings"]'] }[kind] ?? [];
+  const [view, button] = { articles: ["articles", "#articles-create-toggle"], music: ["music", "#music-publish"], research: ["research", "#research-create-web"], market: ["market", '[data-shop-tab="listings"]'] }[kind] ?? [];
   if (!view) return;
   mineGo(view);
   setTimeout(() => mineClick(button), 0);
@@ -16649,8 +16597,9 @@ async function renderOwnProfileSections(me, full, posts) {
   document.querySelector("#profile-shortcuts").replaceChildren(renderProfileShortcuts(document, data, deps));
   document.querySelector("#profile-stats").replaceChildren(renderProfileStats(document, data, { omitPosts: true, onConnections: (kind) => { body.showConnections(kind); if (currentView === "profile") renderSidebarContext("profile"); } }));
   posts.replaceChildren(body.root);
-  // 本文の札を押したとき、左の木の「いま開いている行」も追従させる（木の行を押したときは自分で描き直す）。
-  body.root.addEventListener("click", (event) => { if (event.target.closest?.(".profile-tab") && currentView === "profile") renderSidebarContext("profile"); });
+  profileColumnSource = { body, own: true };
+  // 本文の種類が変わったとき（コードの種類が後から足されたときも）、左の木を描き直す。
+  body.onChange = () => { if (currentView === "profile" && profileColumnSource?.body === body) renderSidebarContext("profile"); };
   if (currentView === "profile") renderSidebarContext("profile");
   void body.ready.then(() => { if (currentView === "profile") renderSidebarContext("profile"); });
 }
@@ -16758,7 +16707,7 @@ function nodeDashboard(){
     document.querySelector('#personal-node-dashboard').append(personalNodeDashboard.element);return personalNodeDashboard.ready;}
   return personalNodeDashboard.reload();
 }
-window.addEventListener('hub-account-changed',()=>{musicPlayer.request++;const current=musicPlayer.currentTrack;replaceMusicQueue(current?[current]:[]);musicFavoriteRead=null;for(const control of musicFavoriteControls)control.destroy();musicFavoriteControls.clear();personalNodeDashboard?.dispose();personalNodeDashboard=null;document.querySelector('#personal-node-dashboard').replaceChildren();if(currentView==='node')void nodeDashboard();});
+window.addEventListener('hub-account-changed',()=>{musicPlayer.request++;musicList=[];const current=musicPlayer.currentTrack;replaceMusicQueue(current?[current]:[]);musicFavoriteRead=null;for(const control of musicFavoriteControls)control.destroy();musicFavoriteControls.clear();personalNodeDashboard?.dispose();personalNodeDashboard=null;document.querySelector('#personal-node-dashboard').replaceChildren();if(currentView==='node')void nodeDashboard();});
 async function loadNode({keepDraft=false}={}) {
   if(currentView==='node')void nodeDashboard();
   try {
@@ -16908,7 +16857,7 @@ const marketGamesView = { main: document.querySelector("#market-games-main"), qu
 
 // 購入・入手はWebのマーケットの商品頁（Commerce の道）。アプリ内に別の決済は作らない。
 async function openStoreGame(entry) {
-  try { await invoke("open_external", { url: new URL(`/v2/market/games/${encodeURIComponent(entry.slug)}`, await invoke("hub_origin")).href }); }
+  try { await openHubPage(new URL(`/market/games/${encodeURIComponent(entry.slug)}`, await invoke("hub_origin")).href); }
   catch (error) { showNotice(friendlyError(error)); }
 }
 
@@ -16956,6 +16905,33 @@ const dockRectObserver = typeof ResizeObserver === "function" ? new ResizeObserv
 { const main = document.querySelector(".workspace-main"); if (main) dockRectObserver?.observe(main); }
 window.addEventListener("resize", () => pcGames.syncRect());
 
+// 主なHubの商品1頁（従来の読み。ordered なら並びはサーバーの順のまま）。
+async function loadMainMarketPage({ query, sort, before, inStock, freeShipping, kind, shipTo, ordered = false }) {
+  shop.query = query; shop.sort = sort; shop.inStock = inStock === true; shop.freeShipping = freeShipping === true;
+  const { data, listed, others, nextCursor, hasMore } = await settleWithin(fetchShopCatalog(before, kind ?? null, shipTo ?? null));
+  if (before) mergeShopProducts(listed); else shop.products = listed; // カートの解決用（既存）
+  shop.assets = data?.paymentAssets ?? shop.assets;
+  shop.catalogStale = false;
+  shop.paymentsEnabled = data?.paymentsEnabled === true;
+  updateCartBadge();
+  const items = ordered
+    ? (data?.products ?? []).filter((row) => listed.includes(row) || (!shop.sellerFilter && others.includes(row)))
+    : [...listed, ...(shop.sellerFilter ? [] : others)];
+  return { items, nextCursor, hasMore };
+}
+// すべてのHub（2026-12-12）：追加Hubは固定の公開読みだけ（画像・リンクは持ち込まない）。失敗したHubは印だけで、ほかは出し続ける。
+const marketMerger = createMarketMerger({
+  sources: () => (shop.sellerFilter ? [{ origin: "" }] : hubNetwork.marketSources()),
+  read: async (source, params) => {
+    if (!source.origin) return loadMainMarketPage({ ...params, ordered: true });
+    const page = await settleWithin(hubNetwork.readMarket(source.origin, params));
+    const items = localFilter((page?.items ?? []).map((raw) => validateRemoteItem(source.origin, raw)).filter(Boolean), { inStock: params.inStock === true, freeShipping: params.freeShipping === true });
+    return { items, nextCursor: page?.nextCursor ?? null, hasMore: page?.hasMore === true };
+  },
+  normalize: (raw) => normalizeProduct(raw),
+});
+{ let scope = ""; hubNetwork.onHubs(() => { const next = hubNetwork.context("market"); if (next === scope) return; scope = next; if (document.querySelector("#view-market")?.classList.contains("on")) marketBrowse?.reload(); }); }
+
 // マーケットの一覧（market-browse.mjs）。読みは既存の commerce_catalog と market_tickets だけ。ゲームの種別は上の marketGames がそのまま本文になる。
 marketBrowse = createMarketBrowse({
   document, host: document.querySelector("#market-browse"),
@@ -16967,16 +16943,22 @@ marketBrowse = createMarketBrowse({
     friendlyError,
     onCategory: (category) => marketView.tree?.select({ page: "browse", category }),
     filter: () => (shop.sellerFilter ? { key: shop.sellerFilter.id, label: `${shop.sellerFilter.name}の商品`, clear: () => { shop.sellerFilter = null; } } : null),
-    openItem: (item) => (item.kind === "ticket" ? void openHubWebPath("/v2/market/tickets") : void openDetail("commerce_product", [item.id], { local: true, data: item.raw, title: "商品詳細" })),
-    loadProducts: async ({ query, sort, before, inStock, freeShipping }) => {
-      shop.query = query; shop.sort = sort; shop.inStock = inStock === true; shop.freeShipping = freeShipping === true;
-      const { data, listed, others, nextCursor } = await settleWithin(fetchShopCatalog(before));
-      if (before) mergeShopProducts(listed); else shop.products = listed; // カートの解決用（既存）
-      shop.assets = data?.paymentAssets ?? shop.assets;
-      shop.catalogStale = false;
-      shop.paymentsEnabled = data?.paymentsEnabled === true;
-      updateCartBadge();
-      return { items: [...listed, ...(shop.sellerFilter ? [] : others)], nextCursor };
+    openItem: (item) => (item.kind === "ticket" ? void openHubWebPath("/market/tickets") : void openDetail("commerce_product", [item.id], { local: true, data: item.raw, title: item.origin ? item.title : "商品詳細" })),
+    scope: () => hubNetwork.context("market"),
+    lists: marketLists,
+    shipTo: { get: () => readShipTo(localStorage), set: (code) => void writeShipTo(localStorage, code) },
+    active: () => document.querySelector("#view-market")?.classList.contains("on") === true && !document.querySelector("#market-browse")?.closest("[hidden]"),
+    loadProductById: async (id) => {
+      const data = await settleWithin(invoke("commerce_public_product", { productId: id }));
+      const product = data?.product;
+      // 売り切れ・非公開は出さない（Commerce が返す状態で判断する）。
+      return product && (product.status === undefined || product.status === "active") ? product : null;
+    },
+    // 主なHubだけのときは従来の読み。追加したHubがあって「すべてのHub」（または別のHub）を選んでいるときは、選んだ並べ替えで1本に合わせる。
+    loadProducts: async (params) => {
+      const targets = shop.sellerFilter ? [{ origin: "" }] : hubNetwork.marketSources();
+      if (targets.length === 1 && targets[0].origin === "") return loadMainMarketPage(params);
+      return params.before ? marketMerger.more() : marketMerger.start(params);
     },
     loadTickets: async () => (await settleWithin(invoke("hub_resource", { resource: "market_tickets", query: "" })))?.events ?? [],
   },
@@ -17298,6 +17280,8 @@ function setRailAiHistoryOpen(open) {
   if (open) document.querySelector("#pi-work-history-search")?.focus({ preventScroll: true });
 }
 
+// 「その他」（目標・アイデア・ライブラリ・環境とツール）は、見出しの「⋯」から開くメニュー。
+bindOtherMenu(document, { menu: document.querySelector("#sidebar-ai-other"), triggers: [document.querySelector("#sidebar-ai-more"), document.querySelector("#rail-ai-more")] });
 document.querySelector("#rail-ai-history")?.addEventListener("click", () => setRailAiHistoryOpen(!document.querySelector("#rail-ai-workspace-host").classList.contains("history-open")));
 document.addEventListener("pointerdown", (event) => {
   const host = document.querySelector("#rail-ai-workspace-host");
@@ -17502,6 +17486,9 @@ function initPiWork({ timers = globalThis, invokeWork = invoke, isActive = () =>
     connection: document.querySelector("#pi-work-connection"),
     connectionModel: document.querySelector("#pi-work-connection-model"),
     connectionNote: document.querySelector("#pi-work-connection-note"),
+    engineWrap: document.querySelector("#pi-work-engine-wrap"),
+    engine: document.querySelector("#pi-work-engine-choice"),
+    engineNote: document.querySelector("#pi-work-engine-note"),
     hubpediaAsk: document.querySelector("#pi-work-hubpedia-ask"),
     hubpediaAskNote: document.querySelector("#pi-work-hubpedia-ask-note"),
     writeNote: document.querySelector("#pi-work-write-note"),
@@ -17524,16 +17511,141 @@ function initPiWork({ timers = globalThis, invokeWork = invoke, isActive = () =>
     timeline: document.querySelector("#pi-work-timeline"),
     latest: document.querySelector("#pi-work-latest"),
     shortcut: document.querySelector("#pi-work-shortcut"),
-    workspace: document.querySelector("#pi-work-workspace")
+    workspace: document.querySelector("#pi-work-workspace"),
+    toggleDiff: document.querySelector("#pi-work-toggle-diff"),
+    toggleDetail: document.querySelector("#pi-work-toggle-detail"),
+    diff: document.querySelector("#pi-work-diff"),
+    shell: document.querySelector("#pi-work .piw-shell")
   };
   if (!els.start || !els.timeline) return null;
   const last = { timeline: "", history: "" };
   let changesPanel = null, changesPanelKey = "";
-  const clearChangesPanel = () => { changesPanel?.destroy(); changesPanel=null; changesPanelKey=""; };
+  const clearChangesPanel = () => { changesPanel?.destroy(); changesPanel=null; changesPanelKey=""; els.diff?.replaceChildren(); };
+  // 右の列は1つだけ開く：「変更」（差分）か「詳細」（作業の状況）。作業を開いているあいだだけ使える。
+  let sideMode = null;
+  const syncSide = () => {
+    const run = newWorkNow() ? null : controller.state.runs.find((item) => item.id === controller.state.selectedId) ?? null;
+    if (!run) sideMode = null;
+    const rail = document.querySelector("#pi-work-rail");
+    for (const [button, mode] of [[els.toggleDiff, "diff"], [els.toggleDetail, "detail"]]) {
+      if (!button) continue;
+      button.hidden = !run;
+      button.setAttribute("aria-pressed", String(sideMode === mode));
+    }
+    if (els.diff) els.diff.hidden = !run || sideMode !== "diff";
+    if (rail) rail.hidden = !run || sideMode !== "detail";
+    els.shell?.classList.toggle("has-diff", Boolean(run) && sideMode === "diff");
+    els.shell?.classList.toggle("has-detail", Boolean(run) && sideMode === "detail");
+  };
+  const setSide = (mode, force = false) => { sideMode = !force && sideMode === mode ? null : mode; syncSide(); };
+  const newWorkNow = () => newWork;
   const historyWorkspaceOpen = new Map();
   // 前回の終了で途中だった作業（runId → 中断の内訳）。開くたびに読み直す。
   let interrupted = new Map();
   let resumeFrom = null;
+  // ハーネスのマーケット（docs/hub-harness-market/DESIGN.md）。出す前（ネイティブの定数が偽）は何も画面に出さない。
+  let harnessReleased = false;
+  const capPanel = createCapPanel(document, { onChange: () => { if (capNote) capNote.hidden = true; } });
+  const capNote = document.createElement("p");
+  capNote.className = "meta"; capNote.hidden = true; capNote.setAttribute("role", "status");
+  capPanel.root.append(capNote);
+  let capResumeRun = null;
+  const capResume = document.createElement("button");
+  capResume.type = "button"; capResume.className = "btn btn-ghost"; capResume.textContent = "再開"; capResume.hidden = true;
+  capPanel.root.append(capResume);
+  // 入力欄のすぐ下に畳んで置く（2026-11-30 実画面：権限の窓の「詳しい設定」の奥では見つからない）。
+  const capWrap = document.createElement("details");
+  capWrap.className = "piw-market-wrap"; capWrap.hidden = true;
+  const capSummary = document.createElement("summary");
+  capSummary.textContent = "支払い上限";
+  capWrap.append(capSummary, capPanel.root);
+  (document.querySelector("#pi-work .piw-composer") ?? els.connection?.closest("section"))?.after(capWrap);
+  // 未確定（支払い後に結果が分からなかった分）：確認でチェーンに照らし、証明できたときだけ上限へ戻す。
+  const doubtPanel = createDoubtPanel({ document, invoke: invokeWork, onChange: () => spendCache.clear() });
+  capPanel.root.after(doubtPanel.element);
+  // 計画（pi-work:plan）。別の担当が出す。来なければ従来の道具の一覧のまま。
+  const planStore = createPlanStore(), summaryCache = new Map();
+  globalThis.addEventListener?.("pi-work:plan", (event) => {
+    if (!isActive()) return;
+    const run = controller.state.runs.find((item) => item.id === event.detail?.runId);
+    if (planStore.update(event.detail, run ? toolCallsOf(run).length : 0)) { last.timeline = ""; controller.refresh(); }
+  });
+  // AI が作った下書き（pi-work:draft）。カードの「下書きを開く」は既存の作成欄に書き込むだけで、公開はしない。
+  const aiDrafts = createAiDraftStore();
+  globalThis.addEventListener?.("pi-work:draft", (event) => {
+    if (isActive() && aiDrafts.add(event.detail)) { last.timeline = ""; controller.refresh(); }
+  });
+  const spendCache = new Map();
+  const spendNode = (run) => {
+    if (!harnessReleased || !(String(run.model ?? "").startsWith("market:") || run.status === "stopped_budget" || spendCache.has(run.id))) return null;
+    const node = document.createElement("p");
+    node.className = "piw-meta piw-footer piw-spend";
+    const cached = spendCache.get(run.id);
+    node.textContent = cached?.text ?? "";
+    node.hidden = !node.textContent;
+    const fresh = cached && Date.now() - cached.at < (piWorkIsTerminal(run.status) ? Infinity : 4000);
+    if (!fresh) invokeWork("market_run_spend", { runId: run.id }).then((summary) => {
+      const text = spendText(summary);
+      spendCache.set(run.id, { text, at: Date.now() });
+      node.textContent = text; node.hidden = !text;
+      if (text.includes("未確定")) void doubtPanel.refresh();
+    }).catch(() => undefined);
+    return node;
+  };
+  // 目標（pi-goal.mjs）。goalMode は入力欄の切り替え。続きの回は driveGoal が、最初に許された権限のまま始める。
+  const goals = createGoalStore((() => { try { return globalThis.localStorage; } catch { return null; } })());
+  let goalMode = false, goalStopped = false, goalContinuing = false, goalRestored = goals.get()?.status === "active", goalPanelKey = "";
+  // 右の列（pi-rail.mjs）。覚え書きは新しい作業の依頼文の後ろに足す。
+  const memory = createMemoryStore((() => { try { return globalThis.localStorage; } catch { return null; } })());
+  let railKey = "";
+  const renderRail = (run, decideSupported) => {
+    const host = document.querySelector("#pi-work-rail");
+    if (!host) return;
+    host.hidden = !run || sideMode !== "detail";
+    if (!run) { railKey = ""; return; }
+    const pending = decideSupported ? pendingActionsOf(run) : [], calls = toolCallsOf(run), finished = piWorkIsTerminal(run.status);
+    const key = JSON.stringify([run.id, finished, pending.map((action) => [action.tool, action.summary]), calls.map((call) => [call.name, call.ok, call.detail]), memory.list()]);
+    if (key === railKey) return;
+    railKey = key;
+    renderPiRail({ document, host, pending, calls, finished, memory,
+      onOpenApproval: (index) => { approvalIndex = index; approvalSeatKey = ""; if (approvalView) renderApprovalSeat(approvalView.run, approvalView.busy, approvalView.decideSupported); document.querySelector("#pi-work-approval-seat")?.scrollIntoView?.({ block: "nearest" }); },
+      onChange: () => { railKey = ""; renderRail(run, decideSupported); } });
+  };
+  // 目標・アイデア・ライブラリの画面（pi-pages.mjs）。開いているあいだ、作業の画面は隠す。
+  const goalLog = piPages.createGoalLog((() => { try { return globalThis.localStorage; } catch { return null; } })());
+  let page = null, pageOpenGoal = null, pageKind = "すべて", pageKey = "";
+  const PAGE_BUTTONS = { goals: "#sidebar-ai-goals", ideas: "#sidebar-ai-ideas", library: "#sidebar-ai-library" };
+  const renderPage = (runs) => {
+    if (goalLog.sync(goals.get())) pageKey = "";
+    const host = document.querySelector("#pi-work-page");
+    if (!host) return;
+    document.querySelector("#pi-work")?.classList.toggle("is-paged", page !== null);
+    host.hidden = page === null;
+    for (const [name, selector] of Object.entries(PAGE_BUTTONS)) document.querySelector(selector)?.setAttribute("aria-current", String(page === name));
+    if (page === null) { pageKey = ""; return; }
+    document.querySelector("#sidebar-ai-new")?.setAttribute("aria-current", "false");
+    const promptOf = (run) => withoutMemory(goalTextOf(run.prompt));
+    const redraw = () => { pageKey = ""; renderPage(controller.state.runs); };
+    const onOpenRun = (id) => { const run = controller.state.runs.find((candidate) => candidate.id === id); if (!run) return; page = null; selectHubWork(run); redraw(); };
+    const goalList = goalLog.list();
+    const ideas = page === "ideas" ? piPages.ideasOf({ runs, goals: goalList, interruptedIds: [...interrupted.keys()], promptOf }) : [];
+    const files = page === "library" ? piPages.libraryOf(runs) : [];
+    const key = JSON.stringify([page, pageOpenGoal, pageKind, goalList, ideas, files, page === "goals" ? runs.map((run) => [run.id, run.status, run.finalOutput || run.partialOutput, toolCallsOf(run).length]) : 0]);
+    if (key === pageKey) return;
+    pageKey = key;
+    if (page === "goals") piPages.renderGoalsPage({ document, host, goals: goalList, runs, openId: pageOpenGoal, promptOf, onOpenRun,
+      onToggle: (id) => { pageOpenGoal = pageOpenGoal === id ? null : id; redraw(); },
+      onDone: (id, done) => { goalLog.setDone(id, done); const live = goals.get(); if (done && live && live.runIds[0] === id && live.status !== "active") goals.settle("done"); redraw(); },
+      onRemove: (id) => { goalLog.remove(id); const live = goals.get(); if (live && live.runIds[0] === id && live.status !== "active") goals.clear(); redraw(); } });
+    else if (page === "ideas") piPages.renderIdeasPage({ document, host, ideas, onOpenRun });
+    else piPages.renderLibraryPage({ document, host, files, kind: pageKind, onOpenRun, onKind: (name) => { pageKind = name; redraw(); } });
+  };
+  for (const [name, selector] of Object.entries(PAGE_BUTTONS)) {
+    const opener = document.querySelector(selector);
+    if (opener) opener.onclick = () => { page = name; pageKey = ""; renderPage(controller.state.runs); };
+  }
+  // 新しい作業や履歴の行を押したら、作業の画面へ戻す。
+  for (const selector of ["#sidebar-ai-new", "#pi-work-history"]) document.querySelector(selector)?.addEventListener?.("click", () => { if (page !== null) { page = null; renderPage(controller.state.runs); } }, true);
   let modelPicker=null, presets=null;
   // 自分のAPIキー / インストール済みCLIの接続。モデル一覧に載せ、選ばれたときだけこちらで会話する。
   const connectionModels = createConnectionModels({ invoke: invokeWork, storage: safeStorage });
@@ -17544,6 +17656,17 @@ function initPiWork({ timers = globalThis, invokeWork = invoke, isActive = () =>
     els.connection.addEventListener("change", () => syncConnectionModel(picker));
     void Promise.resolve(invokeWork("pi_work_connections")).then((list) => renderConnectionPicker(picker, connectionChoices(list)))
       .catch(() => renderConnectionPicker(picker, []));
+  }
+  // 作業のエンジン: 標準のほかに、Codex が使えると答えたときだけ選べる。
+  if (els.engine) {
+    const picker = { wrap: els.engineWrap, select: els.engine, note: els.engineNote };
+    renderEnginePicker(picker, null);
+    // Codex と Claude Code は別々に問い合わせる。片方が失敗しても、もう片方は選べる。
+    void Promise.all([
+      Promise.resolve(invokeWork("pi_work_codex_engine")).catch(() => null),
+      Promise.resolve(invokeWork("pi_work_claude_engine")).catch(() => null)
+    ]).then(([codex, claude]) => renderEnginePicker(picker, codexChoice(codex), claudeChoice(claude)))
+      .catch(() => renderEnginePicker(picker, null));
   }
   const connectionChat = createConnectionChat({ document, invoke: invokeWork, listen: (name, callback) => window.__TAURI__.event.listen(name, callback),
     host: els.timeline.parentElement, timeline: els.timeline, onChange: () => syncSendState(),
@@ -17723,35 +17846,36 @@ function initPiWork({ timers = globalThis, invokeWork = invoke, isActive = () =>
     return box;
   };
 
-  const traceEl = (run) => {
+  // 作業の行：24px・左に記号・淡い文言「コマンドを実行：npm test」・右に山形。中身（出力・要求）があるものだけ開ける。
+  const toolRowsEl = (run) => {
     const calls = toolCallsOf(run);
     if (!calls.length) return null;
-    const details = document.createElement("details");
-    details.className = "piw-trace";
-    details.dataset.detailKey = "tools";
-    details.open = true;
-    const summary = document.createElement("summary");
-    summary.textContent = `ツール ${calls.length}件`;
     const list = document.createElement("ul");
+    list.className = "piw-trace";
     const finished = piWorkIsTerminal(run.status);
     calls.forEach((call, index) => {
       const row = document.createElement("li");
       const state = call.ok === true ? "ok" : call.ok === false ? "fail" : finished ? "stopped" : "running";
+      const kind = piView.toolKind(call.name);
+      row.dataset.kind = kind;
+      row.dataset.state = state;
       const glyph = document.createElement("span");
       glyph.className = "piw-trace-glyph " + state;
       glyph.textContent = { ok: "✓", fail: "✗", stopped: "■", running: "…" }[state];
-      const name = document.createElement("code");
-      name.textContent = call.name ?? "tool";
-      const detail = document.createElement("span");
-      detail.className = "piw-trace-detail";
-      detail.textContent = call.detail ?? "";
+      const label = document.createElement("span");
+      label.className = "piw-tool-label";
+      label.textContent = piView.toolLabel(call);
+      label.title = String(call.name ?? "tool");
+      const chevron = document.createElement("span");
+      chevron.className = "piw-chevron";
+      chevron.setAttribute("aria-hidden", "true");
       if (call.preview) {
         // Click expands to the full recorded preview (hub_exec argv/output, hub_http request, read lines).
         const item = document.createElement("details");
         item.className = "piw-tool";
         item.dataset.detailKey = `tool:${index}`;
         const head = document.createElement("summary");
-        head.append(glyph, name, detail);
+        head.append(piView.toolIcon(document, kind), label, glyph, chevron);
         const body = document.createElement("pre");
         body.className = "piw-trace-preview";
         body.textContent = call.preview;
@@ -17760,13 +17884,12 @@ function initPiWork({ timers = globalThis, invokeWork = invoke, isActive = () =>
       } else {
         const line = document.createElement("div");
         line.className = "piw-tool-line";
-        line.append(glyph, name, detail);
+        line.append(piView.toolIcon(document, kind), label, glyph);
         row.append(line);
       }
       list.append(row);
     });
-    details.append(summary, list);
-    return details;
+    return list;
   };
 
   const liveMetaText = (run) => {
@@ -17789,7 +17912,7 @@ function initPiWork({ timers = globalThis, invokeWork = invoke, isActive = () =>
     const verification = run.verification?.status;
     const bubble = document.createElement("div");
     bubble.className = "piw-bubble";
-    bubble.textContent = run.prompt ?? "";
+    bubble.textContent = goalTextOf(run.prompt);
     turn.append(bubble);
 
     const meta = document.createElement("p");
@@ -17814,53 +17937,69 @@ function initPiWork({ timers = globalThis, invokeWork = invoke, isActive = () =>
       clearChangesPanel(); changesPanelKey=changeKey;
       changesPanel=createPiChanges({document,run,invoke,isCurrent:()=>currentView === "ai" && !newWork && controller.state.selectedId === run.id});
     }
+    els.diff?.replaceChildren(changesPanel.element);
 
-    // One collapsible process block: tools, plan, changes, pending note, diagnostics.
+    // 作業の行は1つの折り畳み：動いているあいだは開き、終わった回は「〇分〇秒 作業しました」の1行に畳む。
     const live = !piWorkIsTerminal(run.status);
-    const process = document.createElement("details");
-    process.className = "piw-process";
-    process.dataset.detailKey = "process";
-    process.dataset.autoOpen = live ? "1" : "0";
-    process.open = live;
-    const processHead = document.createElement("summary");
-    const processMark = document.createElement("span");
-    const failedRun = run.status === "failed" || run.status === "cancelled" || run.outcome?.ok === false;
-    processMark.className = "piw-process-mark" + (live ? " is-running" : failedRun ? " is-failed" : " is-ok");
-    processMark.textContent = live ? "" : failedRun ? "✗" : "✓";
-    const lastTool = calls.length ? calls[calls.length - 1].name ?? "tool" : "";
-    processHead.append(processMark, `作業の経過 · ツール ${calls.length}件${lastTool ? ` · ${lastTool}` : ""}`);
-    const processBody = document.createElement("div");
-    processBody.className = "piw-process-body";
-    const trace = traceEl(run);
-    if (trace) processBody.append(trace);
-    processBody.append(changesPanel.element);
-    if (pending) {
-      const waiting = document.createElement("p");
-      waiting.className = "piw-pending-row";
-      waiting.textContent = `承認待ち ${pending}件`;
-      processBody.append(waiting);
+    const rows = toolRowsEl(run);
+    const plan = planStore.get(run.id);
+    const planEl = plan ? renderPlan({ document, items: plan.items, trace: rows, live, now: Date.now(), formatDuration: piView.formatDuration }) : null;
+    if (rows || planEl || run.stderrTail || pending || live) {
+      const process = document.createElement("details");
+      process.className = "piw-process";
+      process.dataset.detailKey = "process";
+      process.dataset.autoOpen = live ? "1" : "0";
+      process.open = live;
+      const processHead = document.createElement("summary");
+      const processMark = document.createElement("span");
+      const failedRun = run.status === "failed" || run.status === "cancelled" || run.outcome?.ok === false;
+      processMark.className = "piw-process-mark" + (live ? " is-running" : failedRun ? " is-failed" : " is-ok");
+      processMark.textContent = live ? "" : failedRun ? "✗" : "✓";
+      const processText = document.createElement("span");
+      processText.className = "piw-process-text";
+      processText.textContent = live ? (planEl ? `作業中 · ${planProgress(plan.items).done}/${plan.items.length}` : calls.length ? `作業中 · ${calls.length}件` : "考えています") : piView.workedText(run);
+      const processChevron = document.createElement("span");
+      processChevron.className = "piw-chevron";
+      processChevron.setAttribute("aria-hidden", "true");
+      processHead.append(processMark, processText, processChevron);
+      const processBody = document.createElement("div");
+      processBody.className = "piw-process-body";
+      if (planEl ?? rows) processBody.append(planEl ?? rows);
+      if (pending) {
+        const waiting = document.createElement("p");
+        waiting.className = "piw-pending-row";
+        waiting.textContent = `確認待ち ${pending}件`;
+        processBody.append(waiting);
+      }
+      if (run.stderrTail) {
+        const stderr = document.createElement("details");
+        stderr.className = "piw-stderr";
+        stderr.dataset.detailKey = "diagnostics";
+        const stderrHead = document.createElement("summary");
+        stderrHead.textContent = "診断ログ";
+        const stderrBody = document.createElement("pre");
+        stderrBody.className = "dev-output";
+        stderrBody.textContent = run.stderrTail;
+        stderr.append(stderrHead, stderrBody);
+        processBody.append(stderr);
+      }
+      process.append(processHead, processBody);
+      turn.append(process);
     }
-    if (run.stderrTail) {
-      const stderr = document.createElement("details");
-      stderr.className = "piw-stderr";
-      stderr.dataset.detailKey = "diagnostics";
-      const stderrHead = document.createElement("summary");
-      stderrHead.textContent = "診断ログ";
-      const stderrBody = document.createElement("pre");
-      stderrBody.className = "dev-output";
-      stderrBody.textContent = run.stderrTail;
-      stderr.append(stderrHead, stderrBody);
-      processBody.append(stderr);
-    }
-    process.append(processHead, processBody);
-    turn.append(process);
 
     const answer = run.finalOutput || (!piWorkIsTerminal(run.status) ? run.partialOutput : "");
     if (answer) turn.append(answerEl(answer));
+    const draftList = aiDrafts.of(run);
+    if (draftList.length) turn.append(renderDraftCards({ document, drafts: draftList, onOpen: (draft) => void openAiDraft(draft) }));
+    const changedCount = piView.changedFilesOf(run);
+    if (changedCount > 0) {
+      const summary = createChangeSummary({ document, run, invoke, cache: summaryCache, isCurrent: () => turn.isConnected, onOpen: () => setSide("diff", true), text: piView.changesSummaryText });
+      turn.append(summary.element);
+    }
 
     const facts = [];
-    if (run.usage?.inputTokens || run.usage?.outputTokens) {
-      facts.push(`トークン ${run.usage.inputTokens ?? 0}/${run.usage.outputTokens ?? 0}`);
+    if (run.usage?.input || run.usage?.output) {
+      facts.push(`トークン 入力 ${run.usage.input ?? 0} · 出力 ${run.usage.output ?? 0}`);
     }
     const caps = [run.allowExec ? "コマンド" : null, run.allowHttp ? "HTTP" : null, run.allowTest ? "テスト" : null].filter(Boolean).join("/") || "ファイルのみ";
     if (run.allowWrite || run.allowExec || run.allowHttp) facts.push(`書き込み${run.allowWrite ? "事前許可" : "都度承認"} · ${caps}`);
@@ -17887,6 +18026,15 @@ function initPiWork({ timers = globalThis, invokeWork = invoke, isActive = () =>
       warning.className = "warning";
       warning.textContent = piWorkErrorText(run.outcome.error);
       turn.append(warning);
+    }
+    const spend = spendNode(run);
+    if (spend) turn.append(spend);
+    if (harnessReleased && canRaiseCap(run)) {
+      const raise = document.createElement("button");
+      raise.type = "button"; raise.className = "btn btn-ghost piw-raise-cap";
+      raise.textContent = "上限を上げて再開";
+      raise.onclick = () => { capResumeRun = run; capResume.hidden = false; capPanel.clear(); capPanel.open(); };
+      turn.append(raise);
     }
     return turn;
   };
@@ -17915,12 +18063,12 @@ function initPiWork({ timers = globalThis, invokeWork = invoke, isActive = () =>
     const all = hubWorkHistoryEntries(runs, history);
     els.history.closest(".harness-history")?.classList.toggle("is-empty", all.length === 0);
     const query = els.historySearch.value.trim().toLocaleLowerCase();
-    const key = JSON.stringify([busy, query, selected?.id, [...interrupted.keys()], all.map(({ kind, run }) => [kind, run.id, run.prompt, run.workspace, run.model, run.status, run.verification?.status, pendingActionsOf(run).length, run.agent, run.startedAtMs])]);
+    const key = JSON.stringify([busy, query, selected?.id, titlesVersion, [...interrupted.keys()], all.map(({ kind, run }) => [kind, run.id, run.prompt, run.workspace, run.model, run.status, run.verification?.status, pendingActionsOf(run).length, run.agent, run.startedAtMs])]);
     if (key === last.history) return;
     last.history = key;
     const entries = renderPiWorkHistory({
-      document, entries: all, query, selectedId: selected?.id ?? null, busy, openGroups: historyWorkspaceOpen, groupBy: "date", interruptedIds: new Set(interrupted.keys()),
-      onDelete: ({ run }) => void deleteHubWork(run),
+      document, entries: all, query, selectedId: selected?.id ?? null, busy, openGroups: historyWorkspaceOpen, groupBy: "status", interruptedIds: new Set(interrupted.keys()), titleOf: runTitle,
+      onDelete: ({ kind, run }) => void (kind === "cli" ? deleteCliWork(run) : deleteHubWork(run)),
       onSelect: ({ kind, run }) => {
         if (controller.state.busy || choosingWorkspace) return;
         if (kind === "hub") {
@@ -17975,25 +18123,61 @@ function initPiWork({ timers = globalThis, invokeWork = invoke, isActive = () =>
     if (controller.state.selectedId === run.id) newWorkAction();
     await controller.load();
   };
+  // CLI の作業記録は Rust 側の dev_history から消し、一覧を読み直す。
+  const deleteCliWork = async (run) => {
+    if (controller.state.busy || choosingWorkspace) return;
+    try { await invoke("dev_history_delete", { id: run.id }); } catch { /* 実行中などで消せないときは一覧を戻すだけ */ }
+    try { history = await invoke("dev_history"); } catch { /* 読めなければ前の一覧のまま */ }
+    last.history = ""; renderHistory(); refreshHubWorkHistory?.();
+  };
   document.addEventListener("hub-ai-records-deleted", () => { newWorkAction(); void controller.load(); });
   const workStateOf = (run) => !run ? "idle" : pendingActionsOf(run).length ? "waiting" : !piWorkIsTerminal(run.status) ? "running"
     : run.status === "failed" || run.verification?.status === "failed" ? "failed" : run.status === "done" ? "ok" : "cancelled";
-  const relativeTime = (ms) => {
-    if (!Number.isFinite(ms) || ms <= 0) return "";
-    const at = new Date(ms), now = new Date(), day = (value) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
-    const days = Math.round((day(now) - day(at)) / 86400000);
-    return now - at < 60000 ? "今" : days <= 0 ? `${at.getHours()}:${String(at.getMinutes()).padStart(2, "0")}` : days === 1 ? "昨日" : `${at.getMonth() + 1}/${at.getDate()}`;
+  // 題：利用者が付けた名前、無ければ AI が付けた題、無ければ依頼文から決まり文句を外した短い名前。
+  const TITLE_KEY = "hub.ai.run-titles";
+  const readTitles = () => { try { const value = JSON.parse(safeStorage?.getItem(TITLE_KEY) ?? "{}"); return value && typeof value === "object" && !Array.isArray(value) ? value : {}; } catch { return {}; } };
+  let customTitles = readTitles(), titlesVersion = 0;
+  const runTitle = (run) => {
+    const own = customTitles[run.id];
+    if (typeof own === "string" && own.trim()) return own.trim();
+    if (typeof run.title === "string" && run.title.trim()) return run.title.trim();
+    return piView.shortWorkTitle(withoutMemory(goalTextOf(run.prompt)));
+  };
+  const renameRun = (id, value) => {
+    const next = String(value ?? "").replace(/\s+/g, " ").trim().slice(0, 80);
+    customTitles = { ...customTitles };
+    if (next) customTitles[id] = next; else delete customTitles[id];
+    try { safeStorage?.setItem(TITLE_KEY, JSON.stringify(customTitles)); } catch { /* 保存できなくても今回は変わる */ }
+    titlesVersion += 1; last.history = ""; last.timeline = "";
+    controller.refresh();
   };
   // While a run is working and nothing is typed, the stop button takes the send button's place.
   const syncPrimary = () => { els.start.hidden = !els.cancel.hidden && !els.prompt.value.trim(); };
   const modelChip = document.querySelector("#pi-work-model-chip");
+  // AIの接続が無いときは、入力欄の上に帯を出し、送信を止める。確かに無いと分かったときだけ。
+  const noConn = document.querySelector("#pi-work-noconn");
+  let noConnection = { missing: false }, connectionCheck = 0, marketReady = Promise.resolve();
+  const checkConnection = async (fresh = false) => {
+    const turn = ++connectionCheck;
+    let state = { missing: false };
+    try {
+      // 一覧はモデル選択が取り直したものを読む（二重に問い合わせない）。
+      await Promise.all([fresh ? modelPicker?.refresh(false) : modelPicker?.ready, marketReady]);
+      const codex = await Promise.resolve(invokeWork("pi_work_codex_engine")).catch(() => null);
+      const claude = await Promise.resolve(invokeWork("pi_work_claude_engine")).catch(() => null);
+      state = aiConnectionState({ catalog: connectionModels.last(), marketCount: marketListings.length, codexAvailable: codexChoice(codex)?.available === true || claudeChoice(claude)?.available === true });
+    } catch { /* 分からないときは止めない */ }
+    if (turn !== connectionCheck) return;
+    noConnection = state; syncSendState();
+  };
+  refreshPiWorkConnection = () => { void checkConnection(true); };
   const syncSendState = () => {
     const busy = controller.state.busy || choosingWorkspace;
     const liveRun = controller.state.runs.find((run) => !piWorkIsTerminal(run.status));
     const empty = !els.prompt.value.trim();
-    const draftLength = piWorkDraftLength(els.prompt.value), tooLong = draftLength > 8000;
+    const draftLength = piWorkDraftLength(els.prompt.value), tooLong = draftLength > PI_WORK_MAX_PROMPT_CHARS;
     els.draftLimit.hidden = !tooLong;
-    els.draftLimit.textContent = tooLong ? `依頼内容は8000文字以内で指定してください（現在${draftLength}文字）。下書きは保持しています。` : "";
+    els.draftLimit.textContent = tooLong ? `依頼内容は${PI_WORK_MAX_PROMPT_CHARS}文字以内で指定してください（現在${draftLength}文字）。下書きは保持しています。` : "";
 
     const missingWorkspace = !savedWorkspace;
     const differentWorkspace = Boolean(resumeFrom?.workspace && resumeFrom.workspace.replace(/[\\/]+/g, "\\").replace(/\\+$/, "").toLowerCase() !== savedWorkspace.replace(/[\\/]+/g, "\\").replace(/\\+$/, "").toLowerCase());
@@ -18014,7 +18198,7 @@ function initPiWork({ timers = globalThis, invokeWork = invoke, isActive = () =>
     els.status.dataset.state = workStateOf(displayed);
     const railDot = document.querySelector("#rail-ai-dot");
     if (railDot) { railDot.dataset.state = els.status.dataset.state ?? ""; railDot.hidden = els.status.hidden; railDot.title = els.status.textContent; }
-    const mode = resumeFrom ? "この実行の続きを入力" : "新しい作業を入力";
+    const mode = resumeFrom ? "この実行の続きを入力" : goalMode ? "達成したい目標を入力" : "新しい作業を入力";
     els.prompt.placeholder = mode;
     els.prompt.setAttribute("aria-label", mode);
     els.workspace.hidden = false;
@@ -18026,6 +18210,9 @@ function initPiWork({ timers = globalThis, invokeWork = invoke, isActive = () =>
     els.resumePath.textContent = differentWorkspace ? resumeFrom.workspace : "";
     els.start.disabled = finished || busy || Boolean(liveRun) || connectionChat.isBusy() || empty || differentWorkspace || tooLong;
     els.start.title = tooLong ? "依頼内容は8000文字以内で指定してください" : differentWorkspace ? "元の作業フォルダを選んでください" : liveRun ? "実行中の作業が終わると送信できます" : empty ? "依頼内容を入力してください" : missingWorkspace ? "フォルダを選んで送信" : resumeFrom ? "続きを送信" : "新しい作業を送信";
+    const blocked = sendBlockReason(noConnection);
+    if (blocked) { els.start.disabled = true; els.start.title = blocked; }
+    if (noConn) noConn.hidden = !blocked;
     els.start.setAttribute("aria-label", els.start.title);
     els.shortcut.textContent = tooLong ? "8000文字以内にすると送信できます" : differentWorkspace ? "元のフォルダに戻すと送信できます" : missingWorkspace ? "送信時にフォルダを選んで開始" : liveRun ? "実行中 · 次の依頼は終了後に送信" : "Enterで送信 · Shift+Enterで改行";
     if (composerWorkspace) {
@@ -18068,6 +18255,19 @@ function initPiWork({ timers = globalThis, invokeWork = invoke, isActive = () =>
     if (focus) { controller.refresh(); els.prompt.focus(); }
   };
 
+  // 上限に達して止まった実行を、上げた上限で続ける。新しい実行（新しい台帳）になるだけで、権限は付けない。
+  capResume.onclick = async () => {
+    const run = capResumeRun;
+    const { budget, privateRun, invalid } = capPanel.read();
+    if (!run || controller.state.busy || choosingWorkspace) return;
+    if (!budget || invalid.length) { capNote.textContent = "上限を入れてください"; capNote.hidden = false; return; }
+    activateContinuation(run, false);
+    stickToBottom = true;
+    if (await controller.start({ prompt: "上限を上げました。続けてください。", model: run.model, connection: "", connectionModel: "", allowWrite: false, allowExec: false, allowHttp: false, verifyProgram: "", verifyArgs: "", bestOf: "", bestOfConfirmed: false, checkers: [], resumeRunId: run.id, engine: run.engine ?? "thin", budget, privateRun })) {
+      spendCache.delete(run.id); capResumeRun = null; capResume.hidden = true; capPanel.clear(); clearResume(); newWork = false;
+    }
+  };
+
   // hub_pay approval = open this product's buyer screen. Checkout, wallet
   // confirmation and signing stay in the existing market flow.
   const openPurchaseProduct = async ({ productId, quantity }) => {
@@ -18094,7 +18294,7 @@ function initPiWork({ timers = globalThis, invokeWork = invoke, isActive = () =>
         }
         initialWorkSelection = false;
       }
-      const title = newWork || !selected ? "新しい作業" : selected.prompt?.trim().split("\n")[0] || "無題の実行";
+      const title = newWork || !selected ? "新しい作業" : runTitle(selected);
       const titleElement = document.querySelector("#pi-work-title");
       titleElement.textContent = title;
       titleElement.title = title;
@@ -18103,7 +18303,12 @@ function initPiWork({ timers = globalThis, invokeWork = invoke, isActive = () =>
       document.querySelector("#pi-work .piw-shell").classList.toggle("is-new", newWork || !selected);
       document.querySelector("#sidebar-ai-new").setAttribute("aria-current", String(newWork || !selected));
       const displayed = newWork ? null : selected;
+      driveGoal(runs, busy);
+      renderGoalPanel(runs, displayed);
       renderApprovalSeat(displayed, busy, decideSupported);
+      renderRail(displayed, decideSupported);
+      renderPage(runs);
+      syncSide();
       els.error.textContent = error ? piWorkErrorText(error) : "";
       syncSendState();
       document.querySelector("#sidebar-ai-new").disabled = busy;
@@ -18118,9 +18323,7 @@ function initPiWork({ timers = globalThis, invokeWork = invoke, isActive = () =>
       els.resumeClear.disabled = busy;
 
       renderWorkHistory(runs, newWork ? null : selected, busy);
-      const recentRuns = [...runs].sort((a, b) => (b.startedAtMs ?? 0) - (a.startedAtMs ?? 0)).slice(0, 3);
-      const key = JSON.stringify([busy, decideSupported, newWork, selected, resumeFrom?.id, [...interrupted.values()],
-        newWork || !selected ? recentRuns.map((run) => [run.id, run.prompt, run.status, run.startedAtMs]) : null]);
+      const key = JSON.stringify([busy, decideSupported, newWork, selected, resumeFrom?.id, [...interrupted.values()], titlesVersion, planStore.version, aiDrafts.version]);
       if (key === last.timeline) { updateElapsed(displayed); updateLatest(); return; }
       last.timeline = key;
       if (newWork || !selected) {
@@ -18129,33 +18332,10 @@ function initPiWork({ timers = globalThis, invokeWork = invoke, isActive = () =>
         empty.className = "piw-empty";
         empty.insertAdjacentHTML("afterbegin", '<svg class="piw-empty-icon ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5h14v10H10l-5 4Z"/></svg>');
         const heading = document.createElement("strong");
-        heading.textContent = "AIに何を依頼しますか？";
+        heading.textContent = "何をしますか？";
         const detail = document.createElement("span");
         detail.textContent = savedWorkspace ? `${savedWorkspace.split(/[\\/]/).filter(Boolean).at(-1) ?? savedWorkspace} で作業します` : "作業フォルダを選んでください";
         empty.append(heading, detail);
-        if (recentRuns.length) {
-          const recent = document.createElement("div");
-          recent.className = "piw-empty-recent layout-reading";
-          for (const run of recentRuns) {
-            const button = document.createElement("button");
-            button.type = "button";
-            button.className = "piw-empty-recent-item";
-            button.disabled = busy;
-            const dot = document.createElement("i");
-            dot.className = "piw-dot";
-            dot.dataset.state = workStateOf(run);
-            dot.setAttribute("aria-hidden", "true");
-            const name = document.createElement("span");
-            name.textContent = run.prompt?.trim().replace(/\s+/g, " ") || "無題の実行";
-            const state = document.createElement("small");
-            state.textContent = relativeTime(run.startedAtMs);
-            button.title = piWorkStatusLabel(run.status, run.verification);
-            button.append(dot, name, state);
-            button.onclick = () => selectHubWork(run);
-            recent.append(button);
-          }
-          empty.append(recent);
-        }
         els.timeline.replaceChildren(empty);
         updatePiWorkEmptyState();
         updateLatest();
@@ -18174,17 +18354,138 @@ function initPiWork({ timers = globalThis, invokeWork = invoke, isActive = () =>
       updateLatest();
     }
   });
+  els.toggleDiff?.addEventListener("click", () => setSide("diff"));
+  els.toggleDetail?.addEventListener("click", () => setSide("detail"));
+  // 題は押すと改名できる（新しい作業の題は変えられない）。Enter で決め、Esc でやめる。
+  const titleHeading = document.querySelector("#pi-work-title");
+  const beginRename = () => {
+    const run = newWork ? null : controller.state.runs.find((item) => item.id === controller.state.selectedId);
+    if (!run || controller.state.busy || titleHeading.querySelector("input")) return;
+    const input = document.createElement("input");
+    input.type = "text"; input.className = "piw-title-input"; input.value = runTitle(run); input.maxLength = 80; input.setAttribute("aria-label", "作業の題");
+    let done = false;
+    const finish = (commit) => { if (done) return; done = true; if (commit) renameRun(run.id, input.value); else controller.refresh(); };
+    input.addEventListener("keydown", (event) => { if (event.isComposing || event.keyCode === 229) return; if (event.key === "Enter") { event.preventDefault(); finish(true); } else if (event.key === "Escape") { event.preventDefault(); finish(false); } });
+    input.addEventListener("blur", () => finish(true));
+    titleHeading.replaceChildren(input);
+    input.select();
+  };
+  if (titleHeading) {
+    titleHeading.addEventListener("click", beginRename);
+    titleHeading.tabIndex = 0;
+    titleHeading.addEventListener("keydown", (event) => { if (event.key === "Enter" && event.target === titleHeading) { event.preventDefault(); beginRename(); } });
+  }
   syncPiChangesView = view => { clearChangesPanel(); last.timeline=""; if(view === "ai") { void controller.refresh(); void controller.poll(); void loadInterrupted(); } };
   void loadInterrupted();
   refreshHubWorkHistory = () => renderWorkHistory(controller.state.runs, newWork ? null : controller.state.runs.find((run) => run.id === controller.state.selectedId));
   els.historySearch.addEventListener("input", refreshHubWorkHistory);
+
+  const goalChip = document.querySelector("#pi-work-goal"), goalPanel = document.querySelector("#pi-work-goal-panel");
+  const setGoalMode = (on) => {
+    goalMode = Boolean(on);
+    goalChip?.setAttribute("aria-pressed", String(goalMode));
+    syncSendState();
+  };
+  if (goalChip) goalChip.onclick = () => { setGoalMode(!goalMode); els.prompt.focus(); };
+  const goalStepsOf = (goal, runs) => {
+    for (let index = goal.runIds.length - 1; index >= 0; index -= 1) {
+      const run = runs.find((candidate) => candidate.id === goal.runIds[index]);
+      const steps = parseGoalSteps(run?.finalOutput || run?.partialOutput);
+      if (steps.length) return steps;
+    }
+    return [];
+  };
+  const renderGoalPanel = (runs, displayed) => {
+    if (!goalPanel) return;
+    const goal = goals.get();
+    const visible = Boolean(goal && !newWork && displayed && goal.runIds.includes(displayed.id));
+    const steps = visible ? goalStepsOf(goal, runs) : [];
+    const key = visible ? JSON.stringify([goal.text, goal.status, goal.reason, goal.runIds.length, steps]) : "";
+    if (key === goalPanelKey) return;
+    goalPanelKey = key;
+    goalPanel.hidden = !visible;
+    goalPanel.replaceChildren();
+    if (!visible) return;
+    goalPanel.dataset.status = goal.status;
+    const head = document.createElement("div");
+    head.className = "piw-goal-head";
+    const text = document.createElement("p");
+    text.className = "piw-goal-text";
+    text.textContent = text.title = goal.text;
+    const state = document.createElement("p");
+    state.className = "piw-goal-state";
+    state.textContent = goal.status === "done" ? "完了" : goal.status === "stopped" ? goal.reason || "止まりました" : `${goal.runIds.length} / ${GOAL_MAX_ROUNDS} 回目`;
+    head.append(text, state);
+    goalPanel.append(head);
+    if (steps.length) {
+      const list = document.createElement("ul");
+      list.className = "piw-goal-steps";
+      for (const step of steps) {
+        const item = document.createElement("li");
+        item.className = "piw-goal-step" + (step.done ? " is-done" : "");
+        const mark = document.createElement("span");
+        mark.className = "piw-goal-step-mark";
+        mark.setAttribute("aria-hidden", "true");
+        mark.textContent = step.done ? "✓" : "○";
+        const label = document.createElement("span");
+        label.textContent = step.text;
+        if (step.done) label.setAttribute("aria-label", `済み：${step.text}`);
+        item.append(mark, label);
+        list.append(item);
+      }
+      goalPanel.append(list);
+    }
+    const actions = document.createElement("div");
+    actions.className = "piw-goal-actions";
+    const button = document.createElement("button");
+    button.type = "button";
+    if (goal.status === "active") {
+      button.textContent = "止める";
+      button.onclick = () => {
+        goalStopped = true;
+        const live = controller.state.runs.find((run) => goal.runIds.includes(run.id) && !piWorkIsTerminal(run.status));
+        if (live) void controller.cancel(live.id); else controller.refresh();
+      };
+    } else {
+      button.textContent = "閉じる";
+      button.onclick = () => { goals.clear(); controller.refresh(); };
+    }
+    actions.append(button);
+    goalPanel.append(actions);
+  };
+  // 回が終わるたびに、次にすることを決める。続けるのは AI が「続きあり」と報告し、失敗も承認待ちも無く、上限に達していないときだけ。
+  const driveGoal = (runs, busy) => {
+    const goal = goals.get();
+    if (!goal || goal.status !== "active" || goalContinuing) return;
+    const run = runs.find((candidate) => candidate.id === goal.runIds.at(-1));
+    // 開き直したあとは、動いている回の続きだけを見守る。終わっていた回から黙って再開しない。
+    if (goalRestored && (!run || piWorkIsTerminal(run.status))) { goalRestored = false; goals.settle("stopped", "アプリを開き直したので止めました"); return; }
+    if (busy) return;
+    const action = nextGoalAction({ rounds: goal.runIds.length, run, pendingActions: run ? pendingActionsOf(run).length : 0, stoppedByUser: goalStopped });
+    if (action.type === "wait") return;
+    if (action.type === "finish") { goals.settle("done"); return; }
+    if (action.type === "stop") { goals.settle("stopped", action.reason); return; }
+    const norm = (value) => String(value ?? "").replace(/[\\/]+/g, "\\").replace(/\\+$/, "").toLowerCase();
+    if (!run.workspace || norm(run.workspace) !== norm(savedWorkspace)) { goals.settle("stopped", "作業フォルダが変わったので止めました"); return; }
+    goalContinuing = true;
+    void Promise.resolve().then(async () => {
+      stickToBottom = true;
+      const started = await controller.start({ ...goal.form, prompt: GOAL_CONTINUE_PROMPT, bestOf: "", bestOfConfirmed: false, resumeRunId: run.id, engine: run.engine ?? "thin" });
+      if (started) { goals.addRound(controller.state.selectedId); newWork = false; }
+      else goals.settle("stopped", "次の回を始められませんでした");
+      goalContinuing = false;
+      controller.refresh();
+    });
+  };
 
   const send = async () => {
     const inspectingFinished = () => !newWork && !resumeFrom && piWorkIsTerminal(controller.state.runs?.find((run) => run.id === controller.state.selectedId)?.status);
     if (els.start.disabled || inspectingFinished()) return;
     // A connection chosen for AI work starts a Pi run; the model field's own BYOK refs stay chat.
     const askNote = els.hubpediaAskNote;
-    if (els.hubpediaAsk?.checked) {
+    // Codex は新しい作業だけ。選んでいるあいだは、モデル欄の会話や「ハブペディアに聞く」へは回さない。
+    const codexRun = !resumeFrom && (els.engine?.value === "codex" || els.engine?.value === "claude");
+    if (els.hubpediaAsk?.checked && !codexRun) {
       // ハブペディアに聞く: Hubへ出るのは検索語だけ。回答は選んだ接続（自分のAI）が作り、資料に基づく文だけを残す。
       if (askNote) askNote.hidden = connectionChat.handles(els.model.value);
       if (!connectionChat.handles(els.model.value)) { if (askNote) askNote.textContent = "ハブペディアに聞くには、モデル欄で自分のAPIキーの接続かインストール済みCLIを選んでください。"; return; }
@@ -18199,7 +18500,7 @@ function initPiWork({ timers = globalThis, invokeWork = invoke, isActive = () =>
       }
       return;
     }
-    if (!els.connection?.value && connectionChat.handles(els.model.value)) {
+    if (!codexRun && !els.connection?.value && connectionChat.handles(els.model.value)) {
       const text = els.prompt.value;
       if (await connectionChat.send(text, els.model.value, els.model.value.slice(els.model.value.indexOf("/") + 1))) {
         connectionModels.remember(els.model.value);
@@ -18215,7 +18516,12 @@ function initPiWork({ timers = globalThis, invokeWork = invoke, isActive = () =>
     if (els.start.disabled || inspectingFinished()) return;
     stickToBottom = true;
     const submittedContext = draftContext, submittedText = els.prompt.value;
-    if (await controller.start({ prompt: submittedText, model: els.model.value, connection: els.connection?.value ?? "", connectionModel: els.connectionModel?.value ?? "", allowWrite: els.allowWrite.checked, allowExec: els.allowExec.checked, allowHttp: els.allowHttp.checked, verifyProgram: els.verifyProgram.value, verifyArgs: els.verifyArgs.value, bestOf: els.bestOf?.value ?? "", bestOfConfirmed: Boolean(els.bestOfConfirm?.checked), checkers: els.fastCheck?.checked ? fastCheckers : [], resumeRunId: resumeFrom?.id, engine: resumeFrom ? (resumeFrom.engine ?? "thin") : "thin" })) {
+    const asGoal = goalMode && !resumeFrom && !codexRun && submittedText.trim().length > 0;
+    const caps = capPanel.read();
+    if (harnessReleased && caps.invalid.length) { capNote.textContent = "上限を確認してください"; capNote.hidden = false; capPanel.open(); return; }
+    const submittedForm = { budget: harnessReleased ? caps.budget : null, privateRun: harnessReleased && caps.privateRun, model: els.model.value, connection: els.connection?.value ?? "", connectionModel: els.connectionModel?.value ?? "", allowWrite: els.allowWrite.checked, allowExec: els.allowExec.checked, allowHttp: els.allowHttp.checked, verifyProgram: els.verifyProgram.value, verifyArgs: els.verifyArgs.value, checkers: els.fastCheck?.checked ? fastCheckers : [] };
+    if (await controller.start({ ...submittedForm, prompt: resumeFrom ? submittedText : withMemory(asGoal ? buildGoalPrompt(submittedText) : submittedText, memory.list()), bestOf: els.bestOf?.value ?? "", bestOfConfirmed: Boolean(els.bestOfConfirm?.checked), resumeRunId: resumeFrom?.id, engine: resumeFrom ? (resumeFrom.engine ?? "thin") : (["codex", "claude"].includes(els.engine?.value) ? els.engine.value : "thin") })) {
+      if (asGoal) { goals.begin(submittedText, controller.state.selectedId, submittedForm); goalStopped = false; goalRestored = false; setGoalMode(false); }
       drafts.forget(submittedContext);
       if (draftContext === submittedContext && els.prompt.value === submittedText) {
         els.prompt.value = "";
@@ -18300,7 +18606,7 @@ function initPiWork({ timers = globalThis, invokeWork = invoke, isActive = () =>
   });
   const autogrow = () => {
     els.prompt.style.height = "auto";
-    els.prompt.style.height = `${Math.min(els.prompt.scrollHeight, 132)}px`;
+    els.prompt.style.height = `${Math.min(els.prompt.scrollHeight, 208)}px`;
     syncSendState();
   };
   els.prompt.addEventListener("input", autogrow);
@@ -18362,8 +18668,10 @@ function initPiWork({ timers = globalThis, invokeWork = invoke, isActive = () =>
   // AI market (slice 1): listed endpoints join the picker. Listings are public data read through the Hub resource list; no key is involved.
   let marketListings = [];
   const loadMarketListings = () => Promise.resolve(invoke("hub_resource", { resource: "ai_market", query: "", cursor: null })).then((body) => { marketListings = normalizeListings(body); modelPicker?.sync?.(); }).catch(() => { marketListings = []; });
-  void loadMarketListings();
-  const marketController = createMarketController({ storage: safeStorage, getListings: () => marketListings, ask: (info) => showDisclosure(document, info) });
+  marketReady = loadMarketListings();
+  void checkConnection();
+  const marketController = createMarketController({ storage: safeStorage, getListings: () => marketListings, ask: (info) => showDisclosure(document, info), toolsOnly: () => harnessReleased });
+  Promise.resolve(invokeWork("harness_market_released")).then((released) => { harnessReleased = released === true; capPanel.show(harnessReleased); capWrap.hidden = !harnessReleased; if (harnessReleased) void doubtPanel.refresh(); modelPicker?.sync?.(); }).catch(() => undefined);
   modelPicker=createPiModelPicker(document,{input:els.model,list:els.modelList,market:marketController,
     refreshButton:document.querySelector('#pi-work-model-refresh'),status:document.querySelector('#pi-work-model-status'),invoke:connectionModels.invoke,groupOf:connectionModels.groupOf,privacyOf:connectionModels.privacyOf,
     ui:pick("model-chip")&&{chip:pick("model-chip"),chipLabel:pick("model-chip-label"),popover:pick("model-popover"),search:pick("model-search"),options:pick("model-options")},
@@ -18401,7 +18709,7 @@ if (!startupTool && window.__TAURI__?.event?.listen) {
     // Off: with every screen using the left column (2026-10-11) the native rows did not appear and hid the DOM rows.
     eligible: () => false });
   initBrowserAiControl({listen,invoke,
-    isReady:()=>!startupTool&&!appsOpen&&browserActive&&currentView==='browser'&&!document.querySelector('dialog[open]'),
+    isReady:()=>!startupTool&&browserActive&&currentView==='browser'&&!document.querySelector('dialog[open]'),
     sendToAi:(context,markPhase)=>browserControls?.sendToAi(context,markPhase),
     readResult:(_tabId,url)=>{
       const host=document.querySelector('#rail-browser-reference');
@@ -18412,7 +18720,7 @@ if (!startupTool && window.__TAURI__?.event?.listen) {
   initShellControl({
     listen, invoke,
     canInspect: () => !startupTool,
-    canLayout: () => !appsOpen && window.innerWidth >= 1180 && !desktopShell.classList.contains("browser-active") && !document.body.classList.contains("column-resizing") && !document.querySelector("dialog[open]"),
+    canLayout: () => window.innerWidth >= 1180 && !desktopShell.classList.contains("browser-active") && !document.body.classList.contains("column-resizing") && !document.querySelector("dialog[open]"),
     applyLayout: async (layout, alive, remaining = () => 5000) => {
       if (!alive()) return;
       const libraries={saved_articles:'保存した記事',article_drafts:'下書き',video_library:'あとで見る',music_library:'お気に入りの音楽',video_playlists:'動画のプレイリスト',music_playlists:'音楽のプレイリスト'};

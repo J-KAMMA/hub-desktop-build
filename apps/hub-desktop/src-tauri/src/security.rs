@@ -55,7 +55,7 @@ pub fn allowed_origins() -> Result<HashSet<String>, SecurityError> {
     // 3030 is the port .claude/launch.json starts Hub on, so leaving it out
     // meant every panel that talks to this runner failed CORS during local
     // development while working in production.
-    let raw = std::env::var("HUB_LOCAL_RUNNER_ORIGINS").unwrap_or_else(|_| "https://hub.jkamma.com,https://jkamma-hub-staging.jammakamma0.workers.dev,http://localhost:3020,http://127.0.0.1:3020,http://127.0.0.1:3021,http://localhost:3030,http://127.0.0.1:3030".into());
+    let raw = std::env::var("HUB_LOCAL_RUNNER_ORIGINS").unwrap_or_else(|_| "https://hub.jkamma.com,https://jkamma-hub-staging.jkamma-hub.workers.dev,http://localhost:3020,http://127.0.0.1:3020,http://127.0.0.1:3021,http://localhost:3030,http://127.0.0.1:3030".into());
     let origins: HashSet<String> = raw
         .split(',')
         .map(str::trim)

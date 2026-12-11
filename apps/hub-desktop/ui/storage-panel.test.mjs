@@ -52,7 +52,7 @@ test('opens the Hub storage settings, where the plan is bought',async()=>{
   await panel.refresh();
   document.querySelector('button').click();
   await new Promise(r=>setTimeout(r,0));
-  assert.deepEqual(opened,['https://hub.jkamma.com/v2/settings#v2-settings-storage']);
+  assert.deepEqual(opened,['https://hub.jkamma.com/settings#v2-settings-storage']);
 });
 
 test('is mounted in the device section and refreshed when it opens',()=>{

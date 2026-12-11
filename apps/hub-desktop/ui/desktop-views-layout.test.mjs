@@ -22,8 +22,6 @@ test('profile uses the shared page header and list width, and its sections are r
   assert.ok(list, 'profile content sits in .layout-list');
   for (const id of ['profile-avatar', 'profile-state', 'profile-posts']) assert.ok(list.contains(document.getElementById(id)), id);
   assert.match(app, /statePanel\("alert", "読み込めませんでした", friendlyError\(error\), loadProfile\)/);
-  // 本文の札は X のプロフィールと同じく本文の上に出す（列の木と同じ項目を押す）。隠す規則は置かない。
-  assert.doesNotMatch(profileCss, /#view-profile \.profile-tabs\s*\{\s*display:\s*none/);
 });
 
 test('profile sections become real sidebar rows and follow the selected tab', async () => {
@@ -33,7 +31,7 @@ test('profile sections become real sidebar rows and follow the selected tab', as
   f.show('profile');
   const labels = [...f.document.querySelectorAll('#sidebar-context .sidebar-item-label')].map((node) => node.textContent);
   // 根「プロフィール」の下に、返った種類だけが並ぶ。
-  assert.deepEqual(labels, ['プロフィール', '投稿', 'メディア', 'スレッド']);
+  assert.deepEqual(labels, ['プロフィール', '投稿', 'メディア', 'スレッド', 'ブックマーク', 'リスト', 'チャンネルを管理', 'クリエイターセンター', '記事の下書き', '記事のシリーズ', '記事の統計', '購入', 'ウォレット', 'スワップ']);
   const rows = f.items().slice(1);
   assert.equal(rows[0].getAttribute('aria-current'), 'true', 'the first section starts selected');
   rows[1].click();
@@ -63,19 +61,18 @@ test('settings uses a left-aligned reading column with secondary card actions an
   assert.match(commerceCss, /#view-settings \.state-pill\s*\{[^}]*overflow-wrap:\s*anywhere/);
 });
 
-test('AI new-work screen starts with a title3 heading and keeps the composer above a reading-width recent list', () => {
-  assert.match(app, /recent\.className = "piw-empty-recent layout-reading"/);
-  assert.match(app, /heading\.textContent = "AIに何を依頼しますか？"/);
-  const heading = aiCss.match(/#view-ai \.piw-shell\.is-new \.piw-empty strong \{([^}]*)\}/);
+test('AI new-work screen: one heading 「何をしますか？」, the composer centred under it, and no second run list', () => {
+  assert.doesNotMatch(app, /piw-empty-recent/);
+  assert.match(app, /heading\.textContent = "何をしますか？"/);
+  assert.doesNotMatch(aiCss, /piw-empty-recent/);
+  const workCss = readFileSync(new URL('./ai-work.css', import.meta.url), 'utf8');
+  const heading = workCss.match(/\.piw-shell\.is-new \.piw-empty strong[^{]*\{([^}]*)\}/);
   assert.ok(heading, 'the new-work heading rule exists');
-  assert.match(heading[1], /font-size:\s*var\(--type-title3\)/);
-  assert.doesNotMatch(heading[1], /--type-title2/);
-  assert.match(heading[1], /margin:\s*clamp\(/);
-  const recent = aiCss.match(/#view-ai \.piw-shell\.is-new \.piw-empty-recent \{([^}]*)\}/);
-  assert.ok(recent, 'the recent list rule exists');
-  assert.match(recent[1], /max-width:\s*720px/);
-  assert.match(aiCss, /\.piw-empty-recent-item \{[^}]*font-size:\s*var\(--type-subhead\)/);
-  assert.match(aiCss, /\.piw-empty-recent-item > small \{[^}]*color:\s*var\(--muted\)[^}]*font-size:\s*var\(--type-caption\)/);
+  assert.match(heading[1], /font-size:\s*calc\(var\(--type-title1\) \+ 2px\)/, '24px from the type token');
+  assert.match(workCss, /\.piw-shell\.is-new[^{]*\{[^}]*justify-content:\s*(?:safe\s+)?center/);
+  assert.match(workCss, /--ai-col:\s*736px/);
+  assert.match(workCss, /\.piw-head[^{]*\{[^}]*height:\s*52px/);
+  assert.doesNotMatch(workCss, /#[0-9a-fA-F]{3,8}\b|rgba?\(|hsla?\(|\bwhite\b|\bblack\b/, 'colours come from tokens only');
 });
 
 // 実物の loadProfile の失敗の枝を動かし、共通の .state-panel と二番手の再試行が出て、

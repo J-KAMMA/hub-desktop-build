@@ -2,7 +2,7 @@
    今の画面の中の行き先と一覧だけを置く。題の段は列の中身の名前（本文の見出しと同じ語にしない）。
    行 32・字 13/400（選択中 600＋--selected）・見出し 12/600 muted・件数は右に 12 muted（DESKTOP_SPEC §3.13）。
    色は意味のあるトークンだけ。焦点の輪は中立の --focus-ring。 */
-@media (min-width: 721px) {
+@media (min-width: 720px) {
   #hub-shell .sidebar > .brand {
     display: flex;
     height: 44px;
@@ -149,7 +149,7 @@
 /* ===== 動画・音楽・フィード・記事の列（2026-10-15、旦那様の参考画面に合わせた骨組み） =====
    上の段：記号24＋名前の行（高さ44・角12）。区切りは細い線。節の見出しは押せるとき「›」つき。
    フォロー中：28の丸い顔＋名前（省略記号）。選択中・ホバーは面を塗る。色はトークンだけ。 */
-@media (min-width: 721px) {
+@media (min-width: 720px) {
   #hub-shell #sidebar-context .sidebar-context-item.sidebar-nav-row {
     display: flex;
     min-height: 40px;
@@ -197,9 +197,10 @@
   #hub-shell #sidebar-context .sidebar-avatar img { width: 100%; height: 100%; object-fit: cover; }
   #hub-shell #sidebar-context .sidebar-divider {
     flex: none;
-    width: calc(100% + 2 * var(--space-2));
+    /* 線の無い間隔だけの区切り。列の外へはみ出すと横のスクロールが出る（12/05）ので列の幅に収める。 */
+    width: auto;
     height: 0;
-    margin: var(--space-2) calc(-1 * var(--space-2));
+    margin: var(--space-2) 0;
     border: 0;
   }
   #hub-shell #sidebar-context .sidebar-heading {

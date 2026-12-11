@@ -17,7 +17,7 @@ import path from "node:path";
 test("the right rail gives the main canvas room when a wide window narrows", () => {
   const source = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "app.js"), "utf8");
   const start = source.indexOf("function syncSidebarForRail(open) {");
-  const end = source.indexOf("\nlet appsOpen = false;", start);
+  const end = source.indexOf("\nconst readingDirectory = new Map(", start);
   assert.ok(start >= 0 && end > start);
   const classes = new Set();
   const shell = { classList: {
@@ -404,7 +404,7 @@ test("selecting the current destination keeps its loaded content", async () => {
 test("browser side panel has its own open choice", () => {
   const source = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "app.js"), "utf8");
   const start = source.indexOf("const railChoiceFor = (view) =>");
-  const end = source.indexOf("\nlet appsOpen = false;", start);
+  const end = source.indexOf("\nconst readingDirectory = new Map(", start);
   assert.ok(start >= 0 && end > start);
   const state = new Function(`
     let railUserChoice = true, browserRailChoice = false, currentView = "browser";
@@ -438,7 +438,7 @@ test("quick switcher opens matching screens before searching", () => {
   assert.deepEqual(quickItemsFor("AI").map((item) => item.view), ["ai", "search"]);
   assert.deepEqual(quickItemsFor("ブラ").map((item) => item.view), ["browser", "search"]);
   assert.deepEqual(quickItemsFor("未登録").map((item) => item.view), ["search"]);
-  assert.deepEqual(quickItemsFor("").map((item) => item.view), ["search", "feed", "ai", "browser", "apps"]);
+  assert.deepEqual(quickItemsFor("").map((item) => item.view), ["search", "feed", "ai", "browser"]);
 });
 
 test("top navigation restores a post detail after opening search", async () => {
@@ -485,8 +485,10 @@ test("AI send continues after a workspace is chosen and keeps the draft when can
     const els = { start: { disabled: false }, prompt, model: { value: "" }, allowWrite: { checked: false }, allowExec: { checked: false }, allowHttp: { checked: false }, verifyProgram: { value: "" }, verifyArgs: { value: "" } };
     const controller = { state: { selectedId: null }, start: async (args) => { calls.push(args); return false; } };
     const connectionChat = { handles: () => false, reset() {} };
-    let savedWorkspace = "", stickToBottom = false, newWork = true, resumeFrom = null, draftContext = null;
+    const harnessReleased = false, capPanel = { read: () => ({ budget: null, privateRun: false, invalid: [] }) };
+    let savedWorkspace = "", stickToBottom = false, newWork = true, resumeFrom = null, draftContext = null, goalMode = false;
     const drafts = new Map();
+    const memory = { list: () => [] }, withMemory = (text) => text;
     const pickWorkspace = async () => { if (!choose()) return false; savedWorkspace = "C:/work"; return true; };
     ${source.slice(start, end)}
     return send;
@@ -561,15 +563,15 @@ test("desktop keeps the icon rail, the contextual sidebar and the workspace in o
   const app = readFileSync(path.join(directory, "app.js"), "utf8");
   const rail = html.match(/<nav class="icon-rail"[\s\S]*?<\/nav>/)?.[0];
   assert.ok(rail);
-  for (const view of ["feed", "messages", "notifications", "videos", "music", "articles", "market", "settings"]) {
+  for (const view of ["feed", "messages", "notifications", "videos", "music", "search", "market", "settings"]) {
     assert.match(rail, new RegExp(`data-view="${view}"`));
   }
   assert.doesNotMatch(rail, /data-view="hubpedia"/);
   assert.doesNotMatch(rail, /rail-expand-toggle/);
   // 2026-11-02: 元の左の帯に戻した。タイムライン、通知、メッセージが先頭。検索とコミュニティは帯に置かない（コミュニティは内側の列に参加中の一覧を持つ）。
   const firstFour = [...rail.matchAll(/<button[^>]*data-view="([^"]+)"/g)].map((m) => m[1]).slice(0, 4);
-  assert.deepEqual(firstFour, ["feed", "notifications", "messages", "videos"]);
-  assert.doesNotMatch(rail, /data-view="search"|id="nav-communities"/);
+  assert.deepEqual(firstFour, ["feed", "search", "notifications", "messages"]);
+  assert.doesNotMatch(rail, /id="nav-communities"/);
   // スレッドは今もタイムラインの札。ウォレットは右の帯（右列）にある。
   assert.doesNotMatch(rail, /data-view="threads"/);
   assert.doesNotMatch(rail, /data-view="wallet"/);
@@ -579,11 +581,10 @@ test("desktop keeps the icon rail, the contextual sidebar and the workspace in o
   assert.doesNotMatch(compose, /hidden/);
   assert.match(compose, /aria-label="投稿する"/);
   // 並び（2026-11-07 所有者承認 IA.md）: タイムライン、通知、メッセージ、コミュニティ｜動画、音楽、記事、マーケット、すべて｜投稿｜プロフィール、設定。
-  const railOrder = ['data-view="feed"', 'data-view="notifications"', 'data-view="messages"', 'data-view="videos"', 'data-view="music"', 'data-view="articles"', 'id="desktop-apps"', 'data-view="market"', 'data-view="browser"', 'data-view="ai"', 'id="desktop-compose"', 'data-view="profile"', 'data-view="settings"'].map((k) => rail.indexOf(k));
+  const railOrder = ['data-view="feed"', 'data-view="search"', 'data-view="notifications"', 'data-view="messages"', 'data-view="videos"', 'data-view="music"', 'data-view="market"', 'data-view="browser"', 'data-view="ai"', 'data-view="swap"', 'id="desktop-compose"', 'data-view="me"', 'data-view="settings"'].map((k) => rail.indexOf(k));
   assert.ok(railOrder.every((x, i) => x > 0 && (i === 0 || x > railOrder[i - 1])), "rail order follows IA.md");
   assert.ok(rail.indexOf('id="desktop-compose"') < rail.indexOf('class="icon-rail-bottom"'), "above the bottom group");
-  assert.doesNotMatch(rail, /data-view="community"/, "2026-11-09: communities live in the sidebar tree and すべて, not the rail");
-  assert.ok(rail.indexOf('id="desktop-compose"') < rail.indexOf('data-view="profile"'));
+  assert.ok(rail.indexOf('id="desktop-compose"') < rail.indexOf('data-view="me"'));
   const marks = html.match(/<nav class="rail-marks"[\s\S]*?<\/nav>/)?.[0] ?? "";
   assert.match(marks, /data-rail-view="wallet"/);
   assert.match(html, /data-rail-view="wallet" hidden><div id="rail-wallet"/);
@@ -618,9 +619,9 @@ test("desktop keeps the icon rail, the contextual sidebar and the workspace in o
   assert.match(layouts, /\[data-template="reading"\] \{ --main-w: var\(--ds-col-reading\); \}/);
   assert.match(app, /shell\.dataset\.template = templateFor\(view, detailTrail\.at\(-1\)\?\.name\)/);
   assert.match(html, /id="sidebar-ai-new"/);
-  // 受信トレイの列は切り替え無しの木：根「メール」と根「連絡先」（2026-11-02）。会話の一覧は本文側に残る。
+  // 受信トレイの列は切り替え無しの木：根「連絡先」だけ（2026-11-02。メールは廃止）。会話の一覧は本文側に残る。
   assert.doesNotMatch(app, /switchRow\("受信の種類"/);
-  assert.match(app, /tree\("メール", "mail"/);
+  assert.doesNotMatch(app, /tree\("メール"/);
   assert.match(app, /tree\("連絡先", "contacts"/);
 });
 
@@ -668,25 +669,22 @@ test("other type: returns empty string", () => {
   assert.equal(readable(line), "");
 });
 
-test("content lists and their details keep their own primary destination selected", () => {
+test("content lists and their details keep their own primary destination selected", async () => {
+  const { railViewFor } = await import("./destinations.mjs");
   const source = readFileSync(path.join(path.dirname(fileURLToPath(import.meta.url)), "app.js"), "utf8");
-  const main = source.split("\n").find(line => line.startsWith("  const main = ") && line.includes("contextView"));
-  assert.ok(main);
-  const select = new Function("contextView", "shell", "document", `const view = contextView;\n${main}\nreturn main;`);
-  const primaryViews = new Set(["feed", "threads", "community", "articles", "research", "videos", "music", "market", "wallet", "profile"]);
-  const document = {querySelector: selector => primaryViews.has(selector.match(/data-view="([^"]+)"/)[1]) ? {} : null};
-  const shell = {dataset:{sidebarContext:"discovery"}};
-  for (const view of ["articles", "research", "videos", "music"]) assert.equal(select(view, shell, document), view);
-  assert.equal(select("hubpedia", shell, document), "research");
-  // 2026-11-02: 元の左の帯に戻した。コミュニティもスレッドもタイムラインの項目の下に付く（帯にコミュニティの項目は無い）。
-  for(const view of ["feed","threads","community"])assert.equal(select(view,shell,document),"feed");
-  assert.equal(select("community",shell,document),"feed");
-  const parents = new Function(`return (${source.match(/const DETAIL_PARENT_VIEW = (\{[\s\S]*?\});/)[1]});`)();
-  for (const [detail, view] of [["article","articles"],["hubpedia_article","research"],["research_project","research"],["research_document","research"]]) {
-    assert.equal(select(parents[detail], shell, document), view);
+  assert.match(source, /const main = railViewFor\(contextView\);/);
+  // 画面は行き先に属し、行き先のボタンが現在になる（2026-12-05）。
+  for (const [view, rail] of [["articles", "search"], ["research", "feed"], ["videos", "videos"], ["music", "music"], ["hubpedia", "search"],
+    ["feed", "feed"], ["threads", "feed"], ["community", "feed"], ["cart", "market"], ["games", "market"],
+    ["bookmarks", "me"], ["lists", "me"], ["profile", "me"], ["node", "settings"], ["services", "search"]]) {
+    assert.equal(railViewFor(view), rail, view);
   }
-  assert.equal(select("cart", {dataset:{sidebarContext:"market"}}, document), "market");
-  assert.equal(select("mail", {dataset:{sidebarContext:"messages"}}, document), "messages");
+  assert.equal(railViewFor("ai"), "ai");
+  assert.equal(railViewFor("browser"), "browser");
+  const parents = new Function(`return (${source.match(/const DETAIL_PARENT_VIEW = (\{[\s\S]*?\});/)[1]});`)();
+  for (const [detail, view] of [["article", "articles"], ["research_project", "research"], ["research_document", "research"]]) {
+    assert.equal(parents[detail], view);
+  }
 });
 
 
@@ -849,12 +847,13 @@ test("rail ゲーム opens /v2/games, local launch sits there, 情報 lives in s
   const html = readFileSync(new URL("./index.html", import.meta.url), "utf8");
   const app = readFileSync(new URL("./app.js", import.meta.url), "utf8");
   const rail = html.match(/<nav class="icon-rail[\s\S]*?<\/nav>/)?.[0] ?? html;
-  assert.ok(rail.includes('id="desktop-apps"'), "すべての機能 stays in the rail");
+  assert.ok(!rail.includes('id="desktop-apps"'), "the すべて overflow is gone");
   assert.doesNotMatch(rail, /data-short-label="情報"/);
   assert.match(html, /<button class="nav-item" data-view="games"/);
   assert.doesNotMatch(rail, /data-view="(games|research)"/);
-  // 2026-11-09 所有者決定: マーケット・ブラウザ・AIは左の列の下（投稿の上）。
-  assert.ok(rail.indexOf('id="desktop-apps"') < rail.indexOf('data-view="market"') && rail.indexOf('data-view="market"') < rail.indexOf('data-view="browser"') && rail.indexOf('data-view="browser"') < rail.indexOf('data-view="ai"') && rail.indexOf('data-view="ai"') < rail.indexOf('id="desktop-compose"'));
+  // 12/05 所有者: 交換・ブラウザ・AIは左の記号の列にも置く。コミュニティは置かない。
+  assert.match(html, /data-view="swap"[\s\S]*data-view="browser"[\s\S]*data-view="ai"/);
+  assert.doesNotMatch(html, /icon-nav-item" data-view="community"/);
   assert.doesNotMatch(html, /id="view-games"/);
   assert.match(app, /resource: "games_store"/);
   assert.doesNotMatch(app, /#rail-games"\)\.onclick/);

@@ -1,0 +1,148 @@
+/* Hub Desktop UX pass (2026-12-03, docs/hub-quality/UX-FRICTION-2026-12-03.md). Loaded last. Semantic tokens only.
+   1) Press feedback: every button shows a pressed state at once (CSS :active, no script, no delay).
+   2) 720 wide: one navigation system. The icon rail stays (same icons as every other size), the legacy bottom bar goes,
+      and the content starts right under the top strip as a two-column grid, as it already does from 721 to 860. */
+
+/* ===== 1. Pressed state ===== */
+:where(#hub-shell, dialog, .shortcuts-dialog, .lang-popover) :is(button, [role="button"], [role="tab"], [role="radio"], [role="switch"], summary, .btn):not(:disabled, [aria-disabled="true"]):active:not(#_) {
+  transform: scale(.97);
+  filter: brightness(.94);
+  transition-duration: 0s;
+}
+:where(#hub-shell) :is(button, [role="button"], [role="tab"], [role="radio"], summary, .btn):not(:disabled):not(#_) {
+  transition-property: background-color, border-color, color, box-shadow, transform, filter, opacity;
+}
+
+/* The legacy bottom bar duplicates the icon rail at every size: one navigation system. */
+.mobile-nav:not(#_) { display: none; }
+
+/* ===== 2. 720 wide: single navigation ===== */
+@media (max-width: 719px) {
+  #hub-shell.app-shell {
+    display: grid;
+    height: 100vh;
+    min-height: 0;
+    grid-template-columns: var(--rail-w) minmax(0, 1fr);
+    grid-template-rows: var(--toolbar-height) minmax(0, 1fr);
+    max-width: none;
+  }
+  #hub-shell.app-shell.sidebar-collapsed,
+  #hub-shell.app-shell.rail-open,
+  #hub-shell.app-shell.sidebar-collapsed.rail-open { grid-template-columns: var(--rail-w) minmax(0, 1fr); }
+  #hub-shell .icon-rail { display: flex; grid-column: 1; grid-row: 2; height: calc(100vh - var(--toolbar-height)); }
+  #hub-shell .workspace-main { grid-column: 2; grid-row: 2; height: calc(100vh - var(--toolbar-height)); overflow: auto; }
+  #hub-shell.app-shell > .rail { display: none; }
+  #hub-shell.app-shell.rail-open > .rail { display: flex; position: fixed; top: var(--toolbar-height); right: 0; bottom: 0; left: auto; width: min(360px, calc(100vw - var(--rail-w))); height: auto; z-index: 21; }
+  #hub-shell.app-shell.rail-open #layout-backdrop { position: fixed; top: var(--toolbar-height); right: 0; bottom: 0; left: var(--rail-w); z-index: 19; display: block; width: auto; height: auto; }
+  #hub-shell.app-shell.sidebar-collapsed > .sidebar { display: none; }
+  #hub-shell.app-shell:not(.sidebar-collapsed) > .sidebar { position: fixed; top: var(--toolbar-height); bottom: 0; left: var(--rail-w); right: auto; z-index: 15; display: flex; width: 230px; height: auto; box-shadow: var(--shadow-lg); }
+  #hub-shell.app-shell.apps-active > .sidebar { bottom: 0; left: var(--rail-w); width: min(360px, calc(100vw - var(--rail-w))); }
+  #hub-shell #view-browser,
+  #hub-shell #view-ai { height: calc(100vh - var(--toolbar-height)); }
+}
+
+/* ===== 4. Search: the conditions sit behind one filter icon, results come first ===== */
+#hub-shell #view-search > .view-head { display: none; }
+#hub-shell #search-filter-host, #hub-shell #rail-search-filter-host { position: relative; display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--space-2); margin: 0 0 var(--space-2); }
+#hub-shell #search-filter-host > details, #hub-shell #rail-search-filter-host > details { position: static; margin: 0; padding: 0; border: 0; }
+.ux-summary:not(#_) {
+  display: inline-flex; align-items: center; gap: var(--space-1); min-height: 32px; padding: 0 var(--space-3);
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: transparent; color: var(--text);
+  font-size: var(--type-caption); cursor: pointer; list-style: none;
+}
+.ux-summary:not(#_)::-webkit-details-marker { display: none; }
+.ux-summary:not(#_):hover { background: var(--interactive); }
+details[open] > .ux-summary:not(#_) { background: var(--selected); }
+.ux-summary::before { content: ""; flex: none; width: 16px; height: 16px; background: currentColor; -webkit-mask: var(--ux-glyph) center / contain no-repeat; mask: var(--ux-glyph) center / contain no-repeat; }
+.ux-summary--filter { --ux-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16l-6 8v5l-4 2v-7z'/%3E%3C/svg%3E"); }
+.ux-summary--saved { --ux-glyph: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='currentColor' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M7 4h10v16l-5-4-5 4z'/%3E%3C/svg%3E"); }
+#hub-shell #search-filter-host > details[open], #hub-shell #rail-search-filter-host > details[open] { flex: 1 1 100%; }
+.hub-search-filter-panel[open] > .hub-search-filter-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: var(--space-2); padding-block: var(--space-2); }
+
+/* ===== 4b. Settings at narrow widths: the section list is one scrolling row, so the first setting sits under it ===== */
+@media (max-width: 860px) {
+  #hub-shell #view-settings .inner-nav:not(#_) { display: flex; flex-wrap: nowrap; align-items: center; gap: var(--space-1); min-width: 0; overflow-x: auto; padding-bottom: var(--space-1); scrollbar-width: none; }
+  #hub-shell #view-settings .inner-nav .settings-search { flex: 0 0 160px; }
+  #hub-shell #view-settings .inner-nav-item:not(#_):not(#_) { flex: none; width: auto; min-height: 32px; white-space: nowrap; }
+  #hub-shell #view-settings .inner-nav-item[aria-current="page"]:not(#_):not(#_) { background: var(--selected); }
+}
+
+/* ===== 5. Music: the play triangle is visible at rest, not only on hover ===== */
+.mh-card-play:not(#_) { display: grid; place-items: center; }
+.mh-song-open::after, .music-track-number::before {
+  content: ""; flex: none; width: 20px; height: 20px; background: var(--text);
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8 5.5v13l11-6.5z'/%3E%3C/svg%3E") center / contain no-repeat;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M8 5.5v13l11-6.5z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.mh-song-open::after { margin-inline-start: auto; opacity: .7; }
+.mh-song-open:hover::after, .mh-song-open:focus-visible::after { opacity: 1; }
+.music-track-number { display: grid; place-items: center; font-size: 0; }
+.music-track-number::before { opacity: .7; }
+[dir="rtl"] .mh-song-open::after, [dir="rtl"] .music-track-number::before { transform: scaleX(-1); }
+/* the "more" button keeps a faint resting state so it is findable without hover */
+.mh-song-more:not(#_), .mp-more:not(#_), .mc-more:not(#_), .music-track-group .music-more:not(#_), .mh-card-more:not(#_) { opacity: .55; }
+:is(.mh-song, .mh-card, .music-track-group):is(:hover, :focus-within) :is(.mh-song-more, .mp-more, .mc-more, .music-more, .mh-card-more):not(#_):not(#_) { opacity: 1; }
+
+/* ===== 6. AI: the private mark is a switch (44x28 target), not a 13px checkbox. Same drawing as the settings switch. ===== */
+.piw-market .piw-market-private input[type="checkbox"]:not(#_) { appearance: none; -webkit-appearance: none; position: relative; flex: none; box-sizing: border-box; width: 44px; height: 28px; margin: 0; padding: 0; border: 0; border-radius: var(--radius-pill); background: transparent; cursor: pointer; }
+.piw-market-private input[type="checkbox"]::before { content: ""; position: absolute; inset-inline: 0; top: 3px; height: 22px; border-radius: var(--radius-pill); background: var(--line-strong); box-shadow: inset 0 0 0 1px transparent; transition: background-color 150ms var(--ease-out), box-shadow 150ms var(--ease-out); }
+.piw-market-private input[type="checkbox"]::after { content: ""; position: absolute; top: 5px; inset-inline-start: 2px; width: 18px; height: 18px; border-radius: 50%; background: var(--text); transition: transform 150ms var(--ease-out); }
+.piw-market-private input[type="checkbox"]:checked::before { background: transparent; box-shadow: inset 0 0 0 1px var(--emphasis); }
+.piw-market-private input[type="checkbox"]:checked::after { transform: translateX(22px); }
+[dir="rtl"] .piw-market-private input[type="checkbox"]:checked::after { transform: translateX(-22px); }
+.piw-market-private input[type="checkbox"]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 0; }
+
+/* ===== 3. Language chip and its list ===== */
+#hub-shell .toolbar-hub { display: inline-flex; flex: none; align-items: center; margin-inline-start: var(--space-1); }
+/* 接続するHub（上の帯、2026-12-07） */
+.hub-switch:not(#_) {
+  display: inline-flex; align-items: center; gap: var(--space-1); max-width: 200px;
+  height: var(--control-h, 32px); padding: 0 var(--space-2);
+  border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text);
+  font: inherit; font-size: var(--type-caption); font-weight: var(--ds-weight-strong, 600); cursor: pointer;
+}
+.hub-switch:not(#_):hover { background: var(--interactive); }
+.hub-switch:not(#_)[aria-expanded="true"] { background: var(--selected); }
+.hub-switch:not(#_):focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+.hub-switch .hub-switch-icon, .hub-switch .hub-switch-icon svg { display: grid; flex: none; width: 16px; height: 16px; }
+.hub-switch .hub-switch-icon svg, .hub-switch-menu .ic { fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round; }
+.hub-switch .hub-switch-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-switch .hub-switch-count { flex: none; color: var(--muted); font-weight: var(--ds-weight-regular, 400); }
+.hub-switch .hub-switch-count[hidden] { display: none; }
+.hub-switch-menu {
+  position: fixed; z-index: 60; display: flex; flex-direction: column; box-sizing: border-box; width: 240px; padding: var(--space-1); overflow-y: auto;
+  border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow-lg);
+}
+.hub-switch-menu[hidden] { display: none; }
+.hub-switch-item:not(#_) { display: flex; align-items: center; gap: var(--space-2); width: 100%; min-height: 32px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; font-size: var(--type-subhead); text-align: start; cursor: pointer; }
+.hub-switch-item:not(#_):hover, .hub-switch-item:not(#_):focus-visible { background: var(--interactive); outline: none; }
+.hub-switch-item:not(#_)[aria-checked="true"] { font-weight: var(--ds-weight-strong, 600); }
+.hub-switch-item > span:last-child { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hub-switch-check { display: grid; flex: none; width: 16px; height: 16px; color: var(--emphasis); }
+.hub-switch-check .ic { width: 16px; height: 16px; }
+.hub-switch-add:not(#_) { margin-top: var(--space-1); border-top: 1px solid var(--divider); border-radius: 0; color: var(--muted); }
+#hub-shell .app-toolbar .toolbar-location:not(#_) { max-width: max(0px, calc(50vw - var(--omni-w) / 2 - 232px)); }
+.video-back:not(#_) { display: inline-flex; align-items: center; gap: var(--space-1); }
+.video-back .ic { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.lang-chip:not(#_) {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1);
+  min-width: var(--control-h, 32px); height: var(--control-h, 32px); padding: 0 var(--space-2);
+  border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent; color: var(--text);
+  font: inherit; font-size: var(--type-caption); font-weight: var(--ds-weight-strong, 600); letter-spacing: .02em; cursor: pointer;
+}
+.lang-chip:not(#_):hover { background: var(--interactive); }
+.lang-chip:not(#_)[aria-expanded="true"] { background: var(--selected); }
+.lang-chip:not(#_):focus-visible { outline: var(--focus-ring-width) solid var(--focus-ring); outline-offset: var(--focus-ring-offset); }
+.lang-chip .lang-chip-icon, .lang-chip .lang-chip-icon svg { display: grid; width: 16px; height: 16px; }
+.lang-chip .lang-chip-icon svg { fill: none; stroke: currentColor; stroke-width: 1.75; }
+.lang-chip-wrap--row .lang-chip:not(#_) { border-color: var(--line); background: var(--interactive); }
+.lang-popover {
+  position: fixed; z-index: 60; display: flex; flex-direction: column; gap: var(--space-1); box-sizing: border-box; width: 220px; padding: var(--space-2);
+  border: 1px solid var(--line-strong); border-radius: var(--radius-md); background: var(--surface-raised); color: var(--text); box-shadow: var(--shadow-lg);
+}
+.lang-popover[hidden] { display: none; }
+.lang-popover-search:not(#_) { width: 100%; box-sizing: border-box; height: 32px; padding: 0 var(--space-2); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); font: inherit; font-size: var(--type-subhead); }
+.lang-popover-list { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+.lang-popover-item:not(#_) { display: block; width: 100%; min-height: 32px; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font: inherit; font-size: var(--type-subhead); text-align: start; cursor: pointer; }
+.lang-popover-item:not(#_):hover, .lang-popover-item:not(#_):focus-visible { background: var(--interactive); outline: none; }
+.lang-popover-item:not(#_)[aria-selected="true"] { background: var(--selected); font-weight: var(--ds-weight-strong, 600); }

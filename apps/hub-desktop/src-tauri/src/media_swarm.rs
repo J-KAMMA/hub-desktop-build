@@ -2,9 +2,9 @@
 //!
 //! 通すのは作者が宣言し、フォロー中の作者の集合が認めた曲だけ（`media_declaration::decide`）。
 //! 通信の二つの口（群れの Worker = `Tracker`、相手との直接の転送 = `PeerTransport`）は特性にしてあり、
-//! 試験では偽物に差し替える。本物の転送は窓の WebRTC（`hub-media-v1`）にあり、窓との橋はまだ無いので
-//! アプリでは `Unwired`（`available()` が偽）が入る。その間は群れの Worker にも一切つながず、
-//! 断片は元 HTTP（Music の Range）から取って検証・保管するだけになる。
+//! 試験では偽物に差し替える。アプリには `media_swarm_net` の本物（HTTP/WebSocket の Tracker と、窓の
+//! WebRTC `hub-media-v1` への橋）が入る。窓がまだ橋につながっていない間は `available()` が偽で、
+//! 群れの Worker にも一切つながず、断片は元 HTTP（Music の Range）から取って検証・保管するだけになる。
 //!
 //! 守ること（AGENTS.md）:
 //! - 受け取り・配布は別々の任意参加で既定オフ。両方オフなら群れの Worker に触れない（`tracker_connect`）。
@@ -20,6 +20,7 @@ use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap};
 use std::future::Future;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering as AtomicOrdering};
 use std::sync::{Mutex, OnceLock};
 
 use crate::artifact_store::sha256_hex;
@@ -38,31 +39,63 @@ type Check<T> = Result<T, &'static str>;
 // 通信の口
 // ---------------------------------------------------------------------------
 
+/// 群れを指す一式。`origin` は曲の持ち主の Hub（群れの Worker は `<origin>/swarm/api/v1`）、
+/// `digest` は確認書の要約（hello の `manifestSha256`）。
+#[derive(Debug, Clone, Copy)]
+pub struct SwarmKey<'a> {
+    pub origin: &'a str,
+    pub swarm: &'a str,
+    pub track_id: &'a str,
+    pub revision: u64,
+    pub digest: &'a str,
+}
+
+/// まとめて告知する1件分。`manifest` は固定済みの鍵で検証した確認書そのもの。
+pub struct AnnounceItem<'a> {
+    pub key: SwarmKey<'a>,
+    pub peer: String,
+    pub manifest: &'a Value,
+}
+
 /// 群れの Worker（Media Tracker）。呼ぶ前に必ず `MediaCache::tracker_connect` を通す。
 pub trait Tracker: Sync {
-    fn peers(&self, swarm: &str, own_peer: &str) -> impl Future<Output = Check<Vec<String>>> + Send;
-    fn announce(&self, swarm: &str, own_peer: &str) -> impl Future<Output = Check<()>> + Send;
-    fn withdraw(&self, swarm: &str, own_peer: &str) -> impl Future<Output = Check<()>> + Send;
+    fn peers(&self, key: &SwarmKey<'_>, own_peer: &str) -> impl Future<Output = Check<Vec<String>>> + Send;
+    /// `manifest` は固定済みの鍵で検証した確認書そのもの。
+    fn announce(&self, key: &SwarmKey<'_>, own_peer: &str, manifest: &Value) -> impl Future<Output = Check<()>> + Send;
+    /// 複数の曲を1回の呼び出しで告知する。結果は `items` と同じ順。既定は1件ずつ（HttpTracker は束ねて送り、
+    /// 429 は Retry-After の後に再送する）。
+    fn announce_many<'a>(&'a self, items: &'a [AnnounceItem<'a>]) -> impl Future<Output = Vec<Check<()>>> + Send {
+        async move {
+            let mut out = Vec::with_capacity(items.len());
+            for item in items {
+                out.push(self.announce(&item.key, &item.peer, item.manifest).await);
+            }
+            out
+        }
+    }
+    fn withdraw(&self, origin: &str, swarm: &str, own_peer: &str) -> impl Future<Output = Check<()>> + Send;
 }
 
 /// 相手の端末との直接の転送（`hub-media-v1` のデータチャネル）。
 pub trait PeerTransport: Sync {
     /// 実際に相手へ届く経路があるか。偽なら群れの Worker にも触れない。
     fn available(&self) -> bool;
-    fn fetch_piece(&self, peer: &str, swarm: &str, index: usize, relay_only: bool) -> impl Future<Output = Check<Vec<u8>>> + Send;
+    fn fetch_piece(&self, peer: &str, key: &SwarmKey<'_>, index: usize, relay_only: bool) -> impl Future<Output = Check<Vec<u8>>> + Send;
+    /// 合わない断片を送ってきた相手との接続を閉じる。
+    fn drop_peer(&self, _peer: &str, _swarm: &str) {}
 }
 
-/// 窓の WebRTC との橋ができるまでの入れ物。何も運ばず、何もしない。
+/// 何も運ばず、何もしない入れ物（橋が無い構成と試験用）。
 pub struct Unwired;
 
 impl Tracker for Unwired {
-    async fn peers(&self, _: &str, _: &str) -> Check<Vec<String>> {
+    async fn peers(&self, _: &SwarmKey<'_>, _: &str) -> Check<Vec<String>> {
         Err("tracker_unwired")
     }
-    async fn announce(&self, _: &str, _: &str) -> Check<()> {
+    async fn announce(&self, _: &SwarmKey<'_>, _: &str, _: &Value) -> Check<()> {
         Err("tracker_unwired")
     }
-    async fn withdraw(&self, _: &str, _: &str) -> Check<()> {
+    async fn withdraw(&self, _: &str, _: &str, _: &str) -> Check<()> {
         Err("tracker_unwired")
     }
 }
@@ -71,7 +104,7 @@ impl PeerTransport for Unwired {
     fn available(&self) -> bool {
         false
     }
-    async fn fetch_piece(&self, _: &str, _: &str, _: usize, _: bool) -> Check<Vec<u8>> {
+    async fn fetch_piece(&self, _: &str, _: &SwarmKey<'_>, _: usize, _: bool) -> Check<Vec<u8>> {
         Err("transport_unwired")
     }
 }
@@ -150,7 +183,7 @@ impl PeerStore {
     }
 
     /// 確認書を保存して曲の置き場を作る。別の版の写しは消す。
-    pub fn begin(&self, origin: &str, raw: &Value, att: &Attestation) -> Check<()> {
+    pub fn begin(&self, origin: &str, raw: &Value, att: &Attestation, now: DateTime<Utc>) -> Check<()> {
         let dir = self.rev_dir(origin, att);
         if let Ok(read) = std::fs::read_dir(self.track_dir(origin, &att.track_id)) {
             for entry in read.flatten() {
@@ -160,7 +193,22 @@ impl PeerStore {
             }
         }
         let bytes = serde_json::to_vec(&StoredDoc { origin: origin.to_owned(), attestation: raw.clone() }).map_err(|_| "cache_write")?;
-        write_atomic(&dir.join("attestation.json"), &bytes)
+        write_atomic(&dir.join("attestation.json"), &bytes)?;
+        self.touch_verified(origin, &att.track_id, now)
+    }
+
+    /// Music が今この曲を配ってよいと答えた時刻。写しごとに残し、確かめられない時間を測る。
+    pub fn touch_verified(&self, origin: &str, track_id: &str, now: DateTime<Utc>) -> Check<()> {
+        write_atomic(&self.track_dir(origin, track_id).join("verified-at"), now.to_rfc3339().as_bytes())
+    }
+
+    /// 最後に確かめた時刻。記録が無い古い写しは、確認書の保存時刻（無ければ不明）。
+    pub fn verified_at(&self, origin: &str, track_id: &str) -> Option<DateTime<Utc>> {
+        let dir = self.track_dir(origin, track_id);
+        if let Some(at) = std::fs::read_to_string(dir.join("verified-at")).ok().and_then(|t| DateTime::parse_from_rfc3339(t.trim()).ok()) {
+            return Some(at.with_timezone(&Utc));
+        }
+        None
     }
 
     fn piece_path(&self, origin: &str, att: &Attestation, index: usize) -> PathBuf {
@@ -285,20 +333,73 @@ fn revokes(code: &str) -> bool {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone)]
-struct Announced {
-    origin: String,
-    track_id: String,
-    peer_id: String,
+pub(crate) struct Announced {
+    pub(crate) origin: String,
+    pub(crate) track_id: String,
+    pub(crate) peer_id: String,
+    pub(crate) revision: u64,
+    pub(crate) digest: String,
+}
+
+/// 再生の直後に告知を待たせておく1件（確認書そのものを持つ）。短い間にたまった分を1回の告知にまとめる。
+#[derive(Debug, Clone)]
+pub(crate) struct PendingAnnounce {
+    pub(crate) origin: String,
+    pub(crate) swarm: String,
+    pub(crate) track_id: String,
+    pub(crate) revision: u64,
+    pub(crate) digest: String,
+    pub(crate) manifest: Value,
 }
 
 #[derive(Default)]
 pub struct Seeder {
     announced: Mutex<HashMap<String, Announced>>,
+    /// 真なら再生の告知は送らず待たせる（アプリの口で有効にする）。偽なら従来どおりその場で送る。
+    defer: AtomicBool,
+    pending: Mutex<Vec<PendingAnnounce>>,
 }
 
 impl Seeder {
     pub fn count(&self) -> usize {
         self.announced.lock().unwrap_or_else(|p| p.into_inner()).len()
+    }
+
+    /// 告知中の群れ（受信箱に来た offer の宛先の確認と hello の値に使う）。
+    pub(crate) fn find_swarm(&self, swarm: &str) -> Option<Announced> {
+        self.announced.lock().unwrap_or_else(|p| p.into_inner()).get(swarm).cloned()
+    }
+
+    /// アプリを閉じる・配布をやめるとき、告知の記録を空にして中身を返す。
+    pub(crate) fn drain(&self) -> Vec<(String, Announced)> {
+        self.pending.lock().unwrap_or_else(|p| p.into_inner()).clear();
+        self.announced.lock().unwrap_or_else(|p| p.into_inner()).drain().collect()
+    }
+
+    pub(crate) fn hold(&self, swarm: String, item: Announced) {
+        self.announced.lock().unwrap_or_else(|p| p.into_inner()).insert(swarm, item);
+    }
+
+    pub(crate) fn set_defer(&self, on: bool) {
+        self.defer.store(on, AtomicOrdering::SeqCst);
+    }
+
+    fn defers(&self) -> bool {
+        self.defer.load(AtomicOrdering::SeqCst)
+    }
+
+    fn queue(&self, item: PendingAnnounce) {
+        let mut pending = self.pending.lock().unwrap_or_else(|p| p.into_inner());
+        pending.retain(|p| p.swarm != item.swarm);
+        pending.push(item);
+    }
+
+    pub(crate) fn has_pending(&self) -> bool {
+        !self.pending.lock().unwrap_or_else(|p| p.into_inner()).is_empty()
+    }
+
+    fn take_pending(&self) -> Vec<PendingAnnounce> {
+        std::mem::take(&mut *self.pending.lock().unwrap_or_else(|p| p.into_inner()))
     }
 
     fn holds(&self, swarm: &str) -> bool {
@@ -321,10 +422,9 @@ impl Seeder {
 
     /// アプリを閉じるとき。設定で群れに触れない状態なら、メモリを空にするだけ。
     pub async fn shutdown<T: Tracker>(&self, cache: &MediaCache, tracker: &T) {
-        let all: Vec<(String, Announced)> = self.announced.lock().unwrap_or_else(|p| p.into_inner()).drain().collect();
-        for (swarm, item) in all {
+        for (swarm, item) in self.drain() {
             if cache.tracker_connect("swarm/withdraw").is_ok() {
-                let _ = tracker.withdraw(&swarm, &item.peer_id).await;
+                let _ = tracker.withdraw(&item.origin, &swarm, &item.peer_id).await;
             }
         }
     }
@@ -356,16 +456,57 @@ impl<S: MediaSource, T: Tracker, X: PeerTransport> Swarm<'_, S, T, X> {
         self.transport.available()
     }
 
-    async fn announce(&self, swarm: &str, origin: &str, track_id: &str) {
-        if !self.cache.settings().seed || !self.live() || self.seeder.holds(swarm) {
+    fn may_announce(&self) -> bool {
+        self.cache.settings().seed && self.live() && self.cache.tracker_connect("swarm/announce").is_ok()
+    }
+
+    async fn announce(&self, key: &SwarmKey<'_>, manifest: &Value) {
+        if self.seeder.defers() {
+            // 続けて何曲か再生しても告知は1回にまとまる（IP あたり 1 分 6 回の枠を使い切らない）。
+            if self.may_announce() && !self.seeder.holds(key.swarm) {
+                self.seeder.queue(PendingAnnounce { origin: key.origin.to_owned(), swarm: key.swarm.to_owned(), track_id: key.track_id.to_owned(), revision: key.revision, digest: key.digest.to_owned(), manifest: manifest.clone() });
+            }
             return;
         }
-        if self.cache.tracker_connect("swarm/announce").is_err() {
+        self.announce_many(&[(*key, manifest)]).await;
+    }
+
+    /// 待たせていた告知をまとめて出す。そのあいだに消えた・失効した・欠けた曲は出さない。
+    pub async fn flush_pending(&self) {
+        let live: Vec<PendingAnnounce> = self
+            .seeder
+            .take_pending()
+            .into_iter()
+            .filter(|p| {
+                !self.cache.tombstones().blocks(&p.origin, &p.track_id, p.revision)
+                    && self.store.tracks().iter().any(|t| t.origin == p.origin && t.attestation.track_id == p.track_id && t.attestation.revision == p.revision && self.store.is_complete(&p.origin, &t.attestation))
+            })
+            .collect();
+        let batch: Vec<(SwarmKey<'_>, &Value)> = live.iter().map(|p| (SwarmKey { origin: &p.origin, swarm: &p.swarm, track_id: &p.track_id, revision: p.revision, digest: &p.digest }, &p.manifest)).collect();
+        self.announce_many(&batch).await;
+    }
+
+    /// 告知を束ねて出す。すでに告知中の曲は飛ばす。成功したものだけ `Seeder` に記録する。
+    async fn announce_many(&self, items: &[(SwarmKey<'_>, &Value)]) {
+        if items.is_empty() || !self.may_announce() {
             return;
         }
-        let peer = self.session.peer_id(swarm);
-        if self.tracker.announce(swarm, &peer).await.is_ok() {
-            self.seeder.announced.lock().unwrap_or_else(|p| p.into_inner()).insert(swarm.to_owned(), Announced { origin: origin.to_owned(), track_id: track_id.to_owned(), peer_id: peer });
+        let todo: Vec<AnnounceItem<'_>> = items
+            .iter()
+            .filter(|(key, _)| !self.seeder.holds(key.swarm))
+            .map(|(key, manifest)| AnnounceItem { key: *key, peer: self.session.peer_id(key.swarm), manifest })
+            .collect();
+        if todo.is_empty() {
+            return;
+        }
+        let results = self.tracker.announce_many(&todo).await;
+        for (item, result) in todo.iter().zip(results) {
+            if result.is_ok() {
+                self.seeder.hold(
+                    item.key.swarm.to_owned(),
+                    Announced { origin: item.key.origin.to_owned(), track_id: item.key.track_id.to_owned(), peer_id: item.peer.clone(), revision: item.key.revision, digest: item.key.digest.to_owned() },
+                );
+            }
         }
     }
 
@@ -378,7 +519,7 @@ impl<S: MediaSource, T: Tracker, X: PeerTransport> Swarm<'_, S, T, X> {
         };
         for (swarm, item) in hit {
             if self.cache.tracker_connect("swarm/withdraw").is_ok() {
-                let _ = self.tracker.withdraw(&swarm, &item.peer_id).await;
+                let _ = self.tracker.withdraw(&item.origin, &swarm, &item.peer_id).await;
             }
         }
     }
@@ -431,19 +572,28 @@ impl<S: MediaSource, T: Tracker, X: PeerTransport> Swarm<'_, S, T, X> {
         let origin = normalize_origin(origin).map_err(|_| MediaError::Refused("media_origin"))?;
         let own = normalize_origin(own_origin).map_err(|_| MediaError::Refused("media_origin"))?;
         if origin != own && !settings.allowed_origins.contains(&origin) {
+            { #[cfg(debug_assertions)] eprintln!("media_swarm play none: origin"); }
             return Ok(None);
         }
-        if ensure_keyset(self.source, self.cache, &origin, now, false).await.is_err() {
+        if let Err(e) = ensure_keyset(self.source, self.cache, &origin, now, false).await {
+            #[cfg(debug_assertions)]
+            eprintln!("media_swarm play none: keyset {e}");
+            let _ = e;
             return Ok(None);
         }
         let raw = match self.fetch_attestation(&origin, &id, now).await {
             Attested::Doc(raw) => raw,
             Attested::Gone => return Err(MediaError::Revoked("media_revoked")),
-            Attested::NotFound | Attested::Unreachable => return Ok(None),
+            Attested::NotFound | Attested::Unreachable => {
+                { #[cfg(debug_assertions)] eprintln!("media_swarm play none: attestation"); }
+                return Ok(None);
+            }
         };
         let admitted = match self.admit_with_refresh(&origin, &raw, docs, now).await {
             Ok(admitted) => admitted,
             Err(code) => {
+                #[cfg(debug_assertions)]
+                eprintln!("media_swarm play none: admit {code}");
                 if revokes(code) {
                     self.drop_track(&origin, &id).await;
                 }
@@ -460,9 +610,11 @@ impl<S: MediaSource, T: Tracker, X: PeerTransport> Swarm<'_, S, T, X> {
         if self.store.usage_bytes() + need > limit && !self.store.tracks().iter().any(|t| t.origin == origin && t.attestation.track_id == id) {
             return Err(MediaError::Unavailable("media_quota"));
         }
-        self.store.begin(&origin, &raw, &att).map_err(|_| MediaError::Unavailable("media_cache_write"))?;
+        self.store.begin(&origin, &raw, &att, now).map_err(|_| MediaError::Unavailable("media_cache_write"))?;
 
         let own_peer = self.session.peer_id(&swarm);
+        let digest = attestation_digest(&raw).map_err(|_| MediaError::Unavailable("media_attestation_invalid"))?;
+        let key = SwarmKey { origin: &origin, swarm: &swarm, track_id: &id, revision: att.revision, digest: &digest };
         let mut peers: Option<Vec<String>> = None;
         let mut bad: BTreeSet<String> = BTreeSet::new();
         let url = format!("{origin}/music/api/tracks/{id}/audio");
@@ -475,7 +627,7 @@ impl<S: MediaSource, T: Tracker, X: PeerTransport> Swarm<'_, S, T, X> {
             if settings.receive_from_peers && self.live() {
                 if peers.is_none() {
                     peers = Some(if self.cache.tracker_connect("swarm/peers").is_ok() {
-                        self.tracker.peers(&swarm, &own_peer).await.unwrap_or_default()
+                        self.tracker.peers(&key, &own_peer).await.unwrap_or_default()
                     } else {
                         Vec::new()
                     });
@@ -484,7 +636,7 @@ impl<S: MediaSource, T: Tracker, X: PeerTransport> Swarm<'_, S, T, X> {
                     if bad.contains(&peer) {
                         continue;
                     }
-                    match self.transport.fetch_piece(&peer, &swarm, index, settings.relay_only).await {
+                    match self.transport.fetch_piece(&peer, &key, index, settings.relay_only).await {
                         Ok(bytes) if att.verify_piece(index, &bytes) => {
                             if self.store.put_piece(&origin, &att, index, &bytes).is_ok() {
                                 stored = true;
@@ -492,7 +644,8 @@ impl<S: MediaSource, T: Tracker, X: PeerTransport> Swarm<'_, S, T, X> {
                             }
                         }
                         Ok(_) => {
-                            bad.insert(peer); // 合わない断片は捨て、この相手は今回は使わない
+                            self.transport.drop_peer(&peer, &swarm); // 合わない断片は捨て、接続も閉じ、この相手は今回は使わない
+                            bad.insert(peer);
                         }
                         Err(_) => {}
                     }
@@ -519,7 +672,7 @@ impl<S: MediaSource, T: Tracker, X: PeerTransport> Swarm<'_, S, T, X> {
             }
         }
         let bytes = self.store.assemble(&origin, &att).ok_or(MediaError::Unavailable("media_assemble"))?;
-        self.announce(&swarm, &origin, &id).await;
+        self.announce(&key, &raw).await;
         Ok(Some(bytes))
     }
 
@@ -533,6 +686,8 @@ impl<S: MediaSource, T: Tracker, X: PeerTransport> Swarm<'_, S, T, X> {
         for origin in &origins {
             poll_revocations(self.source, self.cache, origin, now, &mut report).await;
         }
+        // 告知は最後に束ねて出す（1曲ずつだと IP あたり 1 分 6 回の枠に当たる）。
+        let mut to_announce: Vec<(String, String, String, u64, String, Value)> = Vec::new();
         for track in tracks {
             let (origin, id) = (track.origin.clone(), track.attestation.track_id.clone());
             if self.cache.tombstones().blocks(&origin, &id, track.attestation.revision) {
@@ -549,18 +704,25 @@ impl<S: MediaSource, T: Tracker, X: PeerTransport> Swarm<'_, S, T, X> {
                 Attested::Unreachable => {
                     report.unreachable += 1;
                     self.stop_announcing(&origin, &id).await; // 確かめられない間は配らない
+                    // 確かめられないまま manifest の最長寿命（6時間）を過ぎた写しは消す（AGENTS.md）。記録が無い写しも消す。
+                    let expired = self.store.verified_at(&origin, &id).map(|at| now - at > chrono::Duration::seconds(crate::media_manifest::MAX_LIFETIME_SECONDS)).unwrap_or(true);
+                    if expired {
+                        self.drop_track(&origin, &id).await;
+                        report.dropped += 1;
+                    }
                     continue;
                 }
             };
             report.revalidated += 1;
+            let _ = self.store.touch_verified(&origin, &id, now);
             match self.admit_with_refresh(&origin, &raw, docs, now).await {
                 Ok(admitted) => {
                     if admitted.attestation.revision != track.attestation.revision {
                         self.drop_track(&origin, &id).await; // 新しい版は取り直す
                         report.dropped += 1;
                     } else if self.store.is_complete(&origin, &track.attestation) {
-                        if let Ok(swarm) = swarm_id(&raw) {
-                            self.announce(&swarm, &origin, &id).await;
+                        if let (Ok(swarm), Ok(digest)) = (swarm_id(&raw), attestation_digest(&raw)) {
+                            to_announce.push((origin.clone(), swarm, id.clone(), admitted.attestation.revision, digest, raw.clone()));
                         }
                     }
                 }
@@ -574,6 +736,11 @@ impl<S: MediaSource, T: Tracker, X: PeerTransport> Swarm<'_, S, T, X> {
                 }
             }
         }
+        let batch: Vec<(SwarmKey<'_>, &Value)> = to_announce
+            .iter()
+            .map(|(origin, swarm, id, revision, digest, raw)| (SwarmKey { origin, swarm, track_id: id, revision: *revision, digest }, raw))
+            .collect();
+        self.announce_many(&batch).await;
         report
     }
 }
@@ -586,6 +753,8 @@ impl<S: MediaSource, T: Tracker, X: PeerTransport> Swarm<'_, S, T, X> {
 pub fn documents(storage: &str, followed: BTreeSet<String>) -> Documents {
     let store = crate::media_declaration::LocalStore::load(storage);
     let (declarations, tombstones) = crate::media_declaration_net::intake_documents(&store);
+    let mut followed = followed;
+    followed.extend(crate::dev_p2p::follow_declared_authors(&declarations));
     Documents { declarations, tombstones, followed }
 }
 
@@ -598,16 +767,78 @@ pub(crate) async fn command_audio(storage: &str, own_origin: &str, origin: &str,
     }
     let followed = crate::media_declaration_net::followed_keys(hub_base, false).await.unwrap_or_default();
     let docs = documents(storage, followed);
-    let source = HttpSource::new().map_err(String::from)?;
+    let source = HttpSource::for_cache(&cache).map_err(String::from)?;
     let store = PeerStore::new(&cache);
-    let swarm = Swarm { source: &source, cache: &cache, store: &store, tracker: &Unwired, transport: &Unwired, session: session(), seeder: seeder() };
-    match swarm.play(&docs, own_origin, origin, track_id, Utc::now()).await {
+    crate::media_swarm_net::configure(storage);
+    let swarm = Swarm { source: &source, cache: &cache, store: &store, tracker: crate::media_swarm_net::tracker(), transport: &crate::media_swarm_net::BridgeTransport, session: session(), seeder: seeder() };
+    seeder().set_defer(true);
+    let outcome = swarm.play(&docs, own_origin, origin, track_id, Utc::now()).await;
+    if seeder().has_pending() {
+        schedule_flush(storage.to_owned(), hub_base.to_owned());
+    }
+    #[cfg(debug_assertions)]
+    eprintln!("media_swarm play: {}", match &outcome { Ok(Some(b)) => format!("peers-path ok, {} bytes", b.len()), Ok(None) => "not handled by the swarm path".to_owned(), Err(e) => format!("error {e}") });
+    match outcome {
         Ok(found) => Ok(found),
         Err(MediaError::Unavailable(_)) => Ok(None),
         Err(other) => Err(other.to_string()),
     }
 }
 
+
+static FLUSH_RUNNING: AtomicBool = AtomicBool::new(false);
+/// 再生から告知までの間（この間に再生した曲は同じ告知にまとまる）。
+const FLUSH_DELAY: std::time::Duration = std::time::Duration::from_secs(3);
+/// 告知の送信と送信の最短の間隔。再生が続いても IP あたり 1 分 6 回の枠の半分（1 分 4 回まで）に収める。
+const FLUSH_MIN_INTERVAL: std::time::Duration = std::time::Duration::from_secs(15);
+static LAST_FLUSH: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+/// 再生で待たせた告知を、少し待ってからまとめて出す。実行中なら何もしない（実行中の周回が拾う）。
+fn schedule_flush(storage: String, hub_base: String) {
+    if FLUSH_RUNNING.swap(true, AtomicOrdering::SeqCst) {
+        return;
+    }
+    tokio::spawn(async move {
+        loop {
+            let since = LAST_FLUSH.lock().unwrap_or_else(|p| p.into_inner()).map(|t| t.elapsed());
+            tokio::time::sleep(since.map_or(FLUSH_DELAY, |e| FLUSH_DELAY.max(FLUSH_MIN_INTERVAL.saturating_sub(e)))).await;
+            *LAST_FLUSH.lock().unwrap_or_else(|p| p.into_inner()) = Some(std::time::Instant::now());
+            let _ = flush_announces(&storage, &hub_base).await;
+            if !seeder().has_pending() {
+                break;
+            }
+        }
+        FLUSH_RUNNING.store(false, AtomicOrdering::SeqCst);
+        if seeder().has_pending() {
+            schedule_flush(storage, hub_base);
+        }
+    });
+}
+
+async fn flush_announces(storage: &str, _hub_base: &str) -> Result<(), String> {
+    let cache = MediaCache::open(storage).map_err(String::from)?;
+    let source = HttpSource::for_cache(&cache).map_err(String::from)?;
+    let store = PeerStore::new(&cache);
+    crate::media_swarm_net::configure(storage);
+    let swarm = Swarm { source: &source, cache: &cache, store: &store, tracker: crate::media_swarm_net::tracker(), transport: &crate::media_swarm_net::BridgeTransport, session: session(), seeder: seeder() };
+    swarm.flush_pending().await;
+    Ok(())
+}
+
+/// 起動時と 60 分ごと（lib.rs の保守の口から）。受け取りも配布もオフなら何にも触れない。
+pub(crate) async fn command_maintain(storage: &str, hub_base: &str) -> Result<MaintainReport, String> {
+    let cache = MediaCache::open(storage).map_err(String::from)?;
+    if !cache.settings().tracker_allowed() {
+        return Ok(MaintainReport::default());
+    }
+    let followed = crate::media_declaration_net::followed_keys(hub_base, false).await.unwrap_or_default();
+    let docs = documents(storage, followed);
+    let source = HttpSource::for_cache(&cache).map_err(String::from)?;
+    let store = PeerStore::new(&cache);
+    crate::media_swarm_net::configure(storage);
+    let swarm = Swarm { source: &source, cache: &cache, store: &store, tracker: crate::media_swarm_net::tracker(), transport: &crate::media_swarm_net::BridgeTransport, session: session(), seeder: seeder() };
+    Ok(swarm.maintain(&docs, Utc::now()).await)
+}
 
 /// 試験の補助: 群れに送る本文は swarm と peerId だけ。
 #[allow(dead_code)]
@@ -708,15 +939,17 @@ mod tests {
         }
     }
     impl Tracker for FakeTracker {
-        async fn peers(&self, _swarm: &str, _own: &str) -> Check<Vec<String>> {
+        async fn peers(&self, _key: &SwarmKey<'_>, _own: &str) -> Check<Vec<String>> {
             self.calls.lock().unwrap().push("peers".into());
             Ok(self.peers.lock().unwrap().clone())
         }
-        async fn announce(&self, swarm: &str, own: &str) -> Check<()> {
-            self.calls.lock().unwrap().push(format!("announce:{swarm}:{own}"));
+        async fn announce(&self, key: &SwarmKey<'_>, own: &str, manifest: &Value) -> Check<()> {
+            assert_eq!(manifest.get("trackId").and_then(Value::as_str), Some(key.track_id), "the verified attestation itself is announced");
+            assert_eq!(key.digest, attestation_digest(manifest).unwrap());
+            self.calls.lock().unwrap().push(format!("announce:{}:{own}", key.swarm));
             Ok(())
         }
-        async fn withdraw(&self, swarm: &str, own: &str) -> Check<()> {
+        async fn withdraw(&self, _origin: &str, swarm: &str, own: &str) -> Check<()> {
             self.calls.lock().unwrap().push(format!("withdraw:{swarm}:{own}"));
             Ok(())
         }
@@ -729,10 +962,11 @@ mod tests {
         behaviour: Mutex<HashMap<String, &'static str>>,
         served: Mutex<Vec<(String, usize)>>,
         relay_flags: Mutex<Vec<bool>>,
+        dropped: Mutex<Vec<String>>,
     }
     impl FakeTransport {
         fn new(audio: &[u8], online: bool) -> Self {
-            Self { online, audio: audio.to_vec(), behaviour: Mutex::new(HashMap::new()), served: Mutex::new(Vec::new()), relay_flags: Mutex::new(Vec::new()) }
+            Self { online, audio: audio.to_vec(), behaviour: Mutex::new(HashMap::new()), served: Mutex::new(Vec::new()), relay_flags: Mutex::new(Vec::new()), dropped: Mutex::new(Vec::new()) }
         }
         fn set(&self, peer: &str, how: &'static str) {
             self.behaviour.lock().unwrap().insert(peer.to_owned(), how);
@@ -742,7 +976,10 @@ mod tests {
         fn available(&self) -> bool {
             self.online
         }
-        async fn fetch_piece(&self, peer: &str, _swarm: &str, index: usize, relay_only: bool) -> Check<Vec<u8>> {
+        fn drop_peer(&self, peer: &str, _swarm: &str) {
+            self.dropped.lock().unwrap().push(peer.to_owned());
+        }
+        async fn fetch_piece(&self, peer: &str, _key: &SwarmKey<'_>, index: usize, relay_only: bool) -> Check<Vec<u8>> {
             self.served.lock().unwrap().push((peer.to_owned(), index));
             self.relay_flags.lock().unwrap().push(relay_only);
             let how = self.behaviour.lock().unwrap().get(peer).copied().unwrap_or("good");
@@ -890,6 +1127,7 @@ mod tests {
         let served = t.served.lock().unwrap().clone();
         assert_eq!(served.iter().filter(|(p, _)| p == "liar").count(), 1, "the liar is asked once and then not used again");
         assert_eq!(served.iter().filter(|(p, _)| p == "honest").count(), 3);
+        assert_eq!(*t.dropped.lock().unwrap(), vec!["liar".to_string()], "the transport is told to close the liar's connection");
         // Music の tombstone を購読表に入れると、同じ曲は通らなくなる。
         let keys = w.cache.keyset(ORIGIN).unwrap();
         let tomb = verify_tombstone(&keys, &tombstone(3, false, "hidden", &signing_key(1)), now()).unwrap();
@@ -966,6 +1204,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn deferred_play_announces_wait_and_leave_in_one_batch_after_a_revocation_check() {
+        let w = world();
+        settings(&w, false, true);
+        let t = FakeTransport::new(&w.music.audio, true);
+        let (store, session, seeder) = (PeerStore::new(&w.cache), Session::default(), Seeder::default());
+        seeder.set_defer(true);
+        let d = docs(&w, true);
+        engine(&w, &t, &store, &session, &seeder).play(&d, ORIGIN, ORIGIN, TRACK, now()).await.unwrap().unwrap();
+        assert!(w.tracker.calls().iter().all(|c| !c.starts_with("announce")), "nothing is sent while the announce is deferred");
+        assert!(seeder.has_pending() && seeder.count() == 0);
+        engine(&w, &t, &store, &session, &seeder).flush_pending().await;
+        assert_eq!(w.tracker.calls().iter().filter(|c| c.starts_with("announce")).count(), 1, "one announce for the queued track");
+        assert!(!seeder.has_pending() && seeder.count() == 1);
+        // 失効した曲は待たせたままでも出さない。
+        let w2 = world();
+        settings(&w2, false, true);
+        let t2 = FakeTransport::new(&w2.music.audio, true);
+        let (s2, se2, sd2) = (PeerStore::new(&w2.cache), Session::default(), Seeder::default());
+        sd2.set_defer(true);
+        let d2 = docs(&w2, true);
+        engine(&w2, &t2, &s2, &se2, &sd2).play(&d2, ORIGIN, ORIGIN, TRACK, now()).await.unwrap().unwrap();
+        s2.delete(ORIGIN, TRACK).unwrap();
+        engine(&w2, &t2, &s2, &se2, &sd2).flush_pending().await;
+        assert!(w2.tracker.calls().iter().all(|c| !c.starts_with("announce")), "a track that left the store is not announced");
+        // 閉じるときは待たせた分も捨てる。
+        sd2.queue(PendingAnnounce { origin: ORIGIN.into(), swarm: "s".into(), track_id: TRACK.into(), revision: 3, digest: "d".into(), manifest: json!({}) });
+        sd2.drain();
+        assert!(!sd2.has_pending());
+        clean(&w);
+        clean(&w2);
+    }
+
+    #[tokio::test]
     async fn music_unpublish_or_410_deletes_the_cache_and_stops_seeding() {
         for status in [404u16, 410] {
             let w = world();
@@ -989,6 +1260,27 @@ mod tests {
             assert_eq!(seeder.serve(&w.cache, &store, &swarm_id(&w.music.attestation()).unwrap(), 0), Err("missing"));
             clean(&w);
         }
+    }
+
+    #[tokio::test]
+    async fn a_copy_that_cannot_be_revalidated_within_the_manifest_lifetime_is_deleted() {
+        let w = world();
+        settings(&w, false, true);
+        let t = FakeTransport::new(&w.music.audio, true);
+        let (store, session, seeder) = (PeerStore::new(&w.cache), Session::default(), Seeder::default());
+        let d = docs(&w, true);
+        engine(&w, &t, &store, &session, &seeder).play(&d, ORIGIN, ORIGIN, TRACK, now()).await.unwrap().unwrap();
+        w.music.st().status = 503;
+        // 1 hour later: stop announcing, keep the copy (still inside the 6 hour lifetime).
+        let report = engine(&w, &t, &store, &session, &seeder).maintain(&d, now() + chrono::Duration::hours(1)).await;
+        assert_eq!((report.unreachable, report.dropped), (1, 0));
+        assert_eq!((store.tracks().len(), seeder.count()), (1, 0));
+        // 7 hours after the last good check: deleted.
+        let report = engine(&w, &t, &store, &session, &seeder).maintain(&d, now() + chrono::Duration::hours(7)).await;
+        assert_eq!(report.dropped, 1, "{report:?}");
+        assert!(store.tracks().is_empty());
+        assert!(!w.dir.join("media-cache").join("peer").join(origin_key(ORIGIN)).join(TRACK).exists());
+        clean(&w);
     }
 
     #[tokio::test]
@@ -1049,7 +1341,7 @@ mod tests {
         let store = PeerStore::new(&w.cache);
         let raw = w.music.attestation();
         let att: Attestation = serde_json::from_value(raw.clone()).unwrap();
-        store.begin(ORIGIN, &raw, &att).unwrap();
+        store.begin(ORIGIN, &raw, &att, now()).unwrap();
         store.put_piece(ORIGIN, &att, 0, w.music.pieces()[0]).unwrap();
         assert_eq!(store.put_piece(ORIGIN, &att, 1, b"wrong"), Err("piece_rejected"));
         assert!(store.usage_bytes() > 0);

@@ -401,11 +401,17 @@ pub(super) async fn launch_with_script(
     }
     let id = uuid::Uuid::new_v4().to_string();
     leases.lock().await.reserve_work(&workspace, &id).map_err(str::to_owned)?;
-    let display_model = model.map(str::to_owned).unwrap_or_else(default_model);
+    // Resolved once, so the parent's label and every attempt run the same model (the strongest usable one when none is named).
+    let resolved_model = match model {
+        Some(named) => named.to_owned(),
+        None => crate::pi_model_default::resolve().await.0,
+    };
+    let model = Some(resolved_model.as_str());
+    let display_model = resolved_model.clone();
     let state = Arc::new(Mutex::new(PiRunState {
         image_receipt_valid: true, image_attachments: Vec::new(), image_context_refs: Vec::new(),
         prompt_image_ids: Vec::new(), reattached_image_ids: Vec::new(), image_request_id: None,
-        fast_check: None, compaction: None,
+        fast_check: None, compaction: None, plan: Vec::new(), drafts: Vec::new(),
         best_of: Some(BestOfState {
             estimate: estimate.clone(),
             phase: "copying".into(),

@@ -1,0 +1,28 @@
+/* 検索結果（2026-12-05 所有者「検索後の画面が見づらい」）。
+   見出し「検索」が上の帯に食い込んで絞り込みと重なり、結果は2列の箱で同じ説明が並んでいた。
+   見出しは出さず（検索語は上の帯にある）、絞り込み・保存・Webの3つを1行に、結果は1列の一覧にする。
+   先に読まれる hub-design.css・desktop-views.css の指定より強くするため :not(#_) を2つ付ける。 */
+
+#hub-shell #view-search:not(#_):not(#_) { max-width: 760px; padding-top: var(--space-4); }
+#hub-shell #view-search:not(#_):not(#_) > .view-head { display: none; }
+
+/* 上の操作：絞り込み・保存した検索・Webでも探す を1行に。 */
+#hub-shell #view-search:not(#_):not(#_) #search-filter-host { display: inline-flex; flex-wrap: wrap; gap: var(--space-2); margin: 0 var(--space-2) 0 0; vertical-align: top; }
+#hub-shell #view-search:not(#_):not(#_) > .web-search { display: inline-flex; align-items: center; gap: var(--space-2); margin: 0; padding: 0; border: 0; vertical-align: top; }
+#hub-shell #view-search:not(#_):not(#_) button#search-web.ghost { min-height: 32px; padding: 0 var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: var(--type-subhead); font-weight: var(--weight-regular); }
+#hub-shell #view-search:not(#_):not(#_) button#search-web.ghost:hover { background: var(--interactive); }
+#hub-shell #view-search:not(#_):not(#_) #search-tabs { margin: var(--space-4) 0 0; }
+#hub-shell #view-search:not(#_):not(#_) #search-state { margin: var(--space-3) 0 0; color: var(--muted); font-size: var(--type-caption); }
+
+/* 結果：1列の一覧。箱にせず、行の間に細い線。 */
+#hub-shell #view-search:not(#_):not(#_) #search-results { display: block; margin-top: var(--space-3); border-top: 1px solid var(--divider); }
+#hub-shell #view-search:not(#_):not(#_) #search-results > .result-heading { margin: var(--space-5) 0 var(--space-1); padding: 0 var(--space-2); color: var(--muted); font-size: var(--type-subhead); font-weight: var(--weight-bold); }
+#hub-shell #view-search:not(#_):not(#_) #search-results > .result-heading:first-child { margin-top: var(--space-3); }
+#hub-shell #view-search:not(#_):not(#_) #search-results > .result-card { display: grid; gap: var(--space-1); min-height: 0; margin: 0; padding: var(--space-3) var(--space-2); border: 0; border-bottom: 1px solid var(--divider); border-radius: 0; background: transparent; box-shadow: none; }
+#hub-shell #view-search:not(#_):not(#_) #search-results > .result-card.is-link:hover { background: var(--interactive); }
+#hub-shell #view-search:not(#_):not(#_) #search-results > .result-card strong { font-size: var(--type-body); font-weight: var(--weight-bold); line-height: 1.45; }
+#hub-shell #view-search:not(#_):not(#_) #search-results > .result-card p:not(.meta) { margin: 0; color: var(--muted); font-size: var(--type-subhead); -webkit-line-clamp: 2; }
+#hub-shell #view-search:not(#_):not(#_) #search-results > .result-card .meta { margin: 0; color: var(--muted); font-size: var(--type-caption); }
+#hub-shell #view-search:not(#_):not(#_) #search-results > .result-card .result-media { margin: 0 0 var(--space-2); border-radius: var(--radius-md); max-width: 320px; }
+#hub-shell #view-search:not(#_):not(#_) #search-results > .meta.warning { margin: var(--space-3) 0 0; padding: 0 var(--space-2); }
+#hub-shell #view-search:not(#_):not(#_) #search-results > button { margin: var(--space-3) var(--space-2) 0; }

@@ -227,6 +227,11 @@ html[data-motion="reduce"] #view-wallet .wallet-tip-settings input[type="checkbo
   color: var(--warning-text);
 }
 #hub-shell #view-settings .media-p2p-settings .media-p2p-notice .meta { color: inherit; margin: 0 0 var(--space-3); }
+#hub-shell #view-settings .media-p2p-settings .anon-control { display: inline-flex; align-items: center; gap: var(--space-2); }
+#hub-shell #view-settings .media-p2p-settings .anon-state { color: var(--text-meta); }
+#hub-shell #view-settings .media-p2p-settings .anon-state[data-state="connecting"] { color: var(--warning-text); }
+#hub-shell #view-settings .media-p2p-settings .anon-state[data-state="anonymous"] { color: var(--positive-text); }
+#hub-shell #view-settings .media-p2p-settings .anon-state[data-state="stopped"] { color: var(--danger-text); }
 #view-settings progress { width: 100%; height: 6px; border-radius: var(--radius-pill); }
 
 /* ============================================================
@@ -378,6 +383,8 @@ html[data-motion="reduce"] #view-wallet .wallet-tip-settings input[type="checkbo
 .wallet-network-picker { display: grid; gap: var(--space-2); margin: var(--space-3) 0; }
 .wallet-network-label { display: grid; gap: var(--space-1); color: var(--muted); font-size: var(--type-subhead); font-weight: var(--weight-bold); }
 .wallet-network-select { min-height: var(--control-h-lg); }
+/* OS が描く一覧にも配色を渡す。渡さないと地が白のまま字だけ薄い色になり読めない（2026-11-12）。 */
+.wallet-network-select option { background: var(--bg); color: var(--text); }
 .wallet-mainnet-warning { margin: 0; padding: var(--space-2) var(--space-3); border-radius: var(--radius-md); background: var(--warning-bg); color: var(--warning-text); font-size: var(--type-subhead); font-weight: var(--weight-bold); line-height: var(--lh-subhead); }
 .wallet-testnet-note { margin: 0; color: var(--muted); font-size: var(--type-subhead); line-height: var(--lh-subhead); }
 .wallet-developer summary { color: var(--muted); font-size: var(--type-subhead); cursor: pointer; }
@@ -507,17 +514,10 @@ html[data-motion="reduce"] #view-wallet .wallet-tip-settings input[type="checkbo
 #view-ai .piw-title h2:not([hidden]) { font-size: var(--type-subhead); font-weight: var(--weight-bold); }
 .piw-model-option,
 .piw-preset strong,
-#sidebar-ai-history > #sidebar-ai-new,
 #sidebar-ai-history .piw-history-project-name { font-weight: var(--weight-bold); }
 .piw-model-option { font-weight: var(--weight-regular); }
 .piw-popover { border-radius: var(--radius-md); box-shadow: var(--elevation-1); }
 .piw-popover[hidden] { display: none; }
-#sidebar-ai-history .piw-history-project > .piw-history-item,
-#view-ai .piw-empty-recent-item { min-height: 40px; height: 40px; }
-#sidebar-ai-history .piw-history-project > .piw-history-item .piw-history-title { line-height: 40px; }
-#sidebar-ai-history .piw-history-dot[data-tone="done"] { background: var(--muted); }
-#sidebar-ai-history .piw-history-dot[data-tone="approval"] { background: var(--warning-text); }
-#view-ai .piw-empty-recent-item { border-radius: var(--radius-sm); }
 
 #view-wallet .wallet-tip-settings label.check {
   display: flex;
@@ -570,10 +570,7 @@ html[data-motion="reduce"] #view-wallet .wallet-tip-settings input[type="checkbo
 #hub-shell #view-market form.detail-form > button { justify-self: start; align-self: flex-start; width: auto; }
 
 /* AI の履歴の題は本文の太さ（400）。太さは 400 / 600 / 700 だけ */
-#sidebar-ai-history .piw-history-item .piw-history-title,
-#view-ai .piw-empty-recent-item,
-#view-ai .piw-empty-recent-item * { font-weight: var(--weight-regular); }
-#view-ai .piw-empty-recent-item { color: var(--text); font-size: var(--type-subhead); }
+#sidebar-ai-history .piw-history-item .piw-history-title { font-weight: var(--weight-regular); }
 #view-ai .piw-empty > strong { font-weight: var(--weight-bold); }
 #view-ai .piw-empty strong { font-weight: var(--weight-bold); }
 
@@ -712,18 +709,6 @@ html[data-motion="reduce"] #view-wallet .wallet-tip-settings input[type="checkbo
 #hub-shell #shop-results .shop-card-actions .approve:disabled { opacity: 1; color: var(--muted); }
 #hub-shell #shop-results .shop-web-hint { color: var(--link-color); font-size: var(--type-caption); }
 
-/* ほかの売り場：一覧の下に、小さな見出しと枠なしボタンの静かな足元として置く。 */
-#hub-shell #market-shop .market-web-links {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--space-1) var(--space-2);
-  margin-top: var(--space-7);
-  padding-top: var(--space-4);
-  border-top: 1px solid var(--line);
-}
-#hub-shell #market-shop .market-web-title { color: var(--muted); font-size: var(--type-caption); }
-#hub-shell #market-shop .market-web-link { font-size: var(--type-subhead); }
 
 /* 商品詳細：左に絵（最大 440px）、右に購入の箱、説明は下に全幅。 */
 #hub-shell .shop-detail {

@@ -44,16 +44,25 @@ function decode(raw){
 const copy=value=>JSON.parse(JSON.stringify(value));
 
 /** A local, explicitly saved conditions bucket. Scope authority and fresh search execution belong to the caller. */
-export function createSavedSearches({document,storage,getScope,getValue,apply,isCurrent}){
+/** 端末に残っている保存を、取り込み用の { name, value } の並びで読む（読み取りだけ。壊れていれば空）。 */
+export function readDeviceSavedSearches(storage,scope){
+  try{const captured=scopeValue(scope);return decode(storage.getItem(PREFIX+captured.key)).map(item=>({name:item.name,value:copy(item.value)}));}catch{return [];}
+}
+/** 取り込みが済んだ後に端末の保存を消す。ほかの接続先の保存には触れない。 */
+export function clearDeviceSavedSearches(storage,scope){
+  try{const captured=scopeValue(scope);storage.removeItem(PREFIX+captured.key);return true;}catch{return false;}
+}
+
+export function createSavedSearches({document,storage,getScope,getValue,apply,isCurrent,onSave,onRemove}){
   let destroyed=false,token={},scope=null,items=[],available=false,applying=false;
   const element=document.createElement('details');element.className='settings-note saved-searches';
-  const summary=document.createElement('summary');summary.textContent='保存した検索';
+  const summary=document.createElement('summary');summary.textContent='保存した検索';summary.className='ux-summary ux-summary--saved';
   const form=document.createElement('form'),label=document.createElement('label'),input=document.createElement('input');
   input.type='text';input.maxLength=32;input.setAttribute('aria-label','検索条件の名前');input.placeholder='検索条件の名前（任意）';label.append(input);
   const save=document.createElement('button');save.type='submit';save.className='head-action';save.textContent='現在の検索を保存';form.append(label,save);
-  const note=document.createElement('p');note.className='meta';note.textContent='検索語・結果の区分・条件・表示順を10件まで保存します。接続先とログイン状態ごとに分かれます。';
+  
   const status=document.createElement('p');status.className='meta';status.setAttribute('role','status');status.setAttribute('aria-live','polite');
-  const list=document.createElement('div');element.append(summary,note,form,status,list);
+  const list=document.createElement('div');element.append(summary,form,status,list);
   function current(captured=scope,request=token){
     if(destroyed||request!==token||!captured)return false;
     try{if(!isCurrent())return false;const now=scopeValue(getScope());return now.key===captured.key&&Object.is(now.generation,captured.generation);}catch{return false;}
@@ -70,7 +79,7 @@ export function createSavedSearches({document,storage,getScope,getValue,apply,is
       const rename=document.createElement('form'),field=document.createElement('input');rename.className='detail-form-row';field.type='text';field.value=item.name;field.maxLength=32;field.setAttribute('aria-label',`${item.name}の名前`);field.disabled=!available||applying;
       const update=document.createElement('button');update.type='submit';update.className='head-action';update.textContent='名前を保存';update.disabled=!available||applying;
       rename.append(field,update);rename.onsubmit=event=>{event.preventDefault();if(current(renderedScope,renderedToken))mutate(item,next=>next.map(entry=>entry.id===item.id?{...entry,name:name(field.value)}:entry));};
-      row.append(caption,description,button('この検索を呼び出す',()=>{if(current(renderedScope,renderedToken))void recall(item);}),button('削除',()=>{if(current(renderedScope,renderedToken))mutate(item,next=>next.filter(entry=>entry.id!==item.id));}),rename);list.append(row);
+      row.append(caption,description,button('この検索を呼び出す',()=>{if(current(renderedScope,renderedToken))void recall(item);}),button('削除',()=>{if(current(renderedScope,renderedToken)&&mutate(item,next=>next.filter(entry=>entry.id!==item.id))){try{onRemove?.(copy(item.value));}catch{}}}),rename);list.append(row);
     }
     if(available&&!items.length){const empty=document.createElement('p');empty.className='meta';empty.textContent='保存した検索はありません。';list.append(empty);}
   }
@@ -100,7 +109,7 @@ export function createSavedSearches({document,storage,getScope,getValue,apply,is
     if(!available||applying||!current())return;
     try{
       const value=normalizedValue(getValue()),title=name(input.value.trim()?input.value:'保存した検索');
-      if(mutate(null,next=>{const old=next.find(item=>valueKey(item.value)===valueKey(value));const item={id:old?.id??globalThis.crypto.randomUUID(),name:title,value};return [item,...next.filter(entry=>entry.id!==item.id)];}))input.value='';
+      if(mutate(null,next=>{const old=next.find(item=>valueKey(item.value)===valueKey(value));const item={id:old?.id??globalThis.crypto.randomUUID(),name:title,value};return [item,...next.filter(entry=>entry.id!==item.id)];})){input.value='';try{onSave?.(title,copy(value));}catch{}}
     }catch{if(current())status.textContent='検索語・条件・名前を確認してください。検索語は100文字・8語以内です。';}
   }
   async function recall(expected){

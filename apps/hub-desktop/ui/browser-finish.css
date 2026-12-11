@@ -1,0 +1,126 @@
+/* ブラウザの枠の仕上げ（2026-12-07）。最後に読み込み、各部を本体のメニューと同じ見た目にそろえる。色は意味のトークンだけ。 */
+
+/* アドレス欄の候補: 題名が主、行き先は控えめ。ボタンの太字を受け継がない。 */
+#hub-shell #view-browser .browser-suggestion { font-weight: var(--weight-regular); }
+#hub-shell #view-browser .browser-suggestion strong { overflow: hidden; max-width: 60%; color: var(--text); font-weight: var(--weight-regular); text-overflow: ellipsis; white-space: nowrap; }
+#hub-shell #view-browser .browser-suggestion small { color: var(--muted); font-weight: var(--weight-regular); }
+
+/* 拡大率の札: アドレス欄の中、星の手前。125% や 300% でも欠けない。 */
+#hub-shell.browser-active #view-browser #browser-form > #browser-zoom { display: inline-flex; flex: 0 0 auto; align-items: center; justify-content: center; width: auto; min-width: 0; height: 24px; min-height: 24px; margin: 0; padding: 0 var(--space-2); border: 0; border-radius: var(--radius-pill); background: var(--interactive-hover); color: var(--muted); font-size: var(--type-caption); font-weight: var(--weight-regular); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#hub-shell.browser-active #view-browser #browser-form > #browser-zoom:hover { color: var(--text); }
+#hub-shell.browser-active #view-browser #browser-form > #browser-zoom:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+#hub-shell.browser-active #view-browser #browser-form > #browser-zoom[hidden] { display: none; }
+
+/* ページ内検索: 入力欄・件数・上下は一つのまとまり、閉じるは右端。 */
+#hub-shell #view-browser #browser-find-bar { gap: var(--space-2); }
+#hub-shell #view-browser #browser-find-status { flex: 0 0 auto; min-width: 3.5em; color: var(--muted); font-size: var(--type-caption); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#hub-shell #view-browser #browser-find-status:empty { min-width: 0; }
+#hub-shell #view-browser #browser-find-close { margin-inline-start: auto; }
+
+/* メニュー直下の操作（タブの操作・ダウンロード）: 本体のメニューと同じ縦の一覧。 */
+#hub-shell #view-browser #browser-menu > button.browser-menu-tab:not(.is-text-icon) {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  min-height: var(--control-h);
+  margin: 0;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text);
+  font-size: var(--type-subhead);
+  font-weight: var(--weight-regular);
+  text-align: start;
+}
+#hub-shell #view-browser #browser-menu > button.browser-menu-tab:not(.is-text-icon):hover:not(:disabled) { background: var(--interactive); }
+#hub-shell #view-browser #browser-menu > button.browser-menu-tab:not(.is-text-icon):disabled { color: var(--muted); opacity: .6; }
+#hub-shell #view-browser #browser-menu > button.browser-menu-tab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+#hub-shell #view-browser #browser-menu > p.browser-menu-empty:first-child { overflow: hidden; margin: var(--space-1) var(--space-3) var(--space-2); text-overflow: ellipsis; white-space: nowrap; }
+
+/* サイト情報の操作も同じ太さ。 */
+#hub-shell #view-browser #browser-menu :is(.browser-site-info, .browser-settings) > button { font-weight: var(--weight-regular); }
+
+/* 戻る見出し（履歴・お気に入りなど）: 戻るは左の小さなボタン、題はその隣。 */
+#hub-shell #view-browser #browser-menu .browser-menu-back { align-items: center; gap: var(--space-2); border: 0; border-radius: 0; background: transparent; }
+#hub-shell #view-browser #browser-menu .browser-menu-back > .browser-menu-tab { flex: 0 0 auto; width: auto; min-width: 0; padding: 0 var(--space-2); font-weight: var(--weight-regular); }
+#hub-shell #view-browser #browser-menu .browser-menu-back > .browser-menu-heading { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 履歴・お気に入りの行: 題名が主、アドレスは控えめ。 */
+#hub-shell #view-browser #browser-menu .browser-menu-sub { color: var(--muted); font-weight: var(--weight-regular); }
+#hub-shell #view-browser #browser-menu .browser-menu-title { color: var(--text); font-weight: var(--weight-regular); }
+
+/* ダウンロード */
+#hub-shell #view-browser #browser-menu > .browser-downloads-heading { display: block; padding: var(--space-1) var(--space-3) var(--space-2); color: var(--text); font-size: var(--type-body); }
+#hub-shell #view-browser #browser-menu > .browser-downloads-empty { margin: var(--space-3); color: var(--muted); text-align: center; }
+#hub-shell #view-browser #browser-menu > .browser-downloads-foot { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); margin-top: var(--space-1); padding-top: var(--space-1); border-top: 1px solid var(--divider); }
+#hub-shell #view-browser #browser-menu > .browser-downloads-foot > .browser-menu-tab:not(.is-text-icon) { min-height: var(--control-h); padding: 0 var(--space-3); border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text); font-weight: var(--weight-regular); }
+#hub-shell #view-browser #browser-menu > .browser-downloads-foot > .browser-menu-tab:hover { background: var(--interactive); }
+
+/* 縦のタブ: 題名は普通の太さ、選んでいるタブだけ太く。 */
+.app-shell.browser-active #sidebar-tabs-list .browser-tab-select { font-weight: var(--weight-regular); }
+.app-shell.browser-active #sidebar-tabs-list .browser-tab-title { font-weight: var(--weight-regular); }
+.app-shell.browser-active #sidebar-tabs-list .sidebar-tab.is-active .browser-tab-title { font-weight: var(--weight-bold); }
+.app-shell.browser-active #sidebar-tabs-list .browser-tab-sleeping { color: var(--muted); font-weight: var(--weight-regular); }
+
+/* 固定したタブ: 題名の前に小さなピン。 */
+.browser-tab-title > .browser-tab-pin { display: inline-block; width: 12px; height: 12px; margin-inline-end: var(--space-1); vertical-align: -1px; fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+/* 休止中のタブ: 字の札を付けず、アイコンを薄くするだけ。 */
+.sidebar-tab.is-discarded .browser-tab-select > .browser-tab-badge::after { content: none; }
+.app-shell.browser-active .sidebar-tab.is-discarded .browser-tab-badge { opacity: .55; }
+
+/* 新しいタブの近道: 枠付きの等幅でなく、控えめな Ctrl+T。 */
+#hub-shell #sidebar-new-tab kbd { padding: 0; border: 0; background: transparent; color: var(--muted); font-family: inherit; font-size: var(--type-caption); line-height: 16px; }
+#hub-shell #sidebar-new-tab kbd + kbd::before { content: "+"; }
+#hub-shell #sidebar-new-tab .sidebar-new-tab-keys { gap: 0; }
+
+/* ページ内検索の欄に入力欄自身の × を出さない（閉じるは右端の一つだけ）。 */
+#hub-shell #view-browser #browser-find-query::-webkit-search-cancel-button { display: none; -webkit-appearance: none; appearance: none; }
+
+/* 右から左の言語: app.js は反転した座標で測るので、ここで left と right を入れ替える。アドレスは常に左から右。 */
+[dir="rtl"] #hub-shell.browser-active #view-browser .browser-strip { left: var(--browser-strip-right, 160px); right: var(--browser-strip-left, 160px); }
+[dir="rtl"] #hub-shell.browser-active #view-browser #browser-navigation { left: auto; right: var(--omni-left, 50%); }
+[dir="rtl"] #hub-shell.browser-active #view-browser .browser-strip > #browser-home { left: auto; right: calc(var(--omni-left, 50%) - 40px); }
+[dir="rtl"] #hub-shell .app-toolbar #toolbar-search-form { left: auto; right: var(--omni-left, 50%); }
+[dir="rtl"] #hub-shell #view-browser #browser-form > #browser-url:not(:placeholder-shown) { direction: ltr; text-align: left; }
+/* ページの題名とアドレスは中身の向きで並べる（英語の題名が右から左の画面で頭から切れない）。 */
+[dir="rtl"] :is(.browser-tab-title, .browser-tab-path, .browser-menu-title, .browser-menu-sub, .browser-suggestion strong, .browser-suggestion small) { unicode-bidi: plaintext; text-align: right; }
+
+/* サイトからの権限要求: 左に誰が何を、右に拒否と許可。許可だけを塗る。 */
+#hub-shell #view-browser .browser-permission-request { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--space-2) var(--space-4); padding: var(--space-2) 0; }
+#hub-shell #view-browser .browser-permission-text { display: grid; flex: 1 1 260px; min-width: 0; gap: 2px; }
+#hub-shell #view-browser .browser-permission-text > p { margin: 0; overflow-wrap: anywhere; }
+#hub-shell #view-browser .browser-permission-ask { color: var(--text); font-size: var(--type-subhead); }
+#hub-shell #view-browser .browser-permission-ask > strong { font-weight: var(--weight-bold); }
+#hub-shell #view-browser .browser-permission-from { color: var(--muted); font-size: var(--type-caption); }
+#hub-shell #view-browser .browser-permission-remember { display: inline-flex; align-items: center; gap: var(--space-1); margin-top: var(--space-1); color: var(--muted); font-size: var(--type-caption); }
+#hub-shell #view-browser .browser-permission-actions { display: flex; flex: 0 0 auto; gap: var(--space-2); }
+#hub-shell #view-browser .browser-permission-actions > button { min-width: 72px; min-height: var(--control-h); padding: 0 var(--space-3); border: 1px solid var(--divider); border-radius: var(--radius-sm); background: transparent; color: var(--text); font-size: var(--type-subhead); font-weight: var(--weight-regular); }
+#hub-shell #view-browser .browser-permission-actions > button:hover:not(:disabled) { background: var(--interactive); }
+#hub-shell #view-browser .browser-permission-actions > .browser-permission-allow { border-color: var(--emphasis); color: var(--text); font-weight: var(--weight-bold); }
+#hub-shell #view-browser .browser-permission-actions > button:disabled { opacity: .5; }
+#hub-shell #view-browser .browser-permission-actions > button:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+#hub-shell #view-browser #browser-permissions { max-height: none; }
+/* 題名の向きは中身で決まるので、ピンの両側に間を取る。 */
+[dir="rtl"] .browser-tab-title > .browser-tab-pin { margin-inline: var(--space-1); }
+
+/* 履歴の日付の見出し */
+#hub-shell #view-browser #browser-menu .browser-menu-day { position: sticky; top: 0; z-index: 1; margin: var(--space-2) 0 0; padding: var(--space-1) var(--space-3); background: var(--material-sheet-solid); color: var(--muted); font-size: var(--type-caption); font-weight: var(--weight-bold); }
+#hub-shell #view-browser #browser-menu .browser-menu-day:first-child { margin-top: 0; }
+
+/* 読み込み中のタブ: アイコンの周りを回る細い輪（読み込みが終われば消える）。新しいタブは白紙のアイコン。 */
+.app-shell.browser-active .browser-tab-badge.is-loading { position: relative; overflow: visible; }
+.app-shell.browser-active .browser-tab-badge.is-loading::before { content: ""; position: absolute; inset: -3px; border: 2px solid transparent; border-top-color: var(--text); border-radius: var(--radius-pill); animation: browser-tab-spin .8s linear infinite; }
+@keyframes browser-tab-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .app-shell.browser-active .browser-tab-badge.is-loading::before { animation: none; border-color: var(--divider); border-top-color: var(--text); } }
+.browser-tab-badge > .browser-tab-blank { width: 14px; height: 14px; fill: none; stroke: var(--muted); stroke-width: 1.8; stroke-linejoin: round; }
+
+/* 細い縦タブでも、鳴っているタブとミュート中のタブが分かるように、記号をタブの右下へ重ねる（12/07：細い帯では消えていた）。
+   重ねた記号は目印だけ。押すのは開いた帯の切り替えか、タブのメニュー。 */
+.app-shell.browser-tabs-peek:not(.browser-tabs-peek-open) .sidebar-tab { position: relative; }
+.app-shell.browser-tabs-peek:not(.browser-tabs-peek-open) .sidebar-tab > .browser-tab-audio {
+  display: grid; position: absolute; right: 0; bottom: 1px; width: 16px; height: 16px; min-height: 16px;
+  border-radius: var(--radius-pill); background: var(--material-sheet-solid); color: var(--text); pointer-events: none;
+}
+.app-shell.browser-tabs-peek:not(.browser-tabs-peek-open) .sidebar-tab > .browser-tab-audio .browser-tab-badge { width: 16px; height: 16px; font-size: var(--type-caption); line-height: 1; }

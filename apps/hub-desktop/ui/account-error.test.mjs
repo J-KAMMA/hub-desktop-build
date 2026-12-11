@@ -12,7 +12,7 @@ test('account outages are recognised, enrolment failures are not', () => {
 
 test('settings label does not claim a clean connection after a failed check', () => {
   assert.equal(accountStateLabel({ registered: true, fault: false }), '接続済み');
-  assert.equal(accountStateLabel({ registered: true, fault: true }), '接続済み（アカウントのサービスに接続できません）');
+  assert.equal(accountStateLabel({ registered: true, fault: true }), 'アカウントのサービスに接続できません');
   assert.equal(accountStateLabel({ registered: false, pending: true, fault: true }), '承認待ち');
   assert.equal(accountStateLabel({ registered: false, expired: true }), '期限切れ');
   assert.equal(accountStateLabel({ registered: false }), '未接続');

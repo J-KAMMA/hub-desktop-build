@@ -1,0 +1,23 @@
+/* 定期購入（market-subscription.mjs）。意味トークンだけ。生の色は書かない。class は msub- で始め、#hub-shell の中だけに効かせる。 */
+#hub-shell .msub-toggle { display: inline-flex; align-items: center; gap: var(--ds-space-2); color: var(--text); }
+#hub-shell .msub-toggle input[type="number"] { width: 72px; height: var(--ds-btn-h-compact); padding: 0 var(--ds-space-2); border: 1px solid var(--line-strong); border-radius: var(--radius-xs); background: transparent; color: var(--text); font: inherit; }
+#hub-shell .msub-icon { color: var(--emphasis); font-weight: var(--ds-weight-strong); }
+#hub-shell .msub-open { gap: var(--ds-space-2); }
+#hub-shell .msub-mark { margin: var(--ds-space-2) 0 0; color: var(--muted); }
+#hub-shell .msub-fail { color: var(--danger-text); }
+#hub-shell .msub-sheet { margin-top: var(--ds-space-3); padding: var(--ds-space-3) 0; border-top: var(--divider); border-bottom: var(--divider); }
+#hub-shell .msub-legal { display: grid; gap: var(--ds-space-2); margin: 0 0 var(--ds-space-3); }
+#hub-shell .msub-legal-row { display: grid; grid-template-columns: max-content 1fr; gap: var(--ds-space-3); }
+#hub-shell .msub-legal dt { color: var(--muted); }
+#hub-shell .msub-legal dd { margin: 0; color: var(--text); }
+#hub-shell .msub-actions { display: flex; gap: var(--ds-space-2); }
+#hub-shell .msub-rows { display: grid; margin: 0; padding: 0; list-style: none; }
+#hub-shell .msub-row { display: flex; align-items: center; justify-content: space-between; gap: var(--ds-space-3); padding: var(--ds-space-3) 0; border-bottom: var(--divider); }
+#hub-shell .msub-row-main { display: grid; min-width: 0; flex: 1; }
+#hub-shell .msub-meta { color: var(--muted); font-size: var(--ds-type-meta-size); }
+#hub-shell .msub-badge { color: var(--emphasis); white-space: nowrap; }
+#hub-shell .msub-cancel { color: var(--danger-text); }
+#hub-shell .msub-kinds { display: inline-flex; gap: var(--ds-space-1); }
+#hub-shell .msub-kind[aria-pressed="true"] { background: var(--interactive-hover); color: var(--emphasis); }
+#hub-shell .msub-toggle input[type="text"] { width: 120px; height: var(--ds-btn-h-compact); padding: 0 var(--ds-space-2); border: 1px solid var(--line-strong); border-radius: var(--radius-xs); background: transparent; color: var(--text); font: inherit; }
+#hub-shell .msub-orders { display: inline-flex; flex-wrap: wrap; gap: var(--ds-space-1); }

@@ -96,6 +96,7 @@ function lockedNode(document, post, deps) {
   const node = make(document, "div", "ud-locked");
   node.innerHTML = deps.icon("lock");
   node.append(make(document, "span", "", post.gate?.description ?? ""));
+  deps.onLocked?.(post);
   return node;
 }
 

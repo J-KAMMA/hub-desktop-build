@@ -1,0 +1,5 @@
+/* Hub Desktop: 右から左の言語（ar）。位置・余白は各規則の論理プロパティ（inline-start/end）で反転する。
+   ここは、向きを持つ記号（戻る・進む・列の開閉・前へ/次へ・パンくずの区切り）を鏡映しにするだけ。色は使わない。 */
+html[dir="rtl"] :is(#toolbar-back, #toolbar-forward, #rail-expand-toggle) > svg.ic,
+html[dir="rtl"] .mh-pager-btn > .mh-chevron-icon { transform: scaleX(-1); }
+html[dir="rtl"] #view-ai .piw-crumb { display: inline-block; transform: scaleX(-1); }

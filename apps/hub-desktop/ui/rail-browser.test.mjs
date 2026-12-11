@@ -306,3 +306,21 @@ test('the rail toolbar stays in the right rail header, never lifted into the tit
     assert.equal(toolbar.querySelector(`#${id}`), null, `${id} is not in the toolbar`);
   }
 });
+
+test('Esc in the rail address drops the typed text, restores the page address and keeps the field focused; tab order follows the two rows', async (t) => {
+  const f = fixture(t);
+  await f.settle();
+  f.events['rail-browser-state']({payload: {url: 'https://example.com/a', title: 'A', loading: false, canBack: true, canForward: false, playingAudio: false, ready: true}});
+  const input = f.document.getElementById('rb-address');
+  input.focus(); input.value = 'half typed';
+  const esc = new f.window.KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true});
+  input.dispatchEvent(esc);
+  assert.equal(esc.defaultPrevented, true);
+  assert.equal(input.value, 'https://example.com/a');
+  assert.equal(f.document.activeElement, input, 'focus stays in the field');
+  const ime = new f.window.KeyboardEvent('keydown', {key: 'Escape', bubbles: true, cancelable: true, isComposing: true});
+  input.value = 'へんかん'; input.dispatchEvent(ime);
+  assert.equal(ime.defaultPrevented, false); assert.equal(input.value, 'へんかん', 'IME Esc is left to the IME');
+  const order = [...f.document.querySelectorAll('.rb-bar button, .rb-bar input')].map((node) => node.id);
+  assert.deepEqual(order, ['rb-back', 'rb-forward', 'rb-reload', 'rb-center', 'rb-address'], 'buttons row first, then the address row');
+});

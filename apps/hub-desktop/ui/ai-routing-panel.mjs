@@ -13,7 +13,7 @@ export function createAiRoutingPanel({ document, invoke, storage }) {
   const element = make('div', undefined, 'card byok-routing');
   element.append(settingHeader(document, {
     label: '代替先と用途別の振り分け',
-    desc: '先頭のAIが使えないとき（混雑・時間切れ・残高不足など）、最初の文字が出る前だけ、次のAIに自動で切り替えます。文字が出始めたあとは切り替えません。安全基準による断りは、下で許したときだけ次へ回します。順序はこの端末にだけ保存します。',
+    desc: '使えないとき、文字が出る前だけ次のAIへ切り替えます。',
     keywords: '代替 フォールバック 振り分け 用途 順序 ルーティング',
   }));
   const state = make('p', '', 'meta'); state.setAttribute('role', 'status');

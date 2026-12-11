@@ -46,7 +46,7 @@ test('malformed exact payload and unsafe numeric widths/session cause no state m
 test('main/live actual rect and modal checks reject starts; disappearing rect and ready false cancel existing width',async t=>{
  const f=await fixture(t);f.ready();const h=f.document.getElementById('rail-resizer');h.hidden=true;f.event('rail','start',1,400);assert.equal(f.document.body.classList.contains('column-resizing'),false);h.hidden=false;
  f.rects.rail.height=0;f.event('rail','start',2,400);assert.equal(f.document.body.classList.contains('column-resizing'),false);f.rects.rail.height=800;
- const dialog=f.document.getElementById('wallet-confirm-dialog');dialog.setAttribute('open','');f.event('rail','start',3,400);assert.equal(f.document.body.classList.contains('column-resizing'),false);dialog.removeAttribute('open');f.event('rail','start',4,400);f.event('rail','move',4,380);assert.equal(f.width('rail'),380);f.ready(true,false);assert.equal(f.width('rail'),360);
+ const dialog=f.document.getElementById('tip-dialog');dialog.setAttribute('open','');f.event('rail','start',3,400);assert.equal(f.document.body.classList.contains('column-resizing'),false);dialog.removeAttribute('open');f.event('rail','start',4,400);f.event('rail','move',4,380);assert.equal(f.width('rail'),380);f.ready(true,false);assert.equal(f.width('rail'),360);
  f.ready();f.event('sidebar','start',5,400);f.event('sidebar','move',5,410);assert.equal(f.width('sidebar'),255);f.rects.sidebar.height=0;f.resizes[0]();await f.flush();assert.equal(f.width('sidebar'),245);assert.equal(f.calls.at(-1).args.sidebar,null);
  const tool=await fixture(t,{tool:'harness'});assert.deepEqual(Object.keys(tool.events),[]);assert.equal(tool.frames.length,0);
 });

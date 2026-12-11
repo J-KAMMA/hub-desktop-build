@@ -21,6 +21,17 @@ pub fn claim(port: u16) -> Option<std::net::TcpListener> {
 /// 返事を待ってから帰る。書いた直後に終わると、相手が読む前に接続が消えて
 /// 何も起きない。実測でそうなっていた。
 pub fn ask_the_running_one_to_show(port: u16) {
+    post_to_running(port, "/show");
+}
+
+/// A toast click started this process (`hub-desktop://toast/<kind>`): pass the kind tag on.
+/// The path carries a validated tag only, never DM text or ids.
+pub fn ask_the_running_one_to_open_toast(port: u16, tag: &str) {
+    crate::windows_toast::allow_running_instance_foreground();
+    post_to_running(port, &format!("/toast-open/{tag}"));
+}
+
+fn post_to_running(port: u16, path: &str) {
     use std::io::{Read, Write};
     let Ok(mut stream) = std::net::TcpStream::connect((std::net::Ipv4Addr::LOCALHOST, port)) else {
         return;
@@ -29,7 +40,7 @@ pub fn ask_the_running_one_to_show(port: u16) {
     let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(3)));
     let _ = write!(
         stream,
-        "POST /show HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        "POST {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
     );
     let _ = stream.flush();
     let mut reply = [0u8; 64];
@@ -42,6 +53,10 @@ static APP: std::sync::OnceLock<AppHandle> = std::sync::OnceLock::new();
 
 pub fn remember(app: AppHandle) {
     let _ = APP.set(app);
+}
+
+pub fn app() -> Option<&'static AppHandle> {
+    APP.get()
 }
 
 /// 動いているアプリへ、もう一度開かれたことを届ける。

@@ -2,7 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createRequire } from 'node:module';
 import { addressGroups, createRailWallet, railBalanceSummary, shortAddress } from './rail-wallet.mjs';
+import { setFeatures } from './features.mjs';
 const { JSDOM } = createRequire(new URL('../../../package.json', import.meta.url))('jsdom');
+
+// These tests describe a build with DEX (feature dex). The build without it is covered by features.test.mjs.
+setFeatures({ dex: true });
 
 const ADDRESS = '0x1111111111111111111111111111111111111111';
 const status = {
@@ -15,18 +19,21 @@ const activity = (count) => Array.from({ length: count }, (_, index) => ({
   confirmedAt: `2026-10-0${(index % 9) + 1}T00:00:00.000Z`, explorerUrl: null, type: 'transfer',
 }));
 
-function fixture({ balanceWei = '2500000000000000000', hubFails = false, rows = 8, statusValue = status, storage = undefined } = {}) {
+function fixture({ balanceWei = '2500000000000000000', tokenRaw = '12000000000000000000', hubFails = false, rows = 8, statusValue = status, storage = undefined, released = false, balanceFailures = 0 } = {}) {
   const dom = new JSDOM('<body></body>', { pretendToBeVisual: true });
   const { document } = dom.window;
   const calls = [], opened = [], copied = [];
   const invoke = async (name, args) => {
     calls.push([name, args]);
     if (name === 'wallet_status') return statusValue;
-    if (name === 'wallet_balance') return { chainId: 137, balanceWei };
-    if (name === 'wallet_token_balances') return { chainId: 137, tokens: [{ address: status.tokens[0].address, balanceRaw: '12000000000000000000' }] };
+    if (name === 'wallet_balance') { if (balanceFailures-- > 0) throw new Error('rpc_unavailable'); return { chainId: 137, balanceWei }; }
+    if (name === 'wallet_token_balances') return { chainId: 137, tokens: [{ address: status.tokens[0].address, balanceRaw: tokenRaw }] };
     if (name === 'hub_client' && args.name === 'wallet') { if (hubFails) throw new Error('hub_down'); return { activity: activity(rows) }; }
     if (name === 'hub_client' && args.name === 'tips') return { tips: [] };
     if (name === 'wallet_send_native') return `0x${'ab'.repeat(32)}`;
+    if (name === 'harness_market_released') return released;
+    if (name === 'wallet_auto_approve_list') return [{ chainId: 43114, token: '0xb97ef9ef8734c71904d8002f8b6bc66dd9c48a6e', symbol: 'USDC', decimals: 6, perPayment: '1000000', perDay: '10000000' }];
+    if (name === 'wallet_payment_history') return { rows: [{ at: '2026-11-30T01:02:03Z', kind: 'auto', asset: 'USDC', atomic: '1500000', chainId: 43114, payee: ADDRESS }, { at: '2026-11-29T01:02:03Z', kind: 'approved', asset: 'JPYC', atomic: '2000000000000000000', chainId: 43114, payee: ADDRESS }], total: 2, hasMore: false };
     throw new Error(`unexpected:${name}`);
   };
   const wallet = createRailWallet({ document, invoke, openWallet: (options) => opened.push(options), copy: async (value) => { copied.push(value); }, ...(storage ? { storage } : {}), describeError: (error) => `err:${error.message}` });
@@ -126,7 +133,7 @@ test('amountToWei keeps 18 decimals and rejects malformed input', async () => {
 });
 
 test('send stays disabled without a balance or when the balance cannot be read', async (t) => {
-  const empty = fixture({ balanceWei: '0' });
+  const empty = fixture({ balanceWei: '0', tokenRaw: '0' });
   t.after(() => empty.dom.window.close());
   await settle(empty.wallet);
   assert.equal(empty.wallet.element.querySelector('.rail-wallet-send').disabled, true);
@@ -138,7 +145,22 @@ test('send stays disabled without a balance or when the balance cannot be read',
   t.after(() => bad.dom.window.close());
   await settle(bad.wallet);
   assert.equal(bad.wallet.element.querySelector('.rail-wallet-send').disabled, true);
-  assert.equal(bad.wallet.element.querySelector('.wallet-balance').textContent, '残高を確認できません');
+  assert.equal(bad.wallet.element.querySelector('.wallet-balance').textContent, '—');
+});
+
+test('a failed first balance read is retried once', async (t) => {
+  const once = fixture({ balanceFailures: 1 });
+  t.after(() => once.dom.window.close());
+  await settle(once.wallet);
+  await new Promise((resolve) => setTimeout(resolve, 3100));
+  assert.equal(once.wallet.element.querySelector('.wallet-balance').textContent, '2.5');
+  assert.equal(once.calls.filter(([name]) => name === 'wallet_balance').length, 2);
+  const twice = fixture({ balanceFailures: 2 });
+  t.after(() => twice.dom.window.close());
+  await settle(twice.wallet);
+  await new Promise((resolve) => setTimeout(resolve, 3100));
+  assert.equal(twice.wallet.element.querySelector('.wallet-balance').textContent, '—');
+  assert.equal(twice.calls.filter(([name]) => name === 'wallet_balance').length, 2);
 });
 
 test('a Hub outage still shows the device wallet; a missing wallet explains and offers the full view', async (t) => {
@@ -180,11 +202,29 @@ test('address helpers group in fours and shorten', () => {
   assert.equal(shortAddress(ADDRESS), '0x1111…1111');
 });
 
-test('the rail wallet offers no exchange, swap, bridge or price comparison', async (t) => {
+test('swaps sit behind their own 交換 tab only, not in the main action row, and nothing is loaded until it is opened (RealDEX, 2026-11-30; moved 2026-12-03)', async (t) => {
   const f = fixture();
   t.after(() => f.dom.window.close());
   await settle(f.wallet);
-  assert.doesNotMatch(f.wallet.element.textContent, /スワップ|交換|ブリッジ|swap|bridge|両替|購入/i);
+  const host = f.wallet.element.querySelector('.rail-swap-host');
+  assert.ok(host && host.hidden && host.childElementCount === 0, 'the swap sheet is closed and empty');
+  const visible = [...f.wallet.element.querySelectorAll('.rail-wallet-hero > :not([hidden])')].map((node) => node.textContent).join(' ');
+  assert.doesNotMatch(visible, /スワップ|ブリッジ|swap|bridge|両替|購入|おすすめ|広告/i);
+  assert.equal(f.wallet.element.querySelector('.rail-wallet-swap'), null, 'no swap button in the main row');
+  assert.deepEqual([...f.wallet.element.querySelectorAll('.wallet-actions .rail-wallet-action-label')].map((node) => node.textContent), ['受け取る', '送る', 'コピー']);
+  const swapTab = [...f.wallet.element.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent === 'スワップ');
+  assert.ok(swapTab, 'swap stays reachable as its own tab');
+});
+
+test('a build without DEX has no swap tab and no swap sheet (2026-12-12, DEX is development-only)', async (t) => {
+  setFeatures({ dex: false });
+  t.after(() => setFeatures({ dex: true }));
+  const f = fixture();
+  t.after(() => f.dom.window.close());
+  await settle(f.wallet);
+  const tabs = [...f.wallet.element.querySelectorAll('[role="tab"]')].map((tab) => tab.textContent);
+  assert.deepEqual(tabs, ['トークン', '履歴', '支払い']);
+  assert.doesNotMatch(f.wallet.element.textContent, /スワップ|ブリッジ|swap|bridge/i);
 });
 
 test('railBalanceSummary rejects malformed and oversized values', () => {
@@ -237,7 +277,7 @@ test('tabs switch between tokens and history, expose roles and remember the choi
   await settle(f.wallet);
   const root = f.wallet.element;
   const [tokenTab, historyTab] = root.querySelectorAll('[role="tab"]');
-  assert.equal(root.querySelectorAll('[role="tab"]').length, 2);
+  assert.equal(root.querySelectorAll('[role="tab"]').length, 4);
   assert.equal(tokenTab.getAttribute('aria-selected'), 'true');
   assert.equal(root.querySelector('.wallet-token-list').hidden, false);
   assert.equal(root.querySelector('.wallet-history').hidden, true);
@@ -250,6 +290,36 @@ test('tabs switch between tokens and history, expose roles and remember the choi
   assert.equal(storage.map.get(key), 'history');
   historyTab.dispatchEvent(new f.dom.window.KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true }));
   assert.equal(tokenTab.getAttribute('aria-selected'), 'true');
+});
+
+test('the payments tab loads only when opened: history with an auto badge, and the same auto-approve card once released', async (t) => {
+  const f = fixture({ released: true });
+  t.after(() => f.dom.window.close());
+  await settle(f.wallet);
+  assert.equal(f.calls.some(([name]) => name === 'wallet_payment_history' || name === 'harness_market_released'), false, 'nothing is read before the tab is opened');
+  const root = f.wallet.element;
+  [...root.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent === '支払い').click();
+  await settle(f.wallet);
+  const rows = [...root.querySelectorAll('.wallet-payment-row')];
+  assert.equal(rows.length, 2);
+  assert.match(rows[0].textContent, /1\.5 USDC/);
+  assert.match(rows[0].textContent, /自動/);
+  assert.match(rows[0].textContent, /0x1111…1111/);
+  assert.match(rows[1].textContent, /2 JPYC/);
+  assert.doesNotMatch(rows[1].textContent, /自動/);
+  const card = root.querySelector('#wallet-auto-approve');
+  assert.ok(card && card.hidden === false, 'the card of harness-market.mjs is shown');
+  assert.equal(root.querySelectorAll('#wallet-auto-approve .piw-market-limit[data-token]').length, 1, 'one row per token the user set');
+  assert.equal(f.calls.filter(([name]) => name === 'wallet_payment_history').length, 1);
+});
+
+test('before the harness market is released the wallet shows no auto-approve card', async (t) => {
+  const f = fixture({ released: false });
+  t.after(() => f.dom.window.close());
+  await settle(f.wallet);
+  [...f.wallet.element.querySelectorAll('[role="tab"]')].find((tab) => tab.textContent === '支払い').click();
+  await settle(f.wallet);
+  assert.equal(f.wallet.element.querySelector('#wallet-auto-approve').hidden, true);
 });
 
 test('a remembered history tab is restored, and broken storage falls back to tokens', async (t) => {
@@ -283,24 +353,38 @@ test('the wallet styles honour reduced motion and use no raw type or radius px',
   assert.ok(css.includes('width: 48px; height: 48px'));
 });
 
-test('pressing the network pill opens the list itself, and still switches nothing until a network is chosen', async (t) => {
-  // 2026-11-12 所有者「直す」: 札 → 欄 → 選ぶ の3手を、札 → 選ぶ の2手に。
+test('pressing the network pill lists the networks as readable rows, and switches only when one is chosen', async (t) => {
+  // 2026-11-12 所有者「直す」「へんだよ」: 札 → 選ぶ の2手。OS の一覧は字が読めなかったので自前の行にする。
   const f = fixture();
   t.after(() => f.dom.window.close());
   await settle(f.wallet);
   const root = f.wallet.element, select = root.querySelector('.wallet-network-select');
-  let opened = 0;
-  select.showPicker = () => { opened += 1; };
+  const chooser = root.querySelector('.wallet-network-chooser'), pill = root.querySelector('.wallet-network-pill');
   const before = select.value;
-  root.querySelector('.wallet-network-pill').click();
-  assert.equal(root.querySelector('.wallet-network-chooser').hidden, false);
-  assert.equal(opened, 1, 'the list opens with the same press');
-  assert.equal(select.value, before, 'opening the list selects nothing');
-  root.querySelector('.wallet-network-pill').click();
-  assert.equal(root.querySelector('.wallet-network-chooser').hidden, true);
-  assert.equal(opened, 1, 'closing does not reopen the list');
-  // 一覧を開けない環境でも、札は欄を出して止まらない。
-  select.showPicker = () => { throw new Error('NotAllowedError'); };
-  root.querySelector('.wallet-network-pill').click();
-  assert.equal(root.querySelector('.wallet-network-chooser').hidden, false);
+  let switched = 0;
+  const original = select.onchange;
+  select.onchange = async () => { switched += 1; };
+  pill.click();
+  assert.equal(chooser.hidden, false);
+  assert.equal(root.querySelector('.wallet-network-label').hidden, true, 'the native select is not shown in the rail');
+  assert.equal(root.querySelector('.wallet-network-option').dataset.all, 'true', 'the all-networks entry comes first');
+  const items = [...root.querySelectorAll('.wallet-network-option:not([data-all])')];
+  assert.equal(items.length, select.options.length);
+  assert.deepEqual(items.map((item) => item.dataset.chainId), [...select.options].map((option) => option.value));
+  assert.deepEqual(items.filter((item) => item.getAttribute('aria-selected') === 'true').map((item) => item.dataset.chainId), [before]);
+  assert.equal(switched, 0, 'opening the list switches nothing');
+  // いまのネットワークを押すと閉じるだけ。
+  items.find((item) => item.dataset.chainId === before).click();
+  assert.equal(chooser.hidden, true);
+  assert.equal(switched, 0);
+  // 別のネットワークを押したときだけ、既存の切り替えの道（select.onchange）を1回通る。
+  const other = items.find((item) => item.dataset.chainId !== before);
+  if (other) {
+    pill.click();
+    other.click();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(select.value, other.dataset.chainId);
+    assert.equal(switched, 1);
+  }
+  select.onchange = original;
 });

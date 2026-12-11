@@ -1,0 +1,54 @@
+/* 端末どうしの DM：記号と短い言葉だけ。色は意味のトークンだけを使う。 */
+#hub-shell .dm-notice { display: inline-flex; align-items: center; gap: 6px; margin: 0; padding: 4px 8px; border-radius: var(--radius-sm, 6px); background: var(--warning-bg); color: var(--warning-text); font-size: var(--ds-type-meta-size, 13px); }
+#hub-shell .dm-notice .ic, #hub-shell .dm-status .ic, #hub-shell .dm-key-warning .ic, #hub-shell .dm-requests-head .ic, #hub-shell .dm-empty .ic { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#hub-shell .dm-empty { display: flex; justify-content: center; padding: 32px 0; color: var(--muted); }
+#hub-shell .dm-empty .ic { width: 28px; height: 28px; }
+#hub-shell .dm-status { display: inline-flex; margin-inline-start: 6px; vertical-align: middle; color: var(--muted); }
+#hub-shell .dm-status-read { color: var(--positive-text); }
+#hub-shell .dm-status-failed { color: var(--danger-text); }
+#hub-shell .dm-key-warning { display: inline-flex; color: var(--warning-text); }
+#hub-shell .dm-requests { border-top: 1px solid var(--divider); }
+#hub-shell .dm-requests-head { display: flex; align-items: center; gap: 6px; margin: 0; padding: 8px 12px; font-size: var(--ds-type-meta-size, 13px); font-weight: var(--ds-weight-strong, 600); color: var(--text-meta); }
+#hub-shell .dm-request-row { display: flex; align-items: center; }
+#hub-shell .dm-request-row .conversation { flex: 1 1 auto; min-width: 0; }
+#hub-shell .dm-request-actions, #hub-shell .dm-request-bar { display: inline-flex; gap: 4px; padding-inline: 8px; }
+#hub-shell .dm-request-bar { justify-content: center; padding-block: 8px; }
+#hub-shell .dm-icon-btn { display: inline-flex; align-items: center; justify-content: center; width: 32px; height: 32px; border: 0; border-radius: 50%; background: transparent; color: var(--emphasis); cursor: pointer; }
+#hub-shell .dm-icon-btn:hover { background: var(--interactive-hover); }
+#hub-shell .dm-icon-btn.dm-block { color: var(--danger-text); }
+#hub-shell .dm-icon-btn .ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#hub-shell .dm-settings { display: grid; gap: 8px; }
+#hub-shell .dm-toggle-row { display: inline-flex; align-items: center; gap: 8px; }
+#hub-shell .dm-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); flex: none; }
+#hub-shell .dm-dot.ready { background: var(--positive); }
+#hub-shell .dm-dot.connecting { background: var(--warning-line); }
+#hub-shell .dm-visibility { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+#hub-shell .dm-visibility-item { display: inline-flex; align-items: center; gap: 4px; }
+/* 通話：記号と短い言葉だけ。色は意味のトークンだけを使う。 */
+#hub-shell #view-messages .messages-thread > #thread-state:has(.dm-call-actions) { display: flex; align-items: center; gap: var(--space-2); }
+#hub-shell .dm-call-actions { display: inline-flex; gap: 2px; margin-inline-start: auto; }
+#hub-shell .dm-call-actions .dm-icon-btn:disabled { opacity: 0.4; cursor: default; }
+#hub-shell .dm-call-line { display: flex; align-items: center; justify-content: center; gap: 6px; margin: var(--space-2) 0; font-size: var(--ds-type-meta-size, 13px); color: var(--muted); }
+#hub-shell .dm-call-line .ic { width: 14px; height: 14px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#hub-shell .dm-call-in-missed, #hub-shell .dm-call-out-missed { color: var(--danger-text); }
+.dm-call-layer { position: fixed; inset-block-end: var(--space-4); inset-inline-end: var(--space-4); z-index: 70; display: grid; gap: var(--space-2); justify-items: end; max-width: min(360px, calc(100vw - 32px)); pointer-events: none; }
+.dm-call-layer > * { pointer-events: auto; }
+.dm-call-layer .ic { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.dm-call-toast, .dm-call-panel, .dm-call-notice { display: grid; gap: var(--space-2); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--panel); color: var(--text); box-shadow: var(--shadow-sm); }
+.dm-call-toast[hidden], .dm-call-panel[hidden], .dm-call-notice[hidden], .dm-call-layer [hidden] { display: none; }
+.dm-call-toast { grid-auto-flow: column; align-items: center; gap: var(--space-3); }
+.dm-call-toast-icon { display: inline-flex; color: var(--emphasis); }
+.dm-call-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; text-wrap-mode: nowrap; }
+.dm-call-panel { width: 320px; max-width: 100%; }
+.dm-call-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); margin: 0; }
+.dm-call-stage { position: relative; aspect-ratio: 4 / 3; overflow: hidden; border-radius: var(--radius-sm); background: var(--surface-sunken); }
+.dm-call-remote { width: 100%; height: 100%; object-fit: cover; }
+.dm-call-local { position: absolute; inset-block-end: var(--space-2); inset-inline-end: var(--space-2); width: 28%; aspect-ratio: 4 / 3; object-fit: cover; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface-sunken); }
+.dm-call-controls, .dm-call-notice-actions { display: flex; justify-content: center; gap: var(--space-3); }
+.dm-call-btn { width: 40px; height: 40px; border: 1px solid var(--line); }
+.dm-call-btn[aria-pressed="true"] { background: var(--interactive-hover); }
+.dm-call-accept { color: var(--positive-text); background: var(--positive-bg); border-color: transparent; }
+.dm-call-decline, .dm-call-hangup { color: var(--danger-text); background: var(--danger-bg); border-color: transparent; }
+.dm-call-failure { justify-content: space-between; }
+.dm-call-notice-line { display: flex; align-items: center; gap: var(--space-2); margin: 0; }
+.dm-call-chip { padding: 1px 8px; border: 1px solid var(--line); border-radius: var(--radius-sm); color: var(--muted); font-size: var(--ds-type-meta-size, 13px); }

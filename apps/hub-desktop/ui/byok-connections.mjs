@@ -57,7 +57,7 @@ export function createAiConnectionsPanel({ document, invoke, listen = null, stor
   // --- APIキーの接続 ---
   const apiCard = make('div', undefined, 'card');
   apiCard.append(
-    settingHeader(document, { label: '自分のAPIキー', desc: 'お持ちのAPIキーでAIを使います。キーはこの端末のWindows資格情報マネージャーにだけ保存し、Hubには送りません。保存後は画面に出ません。料金はAI会社からあなたへ直接請求されます。', keywords: 'APIキー キー OpenAI Anthropic Claude Gemini 接続 モデル 資格情報' }),
+    settingHeader(document, { label: '自分のAPIキー', desc: 'キーはこの端末にだけ保存し、Hubへは送りません。', keywords: 'APIキー キー OpenAI Anthropic Claude Gemini 接続 モデル 資格情報' }),
   );
   const list = make('div', undefined, 'byok-list');
   const confirmHost = make('div');
@@ -83,7 +83,7 @@ export function createAiConnectionsPanel({ document, invoke, listen = null, stor
   // --- CLI ---
   const cliCard = make('div', undefined, 'card');
   cliCard.append(
-    settingHeader(document, { label: 'このPCのAIツール', desc: 'Claude Code・Codex・Gemini CLIを、入れてあるログインのまま使います。ログイン情報はツール自身が持ち、Hubは読み取りも送信もしません。ファイルを書き換えない設定で、専用の空のフォルダから動かします。', keywords: 'CLI Claude Code Codex Gemini コマンド ログイン' }),
+    settingHeader(document, { label: 'このPCのAIツール', desc: '入れてあるログインを使います。Hubは読み取りません。', keywords: 'CLI Claude Code Codex Gemini コマンド ログイン' }),
   );
   const cliList = make('div', undefined, 'byok-list');
   cliCard.append(cliList);

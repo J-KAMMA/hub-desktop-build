@@ -17,7 +17,7 @@
 #hub-shell.app-shell[data-template="wide"] { --main-w: var(--ds-col-wide); }
 #hub-shell.app-shell[data-template="reading"] { --main-w: var(--ds-col-reading); }
 #hub-shell.app-shell.sidebar-collapsed:is([data-template="split"], [data-template="settings"]) { --main-w: var(--ds-col-wide); }
-@media (min-width: 721px) {
+@media (min-width: 720px) {
   #hub-shell.app-shell:not([data-template="browser"]) .view:not(#view-browser):not(#view-ai) {
     width: 100%;
     max-width: var(--main-w);
@@ -48,7 +48,7 @@
 }
 /* Under 1100: the list only (the context column takes the whole width), until a conversation or a message is open.
    Then the detail alone, with a back button. Columns of the original grid: rail, context, main, right rail. */
-@media (min-width: 721px) and (max-width: 1099px) {
+@media (min-width: 720px) and (max-width: 1099px) {
   #hub-shell.app-shell { --right-col: 48px; }
   #hub-shell.app-shell.rail-open { --right-col: var(--desktop-rail-width, 300px); }
   #hub-shell.app-shell:not(.sidebar-collapsed):is(.sidebar-holds-messages:not(.dm-thread-open), .sidebar-holds-mail:not(.mail-reader-open)) {

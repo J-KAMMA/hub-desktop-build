@@ -148,8 +148,7 @@ async fn fetch(scope: &Scope, local_project: &str, doc: &str, version: u64, view
     scope.check()?;
     let assertion = crate::desktop_account::assertion(&scope.base).await.map_err(|_| UNKNOWN)?;
     scope.check()?;
-    let client = reqwest::Client::builder().redirect(reqwest::redirect::Policy::none())
-        .timeout(Duration::from_secs(12)).build().map_err(|_| UNKNOWN)?;
+    let client = crate::anon_http::shared_client(crate::tor_net::Dest::Hub, Duration::from_secs(12), true).map_err(|_| UNKNOWN)?;
     let mut request = client.get(url).bearer_auth(assertion);
     if let Some(viewer) = viewer { request = request.header("X-Hub-Expected-Viewer", viewer); }
     let mut response = request.send().await.map_err(|_| UNKNOWN)?;

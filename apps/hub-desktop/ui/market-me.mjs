@@ -3,6 +3,8 @@
 // 押された操作を deps に返す。invoke / open_external / commerce_* は持たない（テストが固定する）。
 import { cartEstimate, jpyc, normalizeProduct, priceView, shippingText } from './market-model.mjs';
 import { badge, button, el, emptyState, media } from './market-dom.mjs';
+import { endMarker } from './library-append.mjs';
+import { marketIcon } from './market-tree.mjs';
 
 const PAGE = 20;
 
@@ -108,7 +110,7 @@ function orderRow(document, receipt, deps, { purchased }) {
   text.append(status);
   main.append(text);
   const side = el(document, 'div', 'mk-row-side');
-  if (purchased && receipt.fulfillmentType === 'digital') side.append(button(document, 'ダウンロード（Webで開く） ↗', 'mk-btn mk-btn-compact', () => deps.openWeb('/v2/market/digital')));
+  if (purchased && receipt.fulfillmentType === 'digital') side.append(button(document, 'ダウンロード（Webで開く） ↗', 'mk-btn mk-btn-compact', () => deps.openWeb('/market/digital')));
   side.append(button(document, purchased ? '詳細・受取・返品' : '詳細', 'mk-btn mk-btn-compact', () => deps.openOrder(receipt.id)));
   if (!purchased && deps.refresh) side.append(button(document, '状態を更新', 'mk-link', () => deps.refresh(receipt)));
   main.append(side);
@@ -126,10 +128,31 @@ export function renderPurchased({ document, host, receipts, deps }) {
     return;
   }
   const list = el(document, 'ul', 'mk-rows');
-  list.append(...items.slice(0, PAGE).map(receipt => orderRow(document, receipt, deps, { purchased: true })));
   const nodes = [list];
-  if (items.length > PAGE) nodes.push(el(document, 'p', 'mk-note', `新しい${PAGE}件を表示しています。残りは「注文」で見られます。`));
+  const end = pagedRows(document, list, items.map(receipt => () => orderRow(document, receipt, deps, { purchased: true })));
+  if (end) nodes.push(end);
   host.replaceChildren(...nodes);
+}
+
+/**
+ * 全件を持っている一覧に、見えてきたぶんだけ PAGE 件ずつ足す（作り直さない）。
+ * 末尾の目印が近づくと自動で続き、観測できないときは「続きを表示」のボタンで足す。1ページに収まるなら目印は出さない。
+ * makers：行を作る関数の並び（見えるまで行を作らない）。戻り値：末尾の目印の要素（無ければ null）。
+ */
+function pagedRows(document, list, makers) {
+  let shown = 0;
+  const more = button(document, '続きを表示', 'mk-btn', () => next());
+  const { end, watcher } = endMarker(document, more, () => next());
+  function next() {
+    const slice = makers.slice(shown, shown + PAGE);
+    shown += slice.length;
+    list.append(...slice.map(make => make()));
+    end.hidden = more.hidden = shown >= makers.length;
+    if (!end.hidden) watcher.rearm();
+  }
+  next();
+  if (makers.length <= PAGE) { watcher.stop(); return null; }
+  return end;
 }
 
 export const ORDER_FILTERS = Object.freeze([
@@ -153,7 +176,7 @@ export function createOrdersList({ document, host, deps }) {
     }
     const shown = state.receipts.filter(receipt => state.filter === 'all' || deps.bucketOf(receipt) === state.filter);
     const nodes = [chips];
-    if (!state.receipts.length) nodes.push(emptyState(document, { title: 'この端末からの注文はまだありません', body: 'マーケットで購入すると、ここに注文が並びます。', actionLabel: 'マーケットを見る', onAction: () => deps.browse?.() }));
+    if (!state.receipts.length) nodes.push(emptyState(document, { title: 'この端末からの注文はまだありません', iconNode: marketIcon(document, 'orders'), actionLabel: 'マーケットを見る', onAction: () => deps.browse?.() }));
     else if (!shown.length) nodes.push(emptyState(document, { title: 'この条件の注文はありません', body: '絞り込みを変えてください。' }));
     else {
       const list = el(document, 'ul', 'mk-rows');
@@ -187,9 +210,9 @@ export function renderWebRows({ document, host, rows, openWeb }) {
 
 /** 既存の Web 行（app.js が既に開いている道）。新しい経路は足さない。 */
 export const WEB_ROWS = Object.freeze([
-  { label: '出品の登録・販売者設定', note: '商品の登録と販売者の設定はWebのマーケットで行います。', path: '/v2/market/products/sell' },
-  { label: '本人確認（KYC/KYB）', note: '販売者の本人確認はWeb版Hubで行います。この端末には書類を保存しません。', path: '/v2/market/products/sell' },
-  { label: 'デジタル商品の受け取り', note: '購入したデジタル商品のダウンロードはWebのマーケットから。', path: '/v2/market/digital' },
+  { label: '出品の登録・販売者設定', note: '商品の登録と販売者の設定はWebのマーケットで行います。', path: '/market/products/sell' },
+  { label: '本人確認（KYC/KYB）', note: '販売者の本人確認はWeb版Hubで行います。この端末には書類を保存しません。', path: '/market/products/sell' },
+  { label: 'デジタル商品の受け取り', note: '購入したデジタル商品のダウンロードはWebのマーケットから。', path: '/market/digital' },
 ]);
 
 // ---------- ライブラリ（2026-11-04、所有者の決定：「購入済み」を「ライブラリ」へ） ----------
@@ -203,9 +226,9 @@ export const LIBRARY_KINDS = Object.freeze([
 ]);
 
 export const LIBRARY_WEB_ROWS = Object.freeze({
-  games: { label: '購入したゲーム', note: '無料で追加したゲームと購入を確認したゲームは、Webのゲームのライブラリに並びます。', path: '/v2/games/library' },
-  tickets: { label: 'チケット', note: '入場画面・同行者への分配・定価での出品は、Webのライブラリで行います。', path: '/v2/market/purchased?kind=tickets' },
-  gated: { label: '限定の中身', note: '開けた限定の投稿・記事はWebのライブラリに並びます。開くたびに、いまの条件で確かめます。', path: '/v2/market/purchased?kind=gated' },
+  games: { label: '購入したゲーム', path: '/games/library' },
+  tickets: { label: 'チケット', path: '/market/purchased?kind=tickets' },
+  gated: { label: '限定の中身', path: '/market/purchased?kind=gated' },
 });
 
 const libraryTime = value => {
@@ -218,9 +241,12 @@ export const isDigitalPurchase = receipt => isPurchased(receipt) && receipt?.ful
 function libraryWebRow(document, row, openWeb) {
   const item = el(document, 'li', 'mk-row mk-web-row mk-lib-web');
   const text = el(document, 'div', 'mk-row-text');
-  text.append(el(document, 'strong', 'mk-row-title-plain', row.label), el(document, 'span', 'mk-row-meta', row.note));
-  const open = button(document, 'Webで開く ↗', 'mk-btn mk-btn-compact', () => openWeb?.(row.path));
+  text.append(el(document, 'strong', 'mk-row-title-plain', row.label));
+  // 説明の文は置かない。外へ出す記号のボタンだけ（名前は aria-label と title）。
+  const open = button(document, '', 'mk-btn mk-btn-compact mk-icon-btn', () => openWeb?.(row.path));
+  open.append(marketIcon(document, 'external'));
   open.setAttribute('aria-label', `${row.label}をWebで開く`);
+  open.title = `${row.label}をWebで開く`;
   item.append(text, open);
   return item;
 }
@@ -234,45 +260,37 @@ export function createLibrary({ document, host, deps, kind = 'all' }) {
   const root = el(document, 'div', 'mk-library');
   host.replaceChildren(root);
   const digitalItems = () => state.receipts.filter(isDigitalPurchase);
-  const counts = () => ({ digital: digitalItems().length });
 
-  function kindsColumn() {
-    const nav = el(document, 'nav', 'mk-lib-kinds');
-    nav.setAttribute('aria-label', 'ライブラリの種別');
-    const list = el(document, 'ul', 'mk-lib-kind-list');
-    const known = counts();
+  // 種別の副ナビとグッズの注文への行は置かない（左の木に すべて/デジタル/グッズ/チケット/ゲーム/注文 がある）。
+  // 絞り込みが要るなら、1行のチップだけ：デジタルの購入が1件以上あるときだけ出す。
+  function chipRow() {
+    if (!digitalItems().length) return null;
+    const chips = el(document, 'div', 'mk-chips mk-lib-chips');
+    chips.setAttribute('role', 'group');
+    chips.setAttribute('aria-label', 'ライブラリの絞り込み');
     for (const { key, label } of LIBRARY_KINDS) {
-      const li = el(document, 'li');
-      const item = button(document, '', `mk-lib-kind${state.kind === key ? ' on' : ''}`, () => { state.kind = key; render(); });
-      item.dataset.kind = key;
-      item.append(el(document, 'span', 'mk-lib-kind-label', label));
-      if (Number.isFinite(known[key]) && known[key] > 0) item.append(el(document, 'span', 'mk-lib-kind-count mk-num', String(known[key])));
-      if (state.kind === key) item.setAttribute('aria-current', 'page');
-      li.append(item);
-      list.append(li);
+      const chip = button(document, label, `mk-chip${state.kind === key ? ' on' : ''}`, () => { state.kind = key; render(); });
+      chip.dataset.kind = key;
+      chip.setAttribute('aria-pressed', String(state.kind === key));
+      chips.append(chip);
     }
-    nav.append(list);
-    // グッズは届けた証明が配送の追跡なので、ライブラリではなく注文が持つ。行は1つだけ。
-    const goods = button(document, 'グッズの注文を見る', 'mk-lib-goods mk-link', () => deps.openOrders?.());
-    goods.dataset.kind = 'goods';
-    nav.append(goods);
-    return nav;
+    return chips;
   }
 
   function listFor(kind) {
     const rows = [];
-    if (kind === 'all' || kind === 'digital') for (const receipt of digitalItems()) rows.push({ time: libraryTime(receipt.createdAt), node: orderRow(document, receipt, deps, { purchased: true }) });
+    if (kind === 'all' || kind === 'digital') for (const receipt of digitalItems()) rows.push({ time: libraryTime(receipt.createdAt), make: () => orderRow(document, receipt, deps, { purchased: true }) });
     rows.sort((a, b) => b.time - a.time);
     const web = kind === 'all' ? [LIBRARY_WEB_ROWS.tickets, LIBRARY_WEB_ROWS.gated] : LIBRARY_WEB_ROWS[kind] ? [LIBRARY_WEB_ROWS[kind]] : [];
     const nodes = [];
     if (rows.length) {
       const list = el(document, 'ul', 'mk-rows mk-lib-rows');
-      list.append(...rows.slice(0, PAGE).map(row => row.node));
       nodes.push(list);
-      if (rows.length > PAGE) nodes.push(el(document, 'p', 'mk-note', `新しい${PAGE}件を表示しています。デジタルの残りは「注文」で見られます。`));
+      const end = pagedRows(document, list, rows.map(row => row.make));
+      if (end) nodes.push(end);
     } else if (kind === 'all' || kind === 'digital') {
-      const empty = { all: ['ライブラリはまだ空です', 'デジタル商品を買うとここに並びます。'], digital: ['購入したデジタル商品はまだありません', '支払いが済んだデジタル商品の注文がここに並びます。'] }[kind];
-      nodes.push(emptyState(document, { title: empty[0], body: empty[1], actionLabel: 'マーケットを見る', onAction: () => deps.browse?.() }));
+      // 空の状態は1つ：記号・短い一言・ボタン1つ。
+      nodes.push(emptyState(document, { title: 'ライブラリはまだ空です', iconNode: marketIcon(document, 'library'), actionLabel: 'マーケットを見る', onAction: () => deps.browse?.() }));
     }
     if (web.length) {
       const list = el(document, 'ul', 'mk-rows mk-web-rows');
@@ -286,7 +304,7 @@ export function createLibrary({ document, host, deps, kind = 'all' }) {
     const section = el(document, 'section', 'mk-lib-list');
     section.setAttribute('aria-label', LIBRARY_KINDS.find(k => k.key === state.kind)?.label ?? 'ライブラリ');
     section.append(...listFor(state.kind));
-    root.replaceChildren(kindsColumn(), section);
+    root.replaceChildren(...[chipRow(), section].filter(Boolean));
   }
   render();
   return {

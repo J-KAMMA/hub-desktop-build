@@ -182,7 +182,7 @@
 .app-shell.browser-active .sidebar-tab > .browser-tab-options:focus-visible { width: var(--tap-close); min-width: var(--tap-close); margin-right: 2px; opacity: 1; pointer-events: auto; }
 
 /* 新しいタブ（列の下）：記号＋字＋ Ctrl T。「閉じたタブを復元」はメニューと Ctrl+Shift+T へ移した。 */
-@media (min-width: 721px) {
+@media (min-width: 720px) {
   .app-shell.browser-active .sidebar > #sidebar-tabs #browser-restore { display: none; }
 }
 #hub-shell #sidebar-new-tab { color: var(--muted); border-radius: var(--radius-sm); transition: background-color var(--dur-fast) var(--ease-out), color var(--dur-fast) var(--ease-out); }
@@ -298,3 +298,20 @@
 .app-shell.browser-active #browser-tabbar #sidebar-new-tab { width: var(--tap-compact); min-width: var(--tap-compact); height: var(--tap-compact); min-height: var(--tap-compact); }
 .app-shell.browser-active #browser-tabbar #sidebar-new-tab svg { width: var(--tap-icon); height: var(--tap-icon); }
 #hub-shell #sidebar-new-tab:active { background: var(--interactive-hover); }
+
+/* スクリーンショット・ピクチャーインピクチャーの結果。≡の左に1.4秒だけ出す（配置は動かさない）。 */
+#hub-shell.browser-active #view-browser #browser-tools > .browser-flash {
+  position: absolute;
+  top: 50%;
+  right: calc(100% + 4px);
+  transform: translateY(-50%);
+  padding: 2px var(--space-2);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--surface-raised);
+  color: var(--text);
+  font-size: var(--type-caption);
+  white-space: nowrap;
+  pointer-events: none;
+}
+#hub-shell.browser-active #view-browser #browser-tools > .browser-flash[hidden] { display: none; }

@@ -41,7 +41,7 @@ const full = {
 test('joined label, share url and link filtering', () => {
   assert.equal(profileJoinedLabel('2026-03-04T00:00:00Z'), '2026年3月から利用');
   assert.equal(profileJoinedLabel('nope'), '');
-  assert.equal(profileShareUrl('https://hub.example/anything', 'ada'), 'https://hub.example/v2/profile/ada');
+  assert.equal(profileShareUrl('https://hub.example/anything', 'ada'), 'https://hub.example/profile/ada');
   assert.equal(profileShareUrl('https://hub.example', '../x'), null);
   assert.equal(profileShareUrl(null, 'ada'), null);
   assert.equal(profileShareUrl('file:///c:/', 'ada'), null);
@@ -65,17 +65,18 @@ test('tabs exist only for kinds with content; posts always present', () => {
 test('body renders pinned first, switches tabs, opens threads, shows empty state', () => {
   const d = doc(); const calls = [];
   const body = createProfileBody(d, full, deps(d, calls));
-  const panel = body.root.querySelector('[role=tabpanel]');
+  const panel = body.root.querySelector('.profile-panel');
   assert.equal(panel.querySelector('.profile-pinned-label').textContent, '固定された投稿');
   assert.deepEqual([...panel.querySelectorAll('.post')].map((n) => n.textContent), ['three', 'one', 'two']);
-  const tabs = [...body.root.querySelectorAll('[role=tab]')];
-  assert.deepEqual(tabs.map((t) => t.getAttribute('aria-selected')), ['true', 'false', 'false']);
-  tabs[1].click();
+  assert.equal(body.root.querySelector('[role=tab], .profile-tabs, .profile-tab'), null, 'no tab strip above the list');
+  assert.deepEqual(body.tabs().map((t) => t.key), ['posts', 'media', 'threads']);
+  assert.equal(body.active(), 'posts');
+  body.select('media');
   assert.deepEqual([...panel.querySelectorAll('.post')].map((n) => n.textContent), ['two']);
-  tabs[2].click();
+  body.select('threads');
   panel.querySelector('.profile-row').click();
   assert.deepEqual(calls, [['thread', 't1']]);
-  tabs[2].dispatchEvent(new d.defaultView.KeyboardEvent('keydown', { key: 'ArrowRight' }));
+  body.select('posts');
   assert.equal(panel.dataset.tab, 'posts');
   const empty = createProfileBody(d, { isCurrentUser: true, posts: [] }, deps(d));
   assert.match(empty.root.querySelector('.empty-state').textContent, /まだ投稿がありません/);
@@ -87,7 +88,7 @@ test('connections list opens from stats, opens profiles, never shows private fie
   const stats = renderProfileStats(d, { ...full, postCount: 3 }, { onConnections: body.showConnections });
   assert.deepEqual([...stats.querySelectorAll('button')].map((b) => b.dataset.connections), ['followers', 'following']);
   stats.querySelector('[data-connections=followers]').click();
-  const panel = body.root.querySelector('[role=tabpanel]');
+  const panel = body.root.querySelector('.profile-panel');
   assert.equal(panel.querySelector('h3').textContent, 'フォロワー');
   panel.querySelector('.person').click();
   assert.deepEqual(calls, [['profile', 'bob']]);
@@ -114,7 +115,7 @@ test('facts show links and joined date; actions differ for own and other profile
   assert.deepEqual([...own.querySelectorAll('button')].map((b) => b.textContent), ['プロフィールを編集', 'リンクをコピー']);
   own.querySelector('.profile-edit').click();
   await own.querySelector('.profile-share').onclick();
-  assert.deepEqual(copied, ['https://hub.example/v2/profile/ada']);
+  assert.deepEqual(copied, ['https://hub.example/profile/ada']);
   const mine = renderProfileActions(d, { ...full, isCurrentUser: true }, { onBookmarks: () => calls.push(['bm']), onLists: () => calls.push(['ls']), onManageChannel: () => calls.push(['studio']) });
   assert.deepEqual([...mine.querySelectorAll('button')].map((b) => b.textContent), ['ブックマーク', 'リスト', 'チャンネルを管理']);
   for (const b of mine.querySelectorAll('button')) b.click();
@@ -135,7 +136,7 @@ test('css uses tokens only and markup/app wiring is small', () => {
 
 test('work pages keep only drawable rows and path-safe cursors; every kind has a row shape', () => {
   assert.deepEqual(PROFILE_WORK_KINDS.map((k) => k.key), ['articles', 'videos', 'music', 'research', 'market', 'code']);
-  assert.deepEqual(PROFILE_TAB_ORDER.slice(0, 7), ['posts', 'replies', 'articles', 'videos', 'music', 'research', 'market']);
+  assert.deepEqual(PROFILE_TAB_ORDER, ['posts', 'replies', 'media', 'threads', 'communities', 'articles', 'videos', 'music', 'research', 'market', 'code']);
   const a = profileWorkPage('articles', { items: [{ id: 'x', title: 'T', summary: 's' }, { id: 'g', title: 'G', locked: true, summary: '' }, { id: '', title: 'no' }, { id: 'y', title: ' ' }], nextCursor: 'abc_-1' });
   assert.deepEqual(a.items.map((i) => [i.id, i.meta]), [['x', 's'], ['g', '閲覧条件つき']]);
   assert.equal(a.nextCursor, 'abc_-1');
@@ -170,10 +171,10 @@ test('kind tabs come from kinds in the fixed order, load only when opened, and p
       return pages[[name, ...ids].join(':')];
     } });
   await body.ready;
-  const keys = [...body.root.querySelectorAll('.profile-tab')].map((b) => b.dataset.tab);
-  assert.deepEqual(keys, ['posts', 'articles', 'music', 'media', 'threads'], 'unknown kinds and code without a repo do not appear');
+  const keys = body.tabs().map((t) => t.key);
+  assert.deepEqual(keys, ['posts', 'media', 'threads', 'articles', 'music'], 'unknown kinds and code without a repo do not appear');
   assert.deepEqual(calls, ['profile_code:ada'], 'nothing but the code probe is read before a tab is opened');
-  body.root.querySelector('[data-tab="articles"]').click();
+  body.select('articles');
   await new Promise((r) => setTimeout(r, 0));
   const panel = body.root.querySelector('.profile-panel');
   assert.deepEqual(calls.slice(1), ['profile_kind:ada:articles']);
@@ -189,10 +190,10 @@ test('kind tabs come from kinds in the fixed order, load only when opened, and p
   assert.equal(panel.querySelectorAll('.custom-row').length, 2);
   assert.equal(panel.querySelector('.profile-works-more'), null);
   assert.equal(calls.at(-1), 'profile_kind_page:ada:articles:c1');
-  body.root.querySelector('[data-tab="music"]').click();
+  body.select('music');
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(calls.at(-1), 'profile_kind:ada:music');
-  body.root.querySelector('[data-tab="articles"]').click();
+  body.select('articles');
   assert.equal(calls.filter((c) => c === 'profile_kind:ada:articles').length, 1, 'a tab already read is not read again');
 });
 
@@ -201,17 +202,17 @@ test("own profile always has all five kind tabs; an empty one offers the create 
   const created = [];
   const own = createProfileBody(d, { ...full, isCurrentUser: true }, { ...deps(d), loadWorks: async (name) => (name === 'profile_code' ? { repositories: [] } : { items: [] }), createWork: (kind) => created.push(kind) });
   await own.ready;
-  assert.deepEqual([...own.root.querySelectorAll('.profile-tab')].map((b) => b.dataset.tab), ['posts', 'articles', 'videos', 'music', 'research', 'market', 'media', 'threads']);
-  own.root.querySelector('[data-tab="research"]').click();
+  assert.deepEqual(own.tabs().map((t) => t.key), ['posts', 'media', 'threads', 'articles', 'videos', 'music', 'research', 'market']);
+  own.select('research');
   await new Promise((r) => setTimeout(r, 0));
   const panel = own.root.querySelector('.profile-panel');
   assert.match(panel.textContent, /まだ研究がありません/);
   panel.querySelector('.profile-works-create').click();
   assert.deepEqual(created, ['research']);
   const other = createProfileBody(d, { ...full, kinds: [] }, { ...deps(d), loadWorks: async () => ({ items: [] }) });
-  assert.deepEqual([...other.root.querySelectorAll('.profile-tab')].map((b) => b.dataset.tab), ['posts', 'media', 'threads']);
+  assert.deepEqual(other.tabs().map((t) => t.key), ['posts', 'media', 'threads']);
   const emptyOther = createProfileBody(d, { ...full, kinds: ['market'] }, { ...deps(d), loadWorks: async () => ({ items: [] }) });
-  emptyOther.root.querySelector('[data-tab="market"]').click();
+  emptyOther.select('market');
   await new Promise((r) => setTimeout(r, 0));
   assert.equal(emptyOther.root.querySelector('.profile-works-create'), null, 'no create entry on someone else\'s profile');
 });

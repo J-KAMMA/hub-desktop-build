@@ -466,6 +466,9 @@ pub async fn run_search(request: &SearchRequest, brave_key: Option<String>, fetc
         let fetch = Arc::clone(&fetch);
         set.spawn(async move {
             let result = fetch(engine, url, headers).await;
+            if engine == Engine::Brave && result.is_ok() {
+                crate::byok::usage::record_search();
+            }
             (index, engine, result.map(|body| parse_engine(engine, &body)))
         });
     }

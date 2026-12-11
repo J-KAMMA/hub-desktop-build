@@ -1,0 +1,27 @@
+/* 端末ウォレットの書き出し・取り込み（docs/hub-desktop-wallet/IMPORT-EXPORT-2026-12-12.md）。色は意味の名前だけ。 */
+#hub-shell #view-wallet .wallet-bk:not(#_) { display: grid; gap: var(--space-3); padding: var(--space-3) 0; border-top: 1px solid var(--divider); }
+#hub-shell #view-wallet .wallet-bk-head:not(#_) { display: flex; align-items: center; gap: var(--space-2); }
+#hub-shell #view-wallet .wallet-bk-title:not(#_) { font-size: var(--type-subhead); }
+#hub-shell #view-wallet .wallet-bk-marks:not(#_) { display: inline-flex; gap: var(--space-1); margin-inline-end: auto; }
+#hub-shell #view-wallet .wallet-bk-mark:not(#_) { display: inline-flex; align-items: center; gap: var(--space-1); }
+#hub-shell #view-wallet .wallet-bk-mark .ic:not(#_) { width: 16px; height: 16px; }
+#hub-shell #view-wallet .wallet-bk-warn:not(#_) { color: var(--warning-text); }
+#hub-shell #view-wallet .wallet-bk-ok:not(#_) { color: var(--muted); }
+#hub-shell #view-wallet .wallet-bk-panel:not(#_) { display: grid; gap: var(--space-3); padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-raised); }
+#hub-shell #view-wallet .wallet-bk-panel[hidden]:not(#_) { display: none; }
+#hub-shell #view-wallet .wallet-bk-bar:not(#_) { display: flex; align-items: center; gap: var(--space-2); }
+#hub-shell #view-wallet .wallet-bk-bar > strong:not(#_) { flex: 1; }
+#hub-shell #view-wallet .wallet-bk-choices:not(#_), #hub-shell #view-wallet .wallet-bk-actions:not(#_), #hub-shell #view-wallet .wallet-bk-replace:not(#_) { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); }
+#hub-shell #view-wallet .wallet-bk-choices button:not(#_), #hub-shell #view-wallet .wallet-bk-actions button:not(#_) { display: inline-flex; align-items: center; gap: var(--space-1); }
+#hub-shell #view-wallet .wallet-bk-tab[aria-checked="true"]:not(#_) { border-color: var(--emphasis); color: var(--emphasis); }
+#hub-shell #view-wallet .wallet-bk-form:not(#_) { display: grid; gap: var(--space-2); }
+#hub-shell #view-wallet .wallet-bk-form textarea:not(#_), #hub-shell #view-wallet .wallet-bk-secret:not(#_) { font-family: var(--font-mono, monospace); }
+#hub-shell #view-wallet .wallet-bk-warning:not(#_) { display: flex; align-items: center; gap: var(--space-2); margin: 0; color: var(--warning-text); }
+#hub-shell #view-wallet .wallet-bk-warning .ic:not(#_) { width: 16px; height: 16px; }
+#hub-shell #view-wallet .wallet-bk-secret:not(#_) { display: block; padding: var(--space-3); border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--bg); color: var(--text); overflow-wrap: anywhere; user-select: none; }
+#hub-shell #view-wallet .wallet-bk-words:not(#_) { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-1) var(--space-3); margin: 0; padding-inline-start: var(--space-4); font-variant-numeric: tabular-nums; }
+#hub-shell #view-wallet .wallet-bk-addresses:not(#_) { display: grid; grid-template-columns: auto 1fr; gap: var(--space-1) var(--space-3); margin: 0; }
+#hub-shell #view-wallet .wallet-bk-addresses dt:not(#_) { color: var(--muted); }
+#hub-shell #view-wallet .wallet-bk-addresses dd:not(#_) { display: flex; align-items: center; gap: var(--space-1); margin: 0; font-family: var(--font-mono, monospace); overflow-wrap: anywhere; }
+#hub-shell #view-wallet .wallet-bk-toggle:not(#_) { display: inline-flex; align-items: center; gap: var(--space-1); }
+#hub-shell #view-wallet .wallet-bk-note:not(#_) { margin: 0; min-height: 1.2em; }

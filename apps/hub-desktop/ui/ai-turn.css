@@ -4,40 +4,48 @@
 /* Turn */
 #pi-work .piw-turn { gap: var(--space-3); padding-block: 0; }
 #pi-work .piw-turn + .piw-turn { margin-top: var(--space-6); border-top: 0; }
-#pi-work .piw-bubble { justify-self: end; max-width: 70%; padding: var(--space-3) var(--space-3); border: 0; border-radius: var(--radius-lg); background: var(--surface-sunken); font-size: var(--type-subhead); line-height: 1.65; overflow-wrap: anywhere; white-space: pre-wrap; }
+#pi-work .piw-bubble { justify-self: end; max-width: 80%; padding: var(--space-3) var(--space-3); border: 0; border-radius: var(--radius-lg); background: var(--surface-sunken); font-size: var(--type-subhead); line-height: 1.65; overflow-wrap: anywhere; white-space: pre-wrap; }
 #pi-work .piw-turn > .piw-meta { justify-self: end; font-size: var(--type-caption); color: var(--muted); }
 #pi-work .piw-answer { max-width: 100%; padding: 0; font-size: var(--type-subhead); line-height: 1.7; }
 #pi-work .piw-footer { font-size: var(--type-caption); color: var(--muted); }
 #pi-work .piw-verify.is-ok { color: var(--positive); }
 #pi-work .piw-verify.is-failed { color: var(--danger); }
 
-/* Process block */
+/* 作業の行：1つの折り畳み。動いているあいだは開き、終わった回は「〇分〇秒 作業しました」の1行 */
 #pi-work .piw-process { min-width: 0; }
-#pi-work .piw-process > summary { display: flex; align-items: center; gap: var(--space-2); min-height: 28px; color: var(--muted); font-size: var(--type-subhead); cursor: pointer; list-style: none; }
+#pi-work .piw-process > summary { display: flex; align-items: center; gap: var(--space-2); min-height: 24px; color: var(--muted); font-size: var(--type-body); cursor: pointer; list-style: none; }
 #pi-work .piw-process > summary::-webkit-details-marker { display: none; }
+#pi-work .piw-process > summary:hover { color: var(--text); }
 #pi-work .piw-process-mark { display: inline-block; min-width: 1em; text-align: center; }
 #pi-work .piw-process-mark.is-running { width: 7px; height: 7px; min-width: 7px; border-radius: 50%; background: transparent; box-shadow: inset 0 0 0 2px var(--emphasis); animation: piw-pulse 1.2s ease-in-out infinite; }
-#pi-work .piw-process-mark.is-ok { color: var(--positive); }
+#pi-work .piw-process-mark.is-ok { color: var(--muted); }
 #pi-work .piw-process-mark.is-failed { color: var(--danger); }
-#pi-work .piw-process-body { display: grid; gap: var(--space-2); padding: var(--space-1) 0 var(--space-1) var(--space-3); min-width: 0; }
-#pi-work .piw-pending-row { margin: 0; color: var(--warning-text); font-size: var(--type-subhead); }
+#pi-work .piw-process-body { display: grid; gap: var(--space-1); padding: var(--space-1) 0 var(--space-1) var(--space-2); min-width: 0; }
+#pi-work .piw-pending-row { margin: 0; color: var(--warning-text); font-size: var(--type-body); }
 #pi-work .piw-stderr { font-size: var(--type-caption); color: var(--muted); }
+/* 開閉の山形：閉じているとき右向き、開くと下向き */
+#pi-work .piw-chevron { display: inline-flex; width: 16px; height: 16px; flex: none; align-items: center; justify-content: center; margin-left: auto; color: var(--muted); }
+#pi-work .piw-chevron::before { content: ""; width: 6px; height: 6px; border-right: 1.5px solid currentColor; border-bottom: 1.5px solid currentColor; transform: rotate(-45deg); transition: transform .12s ease-out; }
+#pi-work details[open] > summary > .piw-chevron::before { transform: rotate(45deg); }
+@media (prefers-reduced-motion: reduce) { #pi-work .piw-chevron::before { transition: none; } }
 
-/* Tool rows */
-#pi-work .piw-trace { border: 0; background: none; border-radius: 0; }
-#pi-work .piw-trace > summary { padding: 0; min-height: 24px; color: var(--muted); font-size: var(--type-caption); cursor: pointer; }
-#pi-work .piw-trace > ul { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
-#pi-work .piw-trace > ul > li { display: block; font: 13px/24px var(--font-ui, inherit); color: var(--muted); }
-#pi-work .piw-tool > summary, #pi-work .piw-tool-line { display: flex; align-items: baseline; gap: var(--space-2); min-height: 24px; overflow: hidden; list-style: none; cursor: pointer; }
+/* Tool rows：高さ 24px・左に 16px の記号・淡い文言・右に山形。中身があるものだけ開く */
+#pi-work .piw-trace { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+#pi-work .piw-trace > li { display: block; min-width: 0; color: var(--muted); font-size: var(--type-body); line-height: 24px; }
+#pi-work .piw-tool > summary, #pi-work .piw-tool-line { display: flex; align-items: center; gap: var(--space-2); height: 24px; min-height: 24px; overflow: hidden; list-style: none; cursor: pointer; }
 #pi-work .piw-tool-line { cursor: default; }
 #pi-work .piw-tool > summary::-webkit-details-marker { display: none; }
-#pi-work .piw-trace-glyph { width: 1em; flex: none; text-align: center; }
+#pi-work .piw-tool > summary:hover { color: var(--text); }
+#pi-work .piw-tool-icon { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+#pi-work .piw-tool-label { min-width: 0; flex: 1 1 auto; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pi-work .piw-trace-glyph { flex: none; width: 1em; text-align: center; font-size: var(--type-caption); }
+#pi-work .piw-trace-glyph.ok { opacity: .55; }
+#pi-work .piw-trace-glyph.fail { color: var(--danger); }
 #pi-work .piw-trace-glyph.running { animation: piw-pulse 1.2s ease-in-out infinite; }
 #pi-work .piw-trace-glyph.stopped { color: var(--muted); }
-#pi-work .piw-trace code { flex: none; color: var(--text); }
-#pi-work .piw-trace-detail { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#pi-work .piw-trace > li[data-state="fail"] .piw-tool-label { color: var(--danger); }
 #pi-work .piw-tool[open] > summary { overflow: visible; }
-#pi-work .piw-tool .piw-trace-preview { display: block; margin: var(--space-1) 0 var(--space-2); padding: var(--space-3) var(--space-4); max-height: 320px; overflow: auto; border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-sunken); color: var(--text); font: 12.5px/22px ui-monospace, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+#pi-work .piw-tool .piw-trace-preview { display: block; margin: var(--space-1) 0 var(--space-2) calc(16px + var(--space-2)); padding: var(--space-2) var(--space-3); max-height: 256px; overflow: auto; border-radius: var(--radius-sm); background: var(--surface-sunken); color: var(--text); font-family: var(--font-mono); font-size: var(--type-caption); line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 /* Changes */
 #pi-work .piw-changes { margin: 0; padding: 0; border: 0; }
@@ -45,23 +53,29 @@
 #pi-work .piw-change-row { min-height: 24px; font-size: var(--type-subhead); }
 #pi-work .piw-change-diff pre { max-height: 320px; padding: var(--space-3) var(--space-4); border: 1px solid var(--line); border-radius: var(--radius-md); background: var(--surface-sunken); font: 12.5px/22px ui-monospace, monospace; }
 
-/* Approval seat: takes the composer's place, one request at a time */
-#pi-work .piw-approval-seat { width: min(892px, calc(100% - 24px)); margin: 0 auto var(--space-3); }
+/* 確認（承認）：別の窓を出さず、流れの中の1行。1行目＝盾＋確認待ち・断る・許す。2行目＝対象を等幅で全文（最大 160px でスクロール）。全部を許す選択は無い */
+#pi-work .piw-approval-seat { margin: 0 auto var(--space-2); }
 #pi-work .piw-approval-seat[hidden] { display: none; }
-#pi-work .piw-composer.is-approval-pending { display: none; }
-#pi-work .piw-approval { display: grid; gap: 0; padding: 0; overflow: hidden; border: 1px solid var(--warning-line); border-radius: var(--radius-md); background: var(--content-surface); box-shadow: var(--shadow-sm); }
-#pi-work .piw-approval-strip { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); padding: var(--space-2) var(--space-4); background: var(--warning-bg); color: var(--warning-text); font-size: var(--type-caption); }
-#pi-work .piw-approval-nav { display: inline-flex; align-items: center; gap: var(--space-2); }
-#pi-work .piw-approval-nav button { min-height: 24px; padding: 0 var(--space-2); font-size: var(--type-caption); }
-#pi-work .piw-approval-body { max-height: 60vh; overflow: auto; padding: var(--space-3) var(--space-4); }
-#pi-work .piw-approval-text { flex: none; gap: var(--space-2); }
-#pi-work .piw-approval-text > strong { max-height: none; font-size: var(--type-body); font-weight: 400; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
-#pi-work .piw-approval[data-kind="command"] .piw-approval-text > strong { font: 500 13px/1.6 ui-monospace, monospace; word-break: break-all; }
-#pi-work .piw-approval-text .meta { font-size: var(--type-caption); color: var(--muted); }
-#pi-work .piw-approval-text .dev-output { max-height: none; }
-#pi-work .piw-approval .actions { display: flex; justify-content: flex-end; gap: var(--space-2); padding: var(--space-2) var(--space-4) var(--space-3); align-self: auto; }
+#pi-work .piw-approval { display: grid; gap: var(--space-2); padding: var(--space-2) var(--space-3); border: 1px solid var(--line); border-radius: calc(var(--radius-sheet) + 4px); background: var(--interactive); box-shadow: none; }
+#pi-work .piw-approval-line { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); min-height: 28px; }
+#pi-work .piw-approval-label { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--warning-text); font-size: var(--type-body); }
+#pi-work .piw-approval-label svg { width: 16px; height: 16px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+#pi-work .piw-approval-tool { color: var(--muted); font-family: var(--font-mono); font-size: var(--type-caption); }
+#pi-work .piw-approval-nav { display: inline-flex; align-items: center; gap: var(--space-1); color: var(--muted); font-size: var(--type-caption); }
+#pi-work .piw-approval-nav button { min-height: 24px; padding: 0 var(--space-2); border: 0; background: transparent; color: var(--muted); font-size: var(--type-caption); }
+#pi-work .piw-approval-nav button:hover:not(:disabled) { background: var(--interactive-hover); color: var(--text); }
+#pi-work .piw-approval .actions { display: flex; align-self: auto; gap: var(--space-2); margin: 0 0 0 auto; padding: 0; }
+#pi-work .piw-approval .actions button { min-height: 28px; padding: 0 var(--space-3); border-radius: var(--radius-sm); font-size: var(--type-body); }
+#pi-work .piw-approval .deny { border: 0; background: transparent; color: var(--muted); }
+#pi-work .piw-approval .deny:hover:not(:disabled) { background: var(--interactive-hover); color: var(--text); }
 #pi-work .piw-approval .approve { background: var(--ds-btn-primary-bg); color: var(--ds-btn-primary-fg); border-color: var(--ds-btn-primary-line); }
 #pi-work .piw-approval .approve:hover:not(:disabled) { opacity: .86; }
+#pi-work .piw-approval-body { max-height: 160px; overflow: auto; padding: var(--space-2) var(--space-3); border-radius: var(--radius-sm); background: var(--surface-sunken); user-select: text; }
+#pi-work .piw-approval-text { display: grid; flex: none; gap: var(--space-2); }
+#pi-work .piw-approval-target { max-height: none; margin: 0; color: var(--text); font-family: var(--font-mono); font-size: var(--type-subhead); font-weight: 400; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+#pi-work .piw-approval-text .meta { margin: 0; font-size: var(--type-caption); color: var(--muted); }
+#pi-work .piw-approval-text .dev-output { max-height: none; margin: 0; font-family: var(--font-mono); font-size: var(--type-caption); }
+#pi-work .piw-approval-text summary { color: var(--muted); font-size: var(--type-caption); }
 @media (prefers-reduced-motion: reduce) {
   #pi-work .piw-process-mark.is-running, #pi-work .piw-trace-glyph.running { animation: none; }
 }
