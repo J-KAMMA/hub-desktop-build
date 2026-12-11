@@ -43,23 +43,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable branch
         with:
           toolchain: 1.97.1
-      # build.rs only runs esbuild bundles that resolve esbuild and
-      # @mozilla/readability from the repository root; install just those two
-      # (versions pinned as in package-lock.json) instead of the full workspace.
-      - name: Install bundler dependencies only
-        shell: pwsh
-        run: |
-          $lock = Get-Content package-lock.json -Raw | ConvertFrom-Json
-          $esbuild = $lock.packages.'node_modules/esbuild'.version
-          $readability = $lock.packages.'node_modules/@mozilla/readability'.version
-          $dir = Join-Path $env:RUNNER_TEMP 'bundler-deps'
-          New-Item -ItemType Directory -Force $dir | Out-Null
-          Set-Content -Path (Join-Path $dir 'package.json') -Value '{"name":"bundler-deps","private":true}'
-          npm install --prefix $dir --ignore-scripts --no-audit --no-fund --no-package-lock "esbuild@$esbuild" "@mozilla/readability@$readability"
-          if ($LASTEXITCODE -ne 0) { throw 'npm install failed' }
-          Copy-Item -Recurse -Force (Join-Path $dir 'node_modules') 'node_modules'
-      - uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
-        with:
+      - name: Install bundler dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
           path: |
             ~/.cargo/registry
             ~/.cargo/git
